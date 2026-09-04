@@ -1,0 +1,388 @@
+{
+    "namespace": "monitor_ui",
+
+    "title_label": {
+        "type": "label",
+        "text": "#title_text",
+        "color": "$title_text_color",
+        "layer": 2,
+        "anchor_from": "bottom_left",
+        "anchor_to": "bottom_left"
+    },
+
+    "grid_items": {
+        "type": "grid",
+        "size": [
+            "100%",
+            "default"
+        ],
+        "offset": [
+            0,
+            0
+        ],
+        "grid_dimensions": "$monitor_grid_size",
+        "grid_item_template": "monitor_ui.cell_panel",
+        "collection_name": "form_buttons",
+        "layer": 1
+    },
+
+    // チェストの木目パネルの代わりに、モニター用の暗い画面ベゼル(monitor_background)で
+    // 画面全体を囲む。下段のプレイヤーインベントリ/ホットバー相当は表示しない
+    // (読み取り専用のスナップショット画面のため)。それ以外の構造(stack_panel/grid配置)は
+    // development_resource_packs/testapia_ui/ui/chest_server_form.json の
+    // chest_ui_template と意図的にほぼ同一にしてある(実績のある構造をそのまま踏襲するため)。
+    "monitor_ui_template": {
+        "type": "panel",
+        "size": [
+            "100%c",
+            "100%c"
+        ],
+        "bindings": [
+            {
+                "binding_name": "#title_text",
+                "binding_type": "global"
+            },
+            {
+                "binding_type": "view",
+                "source_property_name": "(not ((#title_text - '§m§o§n§i§t§o§r') = #title_text))",
+                "target_property_name": "#visible"
+            }
+        ],
+        "controls": [
+            {
+                "background": {
+                    "type": "image",
+                    "texture": "textures/ui/monitor_background",
+                    "layer": 0,
+                    "size": [
+                        "100%c + 14px",
+                        "100%c + 11px"
+                    ],
+                    "controls": [
+                        {
+                            "container": {
+                                "type": "panel",
+                                "size": [
+                                    "100%c",
+                                    "100%c"
+                                ],
+                                "controls": [
+                                    {
+                                        "stack": {
+                                            "type": "stack_panel",
+                                            "orientation": "vertical",
+                                            "size": [
+                                                "300px",
+                                                "100%c"
+                                            ],
+                                            "controls": [
+                                                {
+                                                    "gap@common.empty_panel": {
+                                                        "size": [
+                                                            "100%",
+                                                            6
+                                                        ],
+                                                        "controls": [
+                                                            {
+                                                                "close_button@common.close_button": {
+                                                                    "$close_button_offset": [
+                                                                        5,
+                                                                        -3
+                                                                    ]
+                                                                }
+                                                            }
+                                                        ]
+                                                    }
+                                                },
+                                                {
+                                                    "text@monitor_ui.title_label": {}
+                                                },
+                                                {
+                                                    "grid@monitor_ui.grid_items": {}
+                                                }
+                                            ]
+                                        }
+                                    }
+                                ]
+                            }
+                        }
+                    ]
+                }
+            }
+        ]
+    },
+
+    "monitor_panel": {
+        "type": "panel",
+        "size": [
+            "100%",
+            "100%"
+        ],
+        "controls": [
+            {
+                "m@monitor_ui.monitor_ui_template": {
+                    "$monitor_grid_size": [
+                        15,
+                        10
+                    ]
+                }
+            }
+        ]
+    },
+
+    // 以下、chest_server_form.json の inventory_item_panel 以降とほぼ同一構造
+    // (背景セル画像はボタンの外側の兄弟要素にする。ボタン側は純粋にアイコンだけを持ち、
+    // マスにデータが無い(#form_button_textが空)場合はアイコンだけが消える設計)。
+    "cell_panel": {
+        "type": "panel",
+        "size": [
+            20,
+            20
+        ],
+        "layer": 1,
+        "controls": [
+            {
+                "bg@monitor_ui.cell_bg": {}
+            },
+            {
+                "cell_icon@monitor_ui.cell_icon_button": {}
+            },
+            {
+                "coord_label@monitor_ui.coord_label": {}
+            }
+        ]
+    },
+
+    // 座標見出し行/列(mapMonitor.jsが row0/col0 にテクスチャ無しで数字だけ積む)専用の、
+    // 常時表示のテキストラベル。アイコン(タイル本体)はテクスチャを必ず持つため、
+    // テクスチャが空のマスの時だけ表示することで、タイル本体の見た目とは衝突しない。
+    "coord_label": {
+        "type": "label",
+        "text": "#form_button_text",
+        "color": [0.82, 0.85, 0.92],
+        "layer": 5,
+        "size": [20, 20],
+        "text_alignment": "center",
+        "anchor_from": "center",
+        "anchor_to": "center",
+        "offset": [0, 1],
+        "bindings": [
+            {
+                "binding_name": "#null",
+                "binding_type": "collection",
+                "binding_condition": "none",
+                "binding_collection_name": "form_buttons"
+            },
+            {
+                "binding_name": "#null",
+                "binding_type": "collection_details",
+                "binding_collection_name": "form_buttons"
+            },
+            {
+                "binding_name": "#form_button_text",
+                "binding_type": "collection",
+                "binding_collection_name": "form_buttons"
+            },
+            {
+                "binding_name": "#form_button_texture",
+                "binding_type": "collection",
+                "binding_collection_name": "form_buttons"
+            },
+            {
+                "binding_type": "view",
+                "source_property_name": "(#form_button_texture = '')",
+                "target_property_name": "#visible"
+            }
+        ]
+    },
+
+    "cell_bg": {
+        "type": "image",
+        "texture": "textures/ui/monitor_cell",
+        "size": [
+            20,
+            20
+        ],
+        "layer": 0
+    },
+
+    "cell_icon_button@common.button": {
+        "$pressed_button_name": "button.form_button_click",
+        "bindings": [
+            {
+                "binding_name": "#null",
+                "binding_type": "collection",
+                "binding_condition": "none",
+                "binding_collection_name": "form_buttons"
+            },
+            {
+                "binding_name": "#null",
+                "binding_type": "collection_details",
+                "binding_collection_name": "form_buttons"
+            },
+            {
+                "binding_name": "#form_button_text",
+                "binding_type": "collection",
+                "binding_collection_name": "form_buttons"
+            },
+            {
+                "binding_name": "#null",
+                "binding_type": "view",
+                "source_property_name": "(not (#form_button_text = ''))",
+                "target_property_name": "#visible"
+            }
+        ],
+        "$aux_id": [
+            {
+                "binding_name": "#form_button_texture",
+                "binding_type": "collection",
+                "binding_collection_name": "form_buttons"
+            },
+            {
+                "binding_type": "view",
+                "source_property_name": "(not (('%.8s' * #form_button_texture) = 'textures'))",
+                "target_property_name": "#visible"
+            },
+            {
+                "binding_type": "view",
+                "source_property_name": "(not ((#texture = '') or (#texture = 'loading')))",
+                "target_property_name": "#visible"
+            },
+            {
+                "binding_type": "view",
+                "source_property_name": "((#form_button_texture - (#form_button_texture % 65536)) / 65536)",
+                "target_property_name": "#item_id_aux"
+            }
+        ],
+        "default_control": "default",
+        "hover_control": "hover",
+        "pressed_control": "pressed",
+        "controls": [
+            {
+                "default@monitor_ui.default_control": {}
+            },
+            {
+                "hover@monitor_ui.hover_control": {}
+            },
+            {
+                "pressed@monitor_ui.default_control": {}
+            }
+        ]
+    },
+
+    "default_control": {
+        "type": "panel",
+        "size": [
+            16,
+            16
+        ],
+        "controls": [
+            {
+                "item@beacon.item_renderer": {
+                    "size": [
+                        16,
+                        16
+                    ],
+                    "layer": 4,
+                    "bindings": "$aux_id"
+                }
+            },
+            {
+                "non_renderer_item@monitor_ui.non_renderer_item": {}
+            }
+        ]
+    },
+
+    "hover_control": {
+        "type": "panel",
+        "size": [
+            18,
+            18
+        ],
+        "controls": [
+            {
+                "item@beacon.item_renderer": {
+                    "size": [
+                        16,
+                        16
+                    ],
+                    "layer": 4,
+                    "bindings": "$aux_id",
+                    "offset": [
+                        1,
+                        1
+                    ]
+                }
+            },
+            {
+                "non_renderer_item@monitor_ui.non_renderer_item": {}
+            },
+            {
+                "item_details@monitor_ui.item_details": {}
+            },
+            {
+                "focus_border@monitor_ui.focus_border": {}
+            }
+        ]
+    },
+
+    "focus_border": {
+        "type": "image",
+        "size": [
+            18,
+            18
+        ],
+        "texture": "textures/ui/focus_border_white",
+        "layer": 4
+    },
+
+    "item_details": {
+        "type": "custom",
+        "renderer": "hover_text_renderer",
+        "allow_clipping": false,
+        "layer": 30,
+        "bindings": [
+            {
+                "binding_name": "#form_button_text",
+                "binding_type": "collection",
+                "binding_collection_name": "form_buttons"
+            },
+            {
+                "binding_type": "view",
+                "source_property_name": "#form_button_text",
+                "target_property_name": "#hover_text"
+            },
+            {
+                "binding_type": "collection_details",
+                "binding_collection_name": "form_buttons"
+            }
+        ]
+    },
+
+    "non_renderer_item": {
+        "type": "image",
+        "size": [
+            16,
+            16
+        ],
+        "layer": 4,
+        "bindings": [
+            {
+                "binding_name": "#form_button_texture",
+                "binding_name_override": "#texture",
+                "binding_type": "collection",
+                "binding_collection_name": "form_buttons"
+            },
+            {
+                "binding_type": "view",
+                "source_property_name": "(not ((#texture = '') or (#texture = 'loading')))",
+                "target_property_name": "#visible"
+            },
+            {
+                "binding_type": "view",
+                "source_property_name": "(('%.8s' * #texture) = 'textures')",
+                "target_property_name": "#visible"
+            }
+        ]
+    }
+}

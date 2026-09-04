@@ -1,0 +1,451 @@
+{
+    "namespace": "tree_ui",
+
+    // 研究/社会制度ツリー専用の自作UI画面。behavior pack 側の scripts/treeForm.js が
+    // ActionFormData のタイトルにマーカー("§t§r§e§e§r")を仕込み、ui/server_form.json が
+    // それを検知してここのレイアウトに差し替える(仕組みは monitor_server_form.json と同じ)。
+    //
+    // モニターUIとの違いは2つ:
+    //  1. セルが横長(52×32px)で、アイコンの下に項目名とコストを「常時」表示する
+    //     (ホバーできない端末でも項目名が読めるようにするため)。
+    //  2. テクスチャパスが "textures/ui/tree" で始まるセルは、枠もラベルもアイコンも描かず、
+    //     セル全面に接続線の画像だけを描く(ノード同士をつなぐ線。線の画像はセルと同じ
+    //     52×32pxで作ってあるため拡大縮小されない)。
+    //
+    // 💡 グリッドの大きさ($tree_grid_size)とセルの大きさ(cell_panel の size)は、
+    //    scripts/treeForm.js の TREE_COLS/TREE_ROWS・TREE_CELL_W/TREE_CELL_H と必ず一致させること。
+    //    セルの大きさを変える場合は接続線テクスチャも作り直す(tools/gen_tree_lines.ps1)。
+
+    "title_label": {
+        "type": "label",
+        "text": "#title_text",
+        "color": "$title_text_color",
+        "layer": 2,
+        "anchor_from": "bottom_left",
+        "anchor_to": "bottom_left"
+    },
+
+    "grid_items": {
+        "type": "grid",
+        "size": [
+            "100%",
+            "default"
+        ],
+        "offset": [
+            0,
+            0
+        ],
+        "grid_dimensions": "$tree_grid_size",
+        "grid_item_template": "tree_ui.cell_panel",
+        "collection_name": "form_buttons",
+        "layer": 1
+    },
+
+    "tree_ui_template": {
+        "type": "panel",
+        "size": [
+            "100%c",
+            "100%c"
+        ],
+        "bindings": [
+            {
+                "binding_name": "#title_text",
+                "binding_type": "global"
+            },
+            {
+                "binding_type": "view",
+                "source_property_name": "(not ((#title_text - '§t§r§e§e') = #title_text))",
+                "target_property_name": "#visible"
+            }
+        ],
+        "controls": [
+            {
+                "background": {
+                    "type": "image",
+                    "texture": "textures/ui/monitor_background",
+                    "layer": 0,
+                    "size": [
+                        "100%c + 14px",
+                        "100%c + 11px"
+                    ],
+                    "controls": [
+                        {
+                            "container": {
+                                "type": "panel",
+                                "size": [
+                                    "100%c",
+                                    "100%c"
+                                ],
+                                "controls": [
+                                    {
+                                        "stack": {
+                                            "type": "stack_panel",
+                                            "orientation": "vertical",
+                                            "size": [
+                                                "364px",
+                                                "100%c"
+                                            ],
+                                            "controls": [
+                                                {
+                                                    "gap@common.empty_panel": {
+                                                        "size": [
+                                                            "100%",
+                                                            6
+                                                        ],
+                                                        "controls": [
+                                                            {
+                                                                "close_button@common.close_button": {
+                                                                    "$close_button_offset": [
+                                                                        5,
+                                                                        -3
+                                                                    ]
+                                                                }
+                                                            }
+                                                        ]
+                                                    }
+                                                },
+                                                {
+                                                    "text@tree_ui.title_label": {}
+                                                },
+                                                {
+                                                    "grid@tree_ui.grid_items": {}
+                                                }
+                                            ]
+                                        }
+                                    }
+                                ]
+                            }
+                        }
+                    ]
+                }
+            }
+        ]
+    },
+
+    "tree_panel": {
+        "type": "panel",
+        "size": [
+            "100%",
+            "100%"
+        ],
+        "controls": [
+            {
+                "t@tree_ui.tree_ui_template": {
+                    "$tree_grid_size": [
+                        7,
+                        9
+                    ]
+                }
+            }
+        ]
+    },
+
+    // 1マス。ノードのマス(枠+アイコン+ラベル)と接続線のマス(線の画像だけ)を、
+    // テクスチャパスの先頭16文字("textures/ui/tree")で描き分ける。
+    "cell_panel": {
+        "type": "panel",
+        "size": [
+            52,
+            32
+        ],
+        "layer": 1,
+        "controls": [
+            {
+                "line@tree_ui.line_image": {}
+            },
+            {
+                "bg@tree_ui.cell_bg": {}
+            },
+            {
+                "cell_icon@tree_ui.cell_icon_button": {}
+            },
+            {
+                "cell_label@tree_ui.cell_label": {}
+            }
+        ]
+    },
+
+    // 接続線(セル全面)。ノードのマスや空のマスでは描かない。
+    "line_image": {
+        "type": "image",
+        "size": [
+            52,
+            32
+        ],
+        "layer": 1,
+        "bindings": [
+            {
+                "binding_name": "#null",
+                "binding_type": "collection",
+                "binding_condition": "none",
+                "binding_collection_name": "form_buttons"
+            },
+            {
+                "binding_name": "#null",
+                "binding_type": "collection_details",
+                "binding_collection_name": "form_buttons"
+            },
+            {
+                "binding_name": "#form_button_texture",
+                "binding_name_override": "#texture",
+                "binding_type": "collection",
+                "binding_collection_name": "form_buttons"
+            },
+            {
+                "binding_type": "view",
+                "source_property_name": "(('%.16s' * #texture) = 'textures/ui/tree')",
+                "target_property_name": "#visible"
+            }
+        ]
+    },
+
+    // ノードのマスの枠。中身(項目名)が無いマスと接続線のマスには枠を出さない
+    // (ツリーの背景が格子状に埋まってしまい、線が読みにくくなるため)。
+    "cell_bg": {
+        "type": "image",
+        "texture": "textures/ui/monitor_cell",
+        "size": [
+            52,
+            32
+        ],
+        "layer": 0,
+        "bindings": [
+            {
+                "binding_name": "#null",
+                "binding_type": "collection",
+                "binding_condition": "none",
+                "binding_collection_name": "form_buttons"
+            },
+            {
+                "binding_name": "#null",
+                "binding_type": "collection_details",
+                "binding_collection_name": "form_buttons"
+            },
+            {
+                "binding_name": "#form_button_text",
+                "binding_type": "collection",
+                "binding_collection_name": "form_buttons"
+            },
+            {
+                "binding_type": "view",
+                "source_property_name": "(not (#form_button_text = ''))",
+                "target_property_name": "#visible"
+            }
+        ]
+    },
+
+    // 項目名(1行目)とコスト(2行目)。ホバーできない端末でも読めるよう常時表示する。
+    "cell_label": {
+        "type": "label",
+        "text": "#form_button_text",
+        "color": [0.92, 0.93, 0.96],
+        "layer": 5,
+        "size": [
+            52,
+            20
+        ],
+        "font_scale_factor": 1.0,
+        "text_alignment": "center",
+        "anchor_from": "bottom_middle",
+        "anchor_to": "bottom_middle",
+        "offset": [
+            0,
+            -1
+        ],
+        "bindings": [
+            {
+                "binding_name": "#null",
+                "binding_type": "collection",
+                "binding_condition": "none",
+                "binding_collection_name": "form_buttons"
+            },
+            {
+                "binding_name": "#null",
+                "binding_type": "collection_details",
+                "binding_collection_name": "form_buttons"
+            },
+            {
+                "binding_name": "#form_button_text",
+                "binding_type": "collection",
+                "binding_collection_name": "form_buttons"
+            },
+            {
+                "binding_type": "view",
+                "source_property_name": "(not (#form_button_text = ''))",
+                "target_property_name": "#visible"
+            }
+        ]
+    },
+
+    // 押せるのは中身(項目名)があるマスだけ。接続線・空のマスは押しても反応しない
+    // (押した場合も呼び出し元が同じページを開き直すだけ)。
+    "cell_icon_button@common.button": {
+        "$pressed_button_name": "button.form_button_click",
+        "bindings": [
+            {
+                "binding_name": "#null",
+                "binding_type": "collection",
+                "binding_condition": "none",
+                "binding_collection_name": "form_buttons"
+            },
+            {
+                "binding_name": "#null",
+                "binding_type": "collection_details",
+                "binding_collection_name": "form_buttons"
+            },
+            {
+                "binding_name": "#form_button_text",
+                "binding_type": "collection",
+                "binding_collection_name": "form_buttons"
+            },
+            {
+                "binding_name": "#null",
+                "binding_type": "view",
+                "source_property_name": "(not (#form_button_text = ''))",
+                "target_property_name": "#visible"
+            }
+        ],
+        "$aux_id": [
+            {
+                "binding_name": "#form_button_texture",
+                "binding_type": "collection",
+                "binding_collection_name": "form_buttons"
+            },
+            {
+                "binding_type": "view",
+                "source_property_name": "(not (('%.8s' * #form_button_texture) = 'textures'))",
+                "target_property_name": "#visible"
+            },
+            {
+                "binding_type": "view",
+                "source_property_name": "(not ((#texture = '') or (#texture = 'loading')))",
+                "target_property_name": "#visible"
+            },
+            {
+                "binding_type": "view",
+                "source_property_name": "((#form_button_texture - (#form_button_texture % 65536)) / 65536)",
+                "target_property_name": "#item_id_aux"
+            }
+        ],
+        "default_control": "default",
+        "hover_control": "hover",
+        "pressed_control": "pressed",
+        "controls": [
+            {
+                "default@tree_ui.default_control": {}
+            },
+            {
+                "hover@tree_ui.hover_control": {}
+            },
+            {
+                "pressed@tree_ui.default_control": {}
+            }
+        ]
+    },
+
+    "default_control": {
+        "type": "panel",
+        "size": [
+            52,
+            32
+        ],
+        "controls": [
+            {
+                "item@beacon.item_renderer": {
+                    "size": [
+                        12,
+                        12
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_middle",
+                    "anchor_to": "top_middle",
+                    "offset": [
+                        0,
+                        1
+                    ],
+                    "bindings": "$aux_id"
+                }
+            },
+            {
+                "non_renderer_item@tree_ui.non_renderer_item": {}
+            }
+        ]
+    },
+
+    "hover_control": {
+        "type": "panel",
+        "size": [
+            52,
+            32
+        ],
+        "controls": [
+            {
+                "item@beacon.item_renderer": {
+                    "size": [
+                        12,
+                        12
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_middle",
+                    "anchor_to": "top_middle",
+                    "offset": [
+                        0,
+                        1
+                    ],
+                    "bindings": "$aux_id"
+                }
+            },
+            {
+                "non_renderer_item@tree_ui.non_renderer_item": {}
+            },
+            {
+                "focus_border@tree_ui.focus_border": {}
+            }
+        ]
+    },
+
+    "focus_border": {
+        "type": "image",
+        "size": [
+            52,
+            32
+        ],
+        "texture": "textures/ui/focus_border_white",
+        "layer": 4
+    },
+
+    // テクスチャパスで指定されたアイコン(ページ送りの矢印など)。バニラのアイテムIDは
+    // 上の item_renderer が描くため、ここでは "textures" で始まるものだけを描く。
+    // 接続線("textures/ui/tree"配下)は line_image が全面に描くので、ここでは描かない。
+    // 💡 #visible を複数の view binding に分けて書くと AND にはならず「最後に書いた式」だけが
+    //    効く。条件を分けて書いていたせいで、バニラのアイテムID(数値)のマスでも最後の条件
+    //    だけで表示状態になり、存在しないテクスチャ=黒と紫の市松模様がアイコンの位置に
+    //    出てしまっていた。表示条件は必ず1つの式にまとめること。
+    "non_renderer_item": {
+        "type": "image",
+        "size": [
+            12,
+            12
+        ],
+        "layer": 4,
+        "anchor_from": "top_middle",
+        "anchor_to": "top_middle",
+        "offset": [
+            0,
+            1
+        ],
+        "bindings": [
+            {
+                "binding_name": "#form_button_texture",
+                "binding_name_override": "#texture",
+                "binding_type": "collection",
+                "binding_collection_name": "form_buttons"
+            },
+            {
+                "binding_type": "view",
+                "source_property_name": "((not ((#texture = '') or (#texture = 'loading'))) and ((('%.8s' * #texture) = 'textures') and (not (('%.16s' * #texture) = 'textures/ui/tree'))))",
+                "target_property_name": "#visible"
+            }
+        ]
+    }
+}
