@@ -1,6 +1,10 @@
 {
   "folders": [
     {
+      "name": "docs (spec)",
+      "path": "../docs"
+    },
+    {
       "name": "testapia (BP: scripts)",
       "path": "."
     },
