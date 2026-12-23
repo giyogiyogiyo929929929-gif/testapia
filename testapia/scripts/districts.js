@@ -463,6 +463,19 @@ export function tickDistrictConstruction(city, productionAmount, tiles, ownerId)
 }
 
 /**
+ * マスに略奪で壊せるものがあれば返す(施設、または完成済みの区域にある区域専用建造物1つ)。無ければnull。
+ * 略奪先の一覧(ui.js の findPillageTargets)と実際の略奪(cmdAirPillage)が同じ条件を使う。
+ */
+export function findPillageTarget(tile, tiles) {
+    if (tile?.facility) return { kind: "facility" };
+    if (!tile?.district || tile.underDistrictConstruction) return null;
+    const ownerCity = tiles[tile.belongsToCityKey]?.city;
+    if (!ownerCity) return null;
+    const buildingId = Object.keys(DISTRICT_BUILDING_DEFS).find((id) => DISTRICT_BUILDING_DEFS[id].forDistrict === tile.district.id && ownerCity[id]);
+    return buildingId ? { kind: "building", ownerCity, buildingId } : null;
+}
+
+/**
  * 都市が持つ区域(帰属マス一覧の中から)による「人口比例のボーナス」をまとめて計算する。
  * @param {Array<{tx:number, tz:number, tile:any}>} assignedTiles その都市に帰属するマスの一覧
  * @param {number} population 都市の人口

@@ -848,9 +848,10 @@ function computeCivPower(civId, tiles) {
     let power = 0;
     for (const key in tiles) {
         const t = tiles[key];
-        if (t.ownerId !== civId) continue;
-        if (t.city) power += 10;
-        if (t.combatUnit) power += t.combatUnit.combatStrength ?? t.combatUnit.rangedCombatStrength ?? 0;
+        if (t.city && t.ownerId === civId) power += 10;
+        // 💡 ユニットはマスの所有者ではなくユニット自身の所有者で数える(領土の外にいる自国の
+        //    ユニットも数え、領土に入ってきた他国のユニットは数えない)。
+        if (t.combatUnit?.ownerId === civId) power += t.combatUnit.combatStrength ?? t.combatUnit.rangedCombatStrength ?? 0;
     }
     // 💡 (バグ修正) 航空ユニットは tile.combatUnit ではなく city.airbase.units に配置されるため、
     //    上のループでは一切カウントされず、航空戦力が国力評価(宣戦布告/講和の判断)に
@@ -1011,7 +1012,8 @@ function runBotDiplomacy(civId, botIdentity, tiles) {
         if (rel === "none" && !atWarWithAnyone && turn.turnNumber >= AGGRESSION_MIN_TURN
             && myPower > targetPower * aggressionRatio
             && hasNearbyTerritory(civId, targetId, tiles, AGGRESSION_BORDER_RADIUS)) {
-            declareWar(botIdentity, targetHandle);
+            const declaration = declareWar(botIdentity, targetHandle);
+            if (declaration.ok) broadcast(declaration.message);
             atWarWithAnyone = true;
             continue;
         }

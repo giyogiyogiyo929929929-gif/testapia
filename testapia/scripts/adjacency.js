@@ -54,7 +54,7 @@
 
 /**
  * 対象マス(tx, tz)の帰属都市のマスキー("tx,tz")を解決する。tile.belongsToCityKey が
- * 既にあればそれをそのまま使い、無ければ自国の都市の中から(マンハッタン距離で)最も近いものを探す。
+ * 既にあり、その自国の都市が今も存在すればそれをそのまま使い、無ければ自国の都市の中から(マンハッタン距離で)最も近いものを探す。
  * 施設の設置(cmdInstallFacility)・区域/区域専用建造物の建設開始(cmdStartDistrict/
  * cmdStartDistrictBuilding)・区域配置メニューの表示(ui.js の openDistrictStartMenu)が
  * 共通して使う「労働者/生産力の帰属先都市を決める」ロジック。
@@ -68,7 +68,8 @@
  * @returns {string|null} 帰属都市のマスキー。見つからなければ null
  */
 export function resolveOwningCityKey(tx, tz, tile, playerId, tiles) {
-    if (tile?.belongsToCityKey) return tile.belongsToCityKey;
+    const current = tiles[tile?.belongsToCityKey];
+    if (current?.city && current.ownerId === playerId) return tile.belongsToCityKey;
 
     let cityKey = null, minDist = Infinity;
     for (const key in tiles) {

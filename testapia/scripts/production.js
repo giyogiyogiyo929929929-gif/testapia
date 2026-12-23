@@ -32,7 +32,7 @@
 import { hasCompletedProgress, getDefinition } from "./progression.js";
 import { isWaterTerrain } from "./mapGen.js";
 import { getAdjacentTiles } from "./adjacency.js";
-import { WALL_MAX_HP } from "./combat.js";
+import { WALL_MAX_HP, canUnitEnterTile } from "./combat.js";
 import { getWonderClaims, releaseWonder } from "./state.js";
 import { getAirbaseCapacity, getBasedAirUnits, addBasedAirUnit } from "./airbase.js";
 import { tr } from "./i18n.js";
@@ -149,8 +149,8 @@ export function getTotalWorkerActionsRemaining(city) {
  * ・都市のマスが空いていれば、そのままそこに新しいユニットを配置する。
  * ・都市のマスに敵(自国でも同盟国でもない)の戦闘ユニットがいる場合、生産を中止する
  *   (進行度は消滅させず、呼び出し元でproductionCarryとして保持させる)。
- * ・都市のマスに自国 or 同盟国の戦闘ユニットがいる場合、周囲8マスのうち空いているマスに
- *   新しいユニットを配置する。空きマスが無ければ、この場合も生産を中止する。
+ * ・都市のマスに自国 or 同盟国の戦闘ユニットがいる場合、周囲8マスのうち、空いていて
+ *   そのユニットが進入できるマスに新しいユニットを配置する。空きマスが無ければ、この場合も生産を中止する。
  * @param {any} ctx tickProduction から渡されるコンテキスト({ cityKey, tiles, isAllied } など)
  * @param {(ownerId: string, ownerName: string) => any} createUnit 配置するユニットのデータを作る関数
  * @returns {{ cancelled: boolean, cancelReason?: "enemyOccupied" | "noRoomNearby", relocated?: boolean } | undefined}
@@ -179,7 +179,7 @@ function placeProducedCombatUnit(ctx, createUnit) {
     // 💡 自国/同盟のユニットが既にいる場合、都市のマスを取り囲む8マスのうち空いているマスへ配置する。
     const [tx, tz] = String(ctx.cityKey).split(",").map(Number);
     for (const neighborTile of getAdjacentTiles(tx, tz, ctx.tiles)) {
-        if (!neighborTile.combatUnit) {
+        if (!neighborTile.combatUnit && canUnitEnterTile(newUnit, neighborTile)) {
             neighborTile.combatUnit = newUnit;
             return { cancelled: false, relocated: true };
         }

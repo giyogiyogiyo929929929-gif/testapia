@@ -65,6 +65,11 @@ function saveState(handle, state) {
     }
 }
 
+/** state に届いている提案のうち、fromId からのもの(typesを渡せばその種類だけ)を取り消す。 */
+function dropRequestsFrom(state, fromId, types = null) {
+    state.requests = (state.requests ?? []).filter(r => r.fromId !== fromId || (types && !types.includes(r.type)));
+}
+
 /** 外交データのリセット */
 export function resetDiplomacy(handle) {
     saveState(handle, { nonAggression: [], alliances: [], wars: [], requests: [] });
@@ -132,6 +137,8 @@ export function declareWar(fromHandle, toHandle) {
     myState.alliances = (myState.alliances ?? []).filter(id => id !== targetId);
     myState.wars = myState.wars ?? [];
     myState.wars.push(targetId);
+    // 💡 開戦前の提案が後から承認されて「戦争中なのに同盟」にならないよう、未回答の提案は取り消す。
+    dropRequestsFrom(myState, targetId);
     saveState(fromHandle, myState);
 
     const targetState = getState(toHandle);
@@ -139,6 +146,7 @@ export function declareWar(fromHandle, toHandle) {
     targetState.alliances = (targetState.alliances ?? []).filter(id => id !== fromHandle.id);
     targetState.wars = targetState.wars ?? [];
     if (!targetState.wars.includes(fromHandle.id)) targetState.wars.push(fromHandle.id);
+    dropRequestsFrom(targetState, fromHandle.id);
     saveState(toHandle, targetState);
 
     return { ok: true, message: tr(`§4【${fromHandle.name ?? fromHandle.id}】が【${toHandle.name ?? targetId}】に宣戦布告しました！`, `§4[${fromHandle.name ?? fromHandle.id}] declared war on [${toHandle.name ?? targetId}]!`) };
@@ -206,7 +214,20 @@ export function acceptRequest(myHandle, fromHandle, requestId) {
     const req = (myState.requests ?? []).find(r => r.id === requestId);
     if (!req) return { ok: false, message: tr("§c該当する申請が見つかりません。", "§cNo matching proposal was found.") };
 
+    // 💡 提案者がオフラインだと相手側の外交データを書き換えられず、片方だけ関係が変わってしまう。
+    if (!fromHandle?.setDynamicProperty) {
+        return { ok: false, message: tr(`§c【${req.fromName}】がオフラインのため、今は承認できません。(提案は残ります)`, `§c[${req.fromName}] is offline, so this cannot be accepted right now. (The proposal is kept.)`) };
+    }
+
     const targetId = fromHandle.id;
+
+    // 💡 提案された後に関係が変わっていたら(例: 不可侵条約の提案後に開戦)、古い提案は無効にする。
+    const relation = getRelation(myHandle, targetId);
+    if ((req.type === "peace") !== (relation === "war")) {
+        myState.requests = myState.requests.filter(r => r.id !== requestId);
+        saveState(myHandle, myState);
+        return { ok: false, message: tr("§c提案された時から両国の関係が変わったため、この提案は無効になりました。", "§cThis proposal is no longer valid because the relationship has changed since it was sent.") };
+    }
 
     // 💡 講和(peace)は戦争状態(wars配列)を解消するだけで、不可侵条約・同盟とは別枠の扱い
     //    (diplomacyEnabledではなくpeaceEnabledで許可判定する)。
@@ -216,11 +237,13 @@ export function acceptRequest(myHandle, fromHandle, requestId) {
         }
 
         myState.wars = (myState.wars ?? []).filter(id => id !== targetId);
-        myState.requests = (myState.requests ?? []).filter(r => r.id !== requestId);
+        // 💡 双方が講和を提案していた場合、残った提案が次の戦争で使われないよう一緒に取り消す。
+        dropRequestsFrom(myState, targetId, ["peace"]);
         saveState(myHandle, myState);
 
         const targetState = getState(fromHandle);
         targetState.wars = (targetState.wars ?? []).filter(id => id !== myHandle.id);
+        dropRequestsFrom(targetState, myHandle.id, ["peace"]);
         saveState(fromHandle, targetState);
 
         return { ok: true, message: tr(`§a【${req.fromName}】と講和しました(戦争状態を終了)。`, `§aMade peace with [${req.fromName}] (war ended).`) };

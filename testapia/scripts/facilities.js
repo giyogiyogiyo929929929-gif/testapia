@@ -77,8 +77,10 @@ export const FACILITY_DEFS = {
         label: tr("港", "Harbor"),
         icon: "[Harbor]",
         requiresTechnology: "sailing",
-        // 💡 allowWater: 水上マス(海・川・池・湖)にのみ設置できる施設(allowWaterフラグの初使用例)。
+        // 💡 水上マス(海・川・池・湖)にのみ設置できる施設。allowWaterは「水上にも置ける」だけなので、
+        //    陸に置けないようrequiresTerrainと併用する。
         allowWater: true,
+        requiresTerrain: ["sea", "river", "pond", "lake"],
         flatYields: { food: 2, production: 1 },
         installMessage: (tile, tx, tz) => tr(`§e[Complete] (${tx}, ${tz}) に港を設置しました！(毎ターン食料+2、生産力+1)`, `§e[Complete] Built a Harbor at (${tx}, ${tz})! (+2 food and +1 production per turn)`),
     },

@@ -7,7 +7,7 @@ import { worldToTile, TERRAIN_TYPES, RESOURCE_TYPES } from "./mapGen.js"
 import { turnInfoText, isPlayersTurn, joinGame, endGame, getTurnState, setTurnState, calculateCityFoodIncomes, getCityCurrentYields, getCityGoldBreakdown, formatGoldBreakdownText, debugForceVictory, connectTradeRoutes, getPlayerColor, isLuxuryResource, GOLD_PER_LUXURY_RESOURCE, STRATEGIC_RESOURCES } from "./turns.js";
 import { PRODUCTION_DEFS, canStartProduction, getTotalWorkerActionsRemaining, WORKER_ACTIONS_PER_UNIT, getWorkerCount, RUSH_BUY_GOLD_PER_PRODUCTION } from "./production.js";
 import { getFacilityIds, getFacilityDef, canInstallFacility } from "./facilities.js";
-import { getDistrictIds, getDistrictDef, canStartDistrict, getDistrictBuildingIds, getDistrictBuildingDef, canStartDistrictBuilding, isSacredSiteTile, hasCityDistrict } from "./districts.js";
+import { getDistrictIds, getDistrictDef, canStartDistrict, getDistrictBuildingIds, getDistrictBuildingDef, canStartDistrictBuilding, isSacredSiteTile, hasCityDistrict, findPillageTarget } from "./districts.js";
 import {
     getReligiousUnitIds, getReligiousUnitDef, hasFoundedReligion, getReligionName,
     canFoundReligion, getTotalCivFaith, getNationalDominantReligion,
@@ -3333,6 +3333,7 @@ function findPillageTargets(player, baseTx, baseTz, range, config, tiles) {
             if (tx < 0 || tz < 0 || tx >= config.width || tz >= config.height) continue;
             const t = tiles[`${tx},${tz}`];
             if (!t || !t.ownerId || t.ownerId === player.id || !isAtWar(player.id, t.ownerId)) continue;
+            if (!findPillageTarget(t, tiles)) continue;
             if (t.facility) targets.push({ tx, tz, label: tr(`施設「${t.facility.label ?? "施設"}」`, `Facility "${t.facility.label ?? "Facility"}"`) });
             else if (t.district && !t.underDistrictConstruction) targets.push({ tx, tz, label: tr(`区域「${t.district.label ?? "区域"}」`, `District "${t.district.label ?? "District"}"`) });
         }
@@ -3566,7 +3567,7 @@ async function openDistrictBuildingMenu(player, tx, tz) {
     if (!tile?.district) { await openMainMenu(player); return; }
 
     const allTiles = getTiles();
-    const cityKey = tile.belongsToCityKey;
+    const cityKey = resolveOwningCityKey(tx, tz, tile, player.id, allTiles);
     const city = cityKey ? allTiles[cityKey]?.city : null;
 
     const body = [tr(`(${tx}, ${tz}) の【${tile.district.label ?? tile.district.id}】に建設する建造物を選んでください。`, `Choose a building to construct in [${tile.district.label ?? tile.district.id}] at (${tx}, ${tz}).`), tr("§7建設には帰属都市の生産力を複数ターンかけて使います。", "§7Construction uses the owning city's production over several turns.")];

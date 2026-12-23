@@ -20,7 +20,7 @@ import {
 import { addVirtualCiv, getControllableCivs, getActiveCivId, setActiveCivId, getActingPlayer, getOnlinePlayerById, getRealPlayer, getCivStorageHandle, resolveCivName } from "./civs.js";
 import { getFacilityDef, canInstallFacility, installFacility, getFacilityIds } from "./facilities.js";
 import { resolveOwningCityKey } from "./adjacency.js";
-import { getDistrictDef, canStartDistrict, startDistrictConstruction, getDistrictBuildingDef, canStartDistrictBuilding, startDistrictBuildingConstruction, getDistrictIds, getDistrictBuildingIds, DISTRICT_BUILDING_DEFS } from "./districts.js";
+import { findPillageTarget, getDistrictDef, canStartDistrict, startDistrictConstruction, getDistrictBuildingDef, canStartDistrictBuilding, startDistrictBuildingConstruction, getDistrictIds, getDistrictBuildingIds, DISTRICT_BUILDING_DEFS } from "./districts.js";
 import {
     getReligiousUnitDef, hasFoundedReligion, getReligionName, setReligionName,
     canFoundReligion, foundReligion, calculateProselytizePressure, addReligiousPressure,
@@ -460,7 +460,9 @@ export function cmdClaim(player) {
     const [scx, scz] = targetCityKey.split(",");
     setTile(parseInt(scx, 10), parseInt(scz, 10), sourceCityTile);
 
-    setTile(tx, tz, { type: tile.type, ownerId: player.id, ownerName: player.name, resource: tile.resource ?? null, foodYield: tile.foodYield ?? 2, productionYield: tile.productionYield ?? 1, city: null, isChopped: tile.isChopped ?? false, belongsToCityKey: targetCityKey });
+    setTile(tx, tz, { type: tile.type, ownerId: player.id, ownerName: player.name, resource: tile.resource ?? null, foodYield: tile.foodYield ?? 2, productionYield: tile.productionYield ?? 1, city: null, isChopped: tile.isChopped ?? false, belongsToCityKey: targetCityKey,
+        // 💡 マス上のユニットは領有しても残す(新しいデータで上書きして消さない)。
+        ...(tile.combatUnit ? { combatUnit: tile.combatUnit } : {}), ...(tile.religiousUnit ? { religiousUnit: tile.religiousUnit } : {}) });
 
     broadcastEffect(() => {
         player.runCommand(`title @a title §a${player.name}`);
@@ -581,14 +583,17 @@ export function cmdRushBuyProduction(player) {
 
     const allTiles = getTiles();
     const def = PRODUCTION_DEFS[tile.city.production.id];
+    const progressBefore = tile.city.production.progress + (tile.city.productionCarry ?? 0);
     const result = tickProduction(tile.city, remaining, { cityKey: `${tx},${tz}`, tiles: allTiles, connectTradeRoutes, isAllied: isAlliedOrSameCiv, player });
+    // 💡 中止された場合に持ち越すのは購入前の進行度だけにする(購入で足した分まで残すと、
+    //    ゴールドを払わずに生産力だけを何度でも得られてしまう)。
+    if (result?.cancelled) tile.city.productionCarry = progressBefore;
     setTiles(allTiles);
     if (!result) { reply(player, tr("§c購入に失敗しました。", "§cPurchase failed.")); return { ok: false }; }
     // 💡 (バグ修正) 資源不足・配置先の空きマス無しなどでtickProductionが完成を中止した場合
     //    (result.cancelled)、ゴールドを消費せず「購入成功」の一斉放送も行わない
     //    (以前は中止時もゴールドが減り、実際には配置されていないのに購入成功のメッセージが
-    //    全員に流れてしまっていた)。進行度自体はtickProduction側でproductionCarryとして
-    //    保持されるため、ゴールドが無駄になるだけで進行度は失われない。
+    //    全員に流れてしまっていた)。購入前の進行度はproductionCarryとして保持される。
     if (result.cancelled) { reply(player, result.message); return { ok: false }; }
 
     player.setDynamicProperty("strategic_gold", gold - goldCost);
@@ -816,12 +821,14 @@ export function cmdSettle(player) {
     if (isCapital) player.setDynamicProperty("civ:hasFoundedCapital", true);
     tile.ownerId = player.id;
     tile.ownerName = player.name;
+    // 💡 領有時の帰属先(元の都市)を外す。残すと、元の都市が占領されたときにこの都市まで一緒に奪われる。
+    tile.belongsToCityKey = null;
     setTile(tx, tz, tile);
 
-    if (!isCapital) {
-        turn.playerRights[player.id] -= 1;
-        setTurnState(turn);
-    }
+    // 💡 勝利判定(checkAndAnnounceVictory)が、オフラインの国家でも首都の設置済みを確認できるようにする。
+    turn.foundedCapitals = { ...turn.foundedCapitals, [player.id]: true };
+    if (!isCapital) turn.playerRights[player.id] -= 1;
+    setTurnState(turn);
 
     const dimension = player.dimension;
     const cx = config.originX + tx * TILE_SIZE + 2;
@@ -862,22 +869,8 @@ export function cmdChop(player) {
     if (tile.isChopped) { reply(player, tr("§c既に伐採済みです。", "§cAlready chopped.")); return { ok: false }; }
 
     // 💡 労働者の所属・帰属先都市を決定する
-    let cityKey = tile.city ? `${tx},${tz}` : tile.belongsToCityKey;
-
-    // 古いデータや例外用のフォールバック（帰属がなければその場で最寄りを探す）
-    if (!cityKey) {
-        const allTiles = getTiles();
-        let minDist = Infinity;
-        for (const key in allTiles) {
-            const t = allTiles[key];
-            if (t.ownerId === player.id && t.city) {
-                const [cx, cz] = key.split(",");
-                const dist = Math.abs(tx - parseInt(cx, 10)) + Math.abs(tz - parseInt(cz, 10));
-                if (dist < minDist) { minDist = dist; cityKey = key; }
-            }
-        }
-        if (cityKey) { tile.belongsToCityKey = cityKey; setTile(tx, tz, tile); }
-    }
+    const cityKey = tile.city ? `${tx},${tz}` : resolveOwningCityKey(tx, tz, tile, player.id, getTiles());
+    if (cityKey && !tile.city && tile.belongsToCityKey !== cityKey) { tile.belongsToCityKey = cityKey; setTile(tx, tz, tile); }
 
     if (!cityKey) { reply(player, tr("§c作業エラー: このマスが帰属する都市が存在しません。", "§cWork error: No city owns this tile.")); return { ok: false }; }
 
@@ -943,7 +936,7 @@ export function cmdInstallFacility(player, facilityId) {
     const allTiles = getTiles();
     const cityKey = resolveOwningCityKey(tx, tz, tile, player.id, allTiles);
     if (!cityKey) { reply(player, tr("§c作業エラー: このマスが帰属する都市が存在しません。", "§cWork error: No city owns this tile.")); return { ok: false }; }
-    if (!tile.belongsToCityKey) tile.belongsToCityKey = cityKey;
+    tile.belongsToCityKey = cityKey;
 
     const cityTile = allTiles[cityKey];
     if (!cityTile || !cityTile.city) { reply(player, tr("§c帰属先の都市が見つかりません。", "§cThe owning city was not found.")); return { ok: false }; }
@@ -996,7 +989,7 @@ export function cmdStartDistrict(player, districtId) {
     const check = canStartDistrict(tile, districtId, player.id, cityTile.city, player, allTiles, cityKey);
     if (!check.ok) { reply(player, check.message); return { ok: false }; }
 
-    if (!tile.belongsToCityKey) tile.belongsToCityKey = cityKey;
+    tile.belongsToCityKey = cityKey;
     startDistrictConstruction(cityTile.city, tile, districtId, tileKey);
     setTile(tx, tz, tile);
     const [cxStr, czStr] = cityKey.split(",");
@@ -1032,8 +1025,9 @@ export function cmdStartDistrictBuilding(player, buildingId) {
     const check = canStartDistrictBuilding(tile, buildingId, player.id, cityTile.city, player);
     if (!check.ok) { reply(player, check.message); return { ok: false }; }
 
-    if (!tile.belongsToCityKey) tile.belongsToCityKey = cityKey;
+    tile.belongsToCityKey = cityKey;
     startDistrictBuildingConstruction(cityTile.city, buildingId, tileKey);
+    setTile(tx, tz, tile);
     const [cxStr, czStr] = cityKey.split(",");
     setTile(parseInt(cxStr, 10), parseInt(czStr, 10), cityTile);
 
@@ -1499,9 +1493,9 @@ export function registerCustomCommands() {
          * コマンド実行者が実プレイヤーであることを確認し、実際の処理を呼び出す。
          * fn には (realPlayer, player) が渡される。player は「現在操作中の国家」(civs.js)。
          *
-         * 💡 scriptEventReceive版とは異なり、ここでは system.run() で次tickに遅延させない。
-         *    カスタムコマンドのコールバックは通常のコマンド実行と同じ書き込み可能な文脈で
-         *    同期的に呼ばれるため遅延は不要。
+         * 💡 カスタムコマンドのコールバック中は、ブロックの変更やrunCommandなどワールドを変える処理が
+         *    できない(beforeイベントと同じ制限)。そのため、scriptEventReceive版と同じく
+         *    system.run() で遅らせて実行する。
          * 💡 origin.sourceEntity をそのまま使うと、Player::sendMessage が
          *    "object bound to prototype does not exist" で失敗することがある
          *    (カスタムコマンド用の一時的なハンドルであり、getActingPlayer() の
@@ -1514,7 +1508,7 @@ export function registerCustomCommands() {
                 return { status: CustomCommandStatus.Failure, message: bilingual(tr("§cこのコマンドはプレイヤーからのみ実行できます。", "§cThis command can only be run by a player.")) };
             }
             const realPlayer = getOnlinePlayerById(sourceEntity.id) ?? sourceEntity;
-            fn(realPlayer, getActingPlayer(realPlayer));
+            system.run(() => fn(realPlayer, getActingPlayer(realPlayer)));
             return { status: CustomCommandStatus.Success };
         }
 
@@ -2061,30 +2055,27 @@ export function cmdAirPillage(player, baseTx, baseTz, unitIndex, targetTx, targe
     if (!target || !target.ownerId || target.ownerId === player.id) { reply(player, tr("§c略奪対象は敵国の領有マスである必要があります。", "§cThe pillage target must be a tile owned by an enemy civ.")); return { ok: false }; }
     if (!isAtWar(player.id, target.ownerId)) { reply(player, tr("§c宣戦布告していない相手は略奪できません。外交メニューから宣戦布告してください。", "§cYou cannot pillage civs you haven't declared war on. Declare war from the diplomacy menu.")); return { ok: false }; }
 
+    // 💡 壊せるものが無いマスには出撃しない(迎撃判定より先に確かめ、無駄に撃墜されるのを防ぐ)。
+    const pillageTarget = findPillageTarget(target, tiles);
+    if (!pillageTarget) { reply(player, tr("§cそのマスには略奪できる施設・建造物がありません。", "§cThere are no facilities or buildings to pillage on that tile.")); return { ok: false }; }
+
     const interception = tryInterceptAirStrike(tiles, player, unit, baseTile, targetTx, targetTz);
     if (interception?.destroyed) {
         setTile(baseTx, baseTz, baseTile);
         return { ok: true, intercepted: true };
     }
 
-    let pillageMessage = null;
-    if (target.facility) {
+    let pillageMessage;
+    if (pillageTarget.kind === "facility") {
         pillageMessage = tr(`§c[Pillage] ${player.name} の${unit.label ?? "戦略爆撃機"}(拠点: ${baseTx}, ${baseTz})が (${targetTx}, ${targetTz}) の${target.facility.label ?? "施設"}を破壊しました！`, `§c[Pillage] ${player.name}'s ${unit.label ?? "Strategic Bomber"} (base: ${baseTx}, ${baseTz}) destroyed the ${target.facility.label ?? "facility"} at (${targetTx}, ${targetTz})!`);
         target.facility = null;
-    } else if (target.district && !target.underDistrictConstruction) {
-        const ownerCity = tiles[target.belongsToCityKey]?.city;
-        const builtId = ownerCity
-            ? Object.keys(DISTRICT_BUILDING_DEFS).find((id) => DISTRICT_BUILDING_DEFS[id].forDistrict === target.district.id && ownerCity[id])
-            : null;
-        if (ownerCity && builtId) {
-            const def = DISTRICT_BUILDING_DEFS[builtId];
-            ownerCity[builtId] = false;
-            def.onReplaced?.(ownerCity);
-            pillageMessage = tr(`§c[Pillage] ${player.name} の${unit.label ?? "戦略爆撃機"}(拠点: ${baseTx}, ${baseTz})が (${targetTx}, ${targetTz}) の${target.district.label ?? "区域"}にある${def.label}を破壊しました！`, `§c[Pillage] ${player.name}'s ${unit.label ?? "Strategic Bomber"} (base: ${baseTx}, ${baseTz}) destroyed the ${def.label} in the ${target.district.label ?? "district"} at (${targetTx}, ${targetTz})!`);
-        }
+    } else {
+        const { ownerCity, buildingId } = pillageTarget;
+        const def = DISTRICT_BUILDING_DEFS[buildingId];
+        ownerCity[buildingId] = false;
+        def.onReplaced?.(ownerCity);
+        pillageMessage = tr(`§c[Pillage] ${player.name} の${unit.label ?? "戦略爆撃機"}(拠点: ${baseTx}, ${baseTz})が (${targetTx}, ${targetTz}) の${target.district.label ?? "区域"}にある${def.label}を破壊しました！`, `§c[Pillage] ${player.name}'s ${unit.label ?? "Strategic Bomber"} (base: ${baseTx}, ${baseTz}) destroyed the ${def.label} in the ${target.district.label ?? "district"} at (${targetTx}, ${targetTz})!`);
     }
-
-    if (!pillageMessage) { reply(player, tr("§cそのマスには略奪できる施設・建造物がありません。", "§cThere are no facilities or buildings to pillage on that tile.")); return { ok: false }; }
 
     unit.actedThisTurn = true;
     setTile(baseTx, baseTz, baseTile);
@@ -2199,6 +2190,7 @@ export function cmdCaptureCity(player, tx, tz) {
     tile.city.hp = CITY_MAX_HP;
     if (tile.city.wall) tile.city.wallHp = WALL_MAX_HP;
     tile.city.attackedRecently = false;
+    tile.city.attackedSinceOwnerTurn = false;
     tile.city.rangedAttackUsedThisTurn = false;
 
     // 💡 世界遺産(新要素)の予約は着工した civId に紐づくため、その civ から都市そのものを
@@ -2244,6 +2236,7 @@ export function cmdCaptureCity(player, tx, tz) {
     for (const key in tiles) {
         if (key === cityKey) continue;
         const t = tiles[key];
+        if (t.city) continue; // 💡 別の都市は、帰属先の記録が残っていても一緒には占領しない。
         if (t.ownerId === previousOwnerId && t.belongsToCityKey === cityKey) {
             t.ownerId = player.id;
             t.ownerName = player.name;

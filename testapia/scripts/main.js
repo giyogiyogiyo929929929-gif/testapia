@@ -11,7 +11,7 @@ import { forceEndTurnAuto } from "./bots.js";
 import { PRODUCTION_DEFS, getWorkerCount } from "./production.js";
 import { getDistrictDef } from "./districts.js";
 import { getEffectiveCombatStrength, getEffectiveRangedStrength, isRangedUnit, getUnitClassLabel, getUnitDomainLabel, CITY_MAX_HP, WALL_MAX_HP } from "./combat.js";
-import { getActingPlayer, getActiveCivId, resolveCivName, getCivStorageHandle } from "./civs.js";
+import { getActingPlayer, getActiveCivId, resolveCivName, getCivStorageHandle, getVirtualCivById } from "./civs.js";
 import { hasDiplomaticAgreement } from "./diplomacy.js";
 import { syncUnitLabels } from "./unitLabels.js";
 import { syncUnitModels } from "./unitModels.js";
@@ -152,12 +152,15 @@ world.afterEvents.playerSpawn.subscribe((eventData) => {
 
 // 💡 プレイヤーが退出した瞬間、それがちょうどそのプレイヤーの手番だった場合は
 //    自動的にターンをスキップする(誰も !civ endturn を呼べる人がいなくなり、
-//    ゲームの進行が止まってしまう事故を防ぐ)。
+//    ゲームの進行が止まってしまう事故を防ぐ)。退出者が操作していたテスト国家の手番も同じ。
 world.afterEvents.playerLeave.subscribe((eventData) => {
     const { playerId, playerName } = eventData;
     const turn = getTurnState();
     if (!turn?.started || !Array.isArray(turn.playerOrder)) return;
-    if (turn.playerOrder[turn.currentIndex] !== playerId) return;
+    const currentCivId = turn.playerOrder[turn.currentIndex];
+    const currentVirtualCiv = getVirtualCivById(currentCivId);
+    const isOwnTestCiv = !!currentVirtualCiv && !currentVirtualCiv.isBot && currentVirtualCiv.controllerId === playerId;
+    if (currentCivId !== playerId && !isOwnTestCiv) return;
 
     system.run(() => {
         const result = forceEndTurnAuto();

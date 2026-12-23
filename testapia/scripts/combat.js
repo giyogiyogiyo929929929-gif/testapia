@@ -692,8 +692,10 @@ export function resolveCityAttack(attacker, city, cityCombatStrength, garrisonUn
     if (hasWall) city.wallHp = wallHpBefore - wallDamage;
     city.hp = (city.hp ?? CITY_MAX_HP) - hpDamage;
     // 💡 修理(cmdRepairWall)・回復判定の両方が参照する「最近攻撃を受けた」フラグ。
-    //    都市所有者の次の手番開始時(processPlayerTurnStart)にリセットされる。
+    //    都市所有者の次の手番が始まっても残り、その次の手番開始時に、間に攻撃が無ければ外れる
+    //    (processPlayerTurnStartがattackedSinceOwnerTurnを見て更新する)。
     city.attackedRecently = true;
+    city.attackedSinceOwnerTurn = true;
     const cityDestroyed = city.hp <= 0;
 
     let garrisonDestroyed = false;
