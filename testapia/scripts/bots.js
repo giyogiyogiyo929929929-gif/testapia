@@ -210,7 +210,8 @@
 
 import { world, system } from "@minecraft/server";
 import { getMapConfig, getTiles, getMatchSettings, broadcast, setTile } from "./state.js";
-import { getTurnState, joinGame, startGame, endTurn, forceEndTurn, NUCLEAR_MELTDOWN_RISK_PER_TURN } from "./turns.js";
+import { getTurnState, joinGame, startGame, endTurn, forceEndTurn, NUCLEAR_MELTDOWN_RISK_PER_TURN, getProjectedNetGold, getProductionGoldUpkeep, getDistrictGoldUpkeep } from "./turns.js";
+import { isFarEnoughFromCities, listCityPositions } from "./citySpacing.js";
 import { getVirtualCivById, addVirtualCiv, getCivStorageHandle } from "./civs.js";
 import { getAdjacentTiles, getAdjacentTileEntries, resolveOwningCityKey, getAdjacencyBonus } from "./adjacency.js";
 import { isImpassableTerrain, isWaterTerrain } from "./mapGen.js";
@@ -274,12 +275,24 @@ function isAirProductionId(id) {
 // 💡 生産の優先順位。労働者が少ないうちは労働者を優先し、増えたら建造物/防衛ユニットへ回す。
 // 脅威(THREAT_RADIUS以内の敵ユニット)が無い間の優先順位。
 const PRODUCTION_PRIORITY_SAFE_EARLY = ["worker", "granary", "tradingPost", "market", "obelisk", "trainingGround", "wall", ...MELEE_UNIT_PRIORITY, ...RANGED_UNIT_PRIORITY];
-const PRODUCTION_PRIORITY_SAFE_LATE = ["granary", "tradingPost", "market", "obelisk", "trainingGround", "wall", ...MELEE_UNIT_PRIORITY, ...RANGED_UNIT_PRIORITY, "worker"];
+const PRODUCTION_PRIORITY_SAFE_LATE = ["granary", "tradingPost", "market", "obelisk", "trainingGround", "wall"];
 const WORKER_COUNT_THRESHOLD = 3;
 // 💡 脅威時でも際限なく戦士/弓兵を生産し続けると、経済(労働者・建造物)が完全に止まり、
 //    かつ同じユニットばかりになってしまうため、都市数に対してこの倍率までの戦闘ユニット
 //    (戦士+弓兵の合計)を持てば、脅威時でも経済優先度に戻す上限とする。
 const MAX_COMBAT_UNITS_PER_CITY = 3;
+const WAR_EXTRA_COMBAT_UNITS = 2;       // 戦争中は、上の上限にこの数を足す(攻める分)
+const PEACE_ARMY_MIN_TURN = 8;          // 平時の軍隊(都市数+1体)を作り始めるターン
+const MIN_ATTACK_ARMY_OVER_CITIES = 2;  // 部隊が「都市数+この数」以上なら、都心の守備隊も攻めに出る
+// 💡 拡張(§3-1)。都市の間隔そのものの決まりはcitySpacing.js(§5)。
+const MAX_FOUNDED_CITIES = 5;           // 自分で建てる都市の上限(占領で超えるのはよい)
+const MAX_EXPANSION_DISTANCE = 6;       // 予定地は、自国の都市からこのマス数以内
+const MAX_CLAIM_DISTANCE = 4;           // 領有は、人口を払う都市からこのマス数以内(縦横の合計)
+// 💡 維持費(§23)。着工する物が完成したあとの収支で、このターン数だけ先の残高を見る。
+const AFFORD_TURNS = 50;
+const AFFORD_MIN_GOLD = 40;
+const AFFORD_TURNS_THREATENED = 5;
+const MIN_DEFENDERS_PER_CITY = 2;       // 脅威があるとき、この数まではゆるい条件で部隊を作る
 // 💡 沿岸都市1つにつき保有してよい帆船の隻数の目安。内陸都市は帆船を配置できないため、
 //    上限は「沿岸都市の数×この値」で計算する(unitCounts.coastalCityCount参照)。
 const MAX_BATTLESHIPS_PER_COASTAL_CITY = 2;
@@ -314,13 +327,11 @@ const STUCK_TURNS_FOR_SIDESTEP = 3;
 const DIPLOMATIC_THREAT_POWER_RATIO = 1.2;
 // 💡 自国がこの倍率以上強ければ、「関係なし」の弱い相手に自分から宣戦布告して征服を狙う
 //    (DIPLOMATIC_THREAT_POWER_RATIOと逆方向: 強い相手には和平、弱い相手には宣戦布告)。
-//    国力は都市数の影響が大きい(都市数×10)ため、以前の1.3倍という閾値だと、都市を1つ
-//    多く持っているだけ(ほぼ軍事力の差が無い状態)でも条件を満たして即座に宣戦布告して
-//    しまい、「好戦的すぎる」「開始直後から戦争になる」という体感につながっていた。
-//    明確な優位が無い限り攻めない、慎重な閾値に引き上げてある。
-const AGGRESSION_POWER_RATIO = 1.8;
+//    以前は1.8倍だったが、Botが同じように育つと差が付かず、戦争がほとんど起きなかった。
+//    開始直後の開戦はAGGRESSION_MIN_TURN、同じ相手との開戦のくり返しは停戦(§15)が防ぐ。
+const AGGRESSION_POWER_RATIO = 1.2;
 // 💡 (賢さ強化: 外交の記憶) 過去に不可侵条約/同盟を破って宣戦布告してきた(=裏切った)相手には、
-//    通常のAGGRESSION_POWER_RATIO(1.8倍)ほど明確な優位が無くても、互角(この比率)以上で
+//    通常のAGGRESSION_POWER_RATIO(1.2倍)ほど明確な優位が無くても、互角(この比率)以上で
 //    あれば仕返しの宣戦布告に踏み切る。裏切った相手とは今後一切、不可侵条約・同盟も提案/
 //    承認しない(isBotGrudgeHolder参照)。
 const AGGRESSION_POWER_RATIO_GRUDGE = 1.0;
@@ -519,33 +530,78 @@ function pickBestCitySite(candidates, tiles) {
 
 /** 最初の都市(首都)を建てるのに良さそうな空きマスを選ぶ(資源、次に沿岸を優先)。 */
 function pickFirstCitySite(tiles) {
-    return pickBestCitySite(collectTiles(tiles, (t) => !t.ownerId && !t.city && !isImpassableTerrain(t.type) && !isWaterTerrain(t.type)), tiles);
+    const cityPositions = listCityPositions(tiles);
+    return pickBestCitySite(collectTiles(tiles, (t) => !t.ownerId && !t.city && !isImpassableTerrain(t.type) && !isWaterTerrain(t.type))
+        .filter((c) => isFarEnoughFromCities(c.tx, c.tz, cityPositions)), tiles);
 }
 
-// 💡 新都市は、自国の既存都市からこの距離(マス目)未満の場所には建てない。密集させると
-//    互いの領地(施設・区域用のマス)を食い合って非効率になるため、少ない都市数で無駄なく
-//    領土を広げられる間隔をあける。
-const MIN_CITY_SPACING = 4;
+/** (tx, tz) から最も近い都市を、cities({ tx, tz } の配列)から選ぶ。領有のコストと同じく、縦横の合計で測る。 */
+function findNearestCity(cities, tx, tz) {
+    let best = null, bestDist = Infinity;
+    for (const c of cities) {
+        const dist = Math.abs(tx - c.tx) + Math.abs(tz - c.tz);
+        if (dist < bestDist) { bestDist = dist; best = c; }
+    }
+    return { city: best, dist: bestDist };
+}
 
-/** (tx, tz) が、自国の既存都市すべてからMIN_CITY_SPACING以上離れているかどうか。 */
-function isFarEnoughFromOwnCities(tx, tz, tiles, civId) {
+/** 自国の都市の一覧。ownedTilesは、その都市が最寄りになる自国の領地の数(都市のマスを含む)。 */
+function listOwnCities(tiles, civId) {
+    const cities = [], owned = [];
     for (const key in tiles) {
         const t = tiles[key];
-        if (t.ownerId !== civId || !t.city) continue;
-        const [ctx, ctz] = key.split(",").map(Number);
-        if (tileDistance(tx, tz, ctx, ctz) < MIN_CITY_SPACING) return false;
+        if (t.ownerId !== civId) continue;
+        const [tx, tz] = key.split(",").map(Number);
+        owned.push({ tx, tz });
+        if (t.city) cities.push({ key, tx, tz, city: t.city, ownedTiles: 0 });
     }
-    return true;
+    if (cities.length > 0) for (const o of owned) findNearestCity(cities, o.tx, o.tz).city.ownedTiles++;
+    return cities;
 }
 
 /**
- * 新都市を建てられる、自国の空き領地マスを選ぶ(資源、次に沿岸を優先)。
- * 既存の自国都市に近すぎる(MIN_CITY_SPACING未満の)マスは候補から除外する。
+ * 次の都市の予定地を選ぶ(§3-1。無ければnull)。都市の間隔(§5)を守り、自国の都市から
+ * MAX_EXPANSION_DISTANCEマス以内で、淡水(住宅上限が高い)・資源・周りの産出・近さを点数にして
+ * 最も高いマスを返す。開拓権のために人口をためるかどうかの判断にも使うため、同じ盤面では
+ * いつも同じ場所を返す(乱数を使わない)。
  */
-function pickNewCitySite(tiles, civId) {
-    const candidates = collectTiles(tiles, (t) => t.ownerId === civId && !t.city && !isImpassableTerrain(t.type) && !isWaterTerrain(t.type))
-        .filter((c) => isFarEnoughFromOwnCities(c.tx, c.tz, tiles, civId));
-    return pickBestCitySite(candidates, tiles);
+function pickNewCitySite(tiles, civId, cities = listOwnCities(tiles, civId)) {
+    if (cities.length === 0 || cities.length >= MAX_FOUNDED_CITIES) return null;
+    const cityPositions = listCityPositions(tiles);
+    let best = null, bestScore = -Infinity;
+    for (const key in tiles) {
+        const t = tiles[key];
+        if (t.city || t.facility || t.district || t.underDistrictConstruction) continue;
+        if (t.ownerId && t.ownerId !== civId) continue;
+        if (t.combatUnit && t.combatUnit.ownerId !== civId) continue;
+        if (isImpassableTerrain(t.type) || isWaterTerrain(t.type)) continue;
+        const [tx, tz] = key.split(",").map(Number);
+        const distance = Math.min(...cities.map((c) => tileDistance(tx, tz, c.tx, c.tz)));
+        if (distance > MAX_EXPANSION_DISTANCE || !isFarEnoughFromCities(tx, tz, cityPositions)) continue;
+        const score = scoreCitySite(tx, tz, t, tiles, civId) - distance * 0.5;
+        if (score > bestScore) { bestScore = score; best = { tx, tz, tile: t }; }
+    }
+    return best;
+}
+
+/** 予定地の点数(pickNewCitySite)。周囲8マスの産出、淡水/海、資源、他国の領地との接触を見る。 */
+function scoreCitySite(tx, tz, tile, tiles, civId) {
+    let score = tile.resource ? 1 : 0;
+    let touchesForeign = false, fresh = false, sea = false;
+    for (let dx = -1; dx <= 1; dx++) {
+        for (let dz = -1; dz <= 1; dz++) {
+            if (dx === 0 && dz === 0) continue;
+            const n = tiles[`${tx + dx},${tz + dz}`];
+            if (!n) { score -= 0.3; continue; }
+            if (n.ownerId && n.ownerId !== civId) touchesForeign = true;
+            score += ((n.foodYield ?? 0) + (n.productionYield ?? 0)) * 0.15;
+            if (dx !== 0 && dz !== 0) continue; // 住宅上限(§5)に効く水場は、上下左右の4マスだけ
+            if (n.type === "river" || n.type === "pond" || n.type === "lake") fresh = true;
+            else if (n.type === "sea") sea = true;
+        }
+    }
+    if (touchesForeign) score -= 2;
+    return score + (fresh ? 4 : sea ? 1 : 0);
 }
 
 /**
@@ -553,10 +609,18 @@ function pickNewCitySite(tiles, civId) {
  * 次に(狭くない)水上マスを優先する。1〜2マスの狭い水域(MIN_WATER_BODY_SIZE未満)は
  * 候補にすら含めない(拠点として活用しにくいため無視する)。
  */
-function pickClaimableTile(tiles, civId) {
+function pickClaimableTile(tiles, civId, savingForSettler) {
+    const cities = listOwnCities(tiles, civId);
+    // 💡 領有は最寄りの都市の人口を1使う。働けるマスより領地を増やしても産出は増えない(§6)ので、
+    //    領地が「人口+1」より少ない都市だけが払う。首都は、開拓権のために人口をためる間は払わない。
+    const payers = new Set(cities.filter((c) => c.city.population >= 2 && c.ownedTiles < c.city.population + 1
+        && !(savingForSettler && c.city.isCapital && c.ownedTiles >= 3 && (c.city.housing ?? 0) >= 3)));
+    if (payers.size === 0) return null;
     const candidates = collectTiles(tiles, (t, key) => {
         if (t.ownerId) return false;
         const [tx, tz] = key.split(",").map(Number);
+        const nearest = findNearestCity(cities, tx, tz);
+        if (nearest.dist > MAX_CLAIM_DISTANCE || !payers.has(nearest.city)) return false;
         if (isNarrowWaterTile(tx, tz, t, tiles)) return false;
         return getAdjacentTiles(tx, tz, tiles).some((n) => n.ownerId === civId);
     });
@@ -619,8 +683,26 @@ function insertAfter(list, targetId, insertId) {
 //    production.jsのcanStartProduction自体が在庫0を弾くようになったため(人間プレイヤーが
 //    在庫0のまま着工できてしまうバグの修正)、これと完全に重複していた。canStartProduction
 //    ひとつに任せれば、資源判定を2箇所で個別にメンテナンスする必要がなくなる。
-function canBotStartProduction(city, id, tile, botIdentity, cityKey, tiles) {
-    return canStartProduction(city, id, tile, botIdentity, cityKey, tiles).ok;
+function canBotStartProduction(city, id, tile, botIdentity, cityKey, tiles, urgent = false) {
+    return canStartProduction(city, id, tile, botIdentity, cityKey, tiles).ok
+        && canBotAfford(botIdentity, getProductionGoldUpkeep(id), tiles, urgent);
+}
+
+/**
+ * 毎ターンの維持費がaddedUpkeepだけ増える物に着工してよいか(§3-1)。今生産中の物もすべて完成した
+ * あとの収支で、AFFORD_TURNSターン先の残高を見る。今の収支だけを見ると、全都市が同時に高い部隊を
+ * 作り始め、完成したとたんに破産(§23)してしまう。urgent: 防衛に必要な最低限の部隊のときの、ゆるい条件。
+ */
+function canBotAfford(botIdentity, addedUpkeep, tiles, urgent = false) {
+    if (addedUpkeep <= 0) return true;
+    const gold = botIdentity.getDynamicProperty("strategic_gold") ?? 0;
+    const net = getProjectedNetGold(botIdentity.id, tiles) - addedUpkeep;
+    return isGoldSustainable(gold, net) || (urgent && gold + net * AFFORD_TURNS_THREATENED >= 0);
+}
+
+/** 残高goldと1ターンの収支netが、AFFORD_TURNSターン先まで破産せずに続くかどうか。 */
+function isGoldSustainable(gold, net) {
+    return net >= 0 || gold + net * AFFORD_TURNS >= AFFORD_MIN_GOLD;
 }
 
 // 💡 老朽化した原子炉の事故率が一定を超えたら、脅威判定や通常優先度より先に
@@ -684,8 +766,12 @@ function pickProductionChoice(city, tile, botIdentity, threatened, unitCounts, t
         }
     }
 
-    const wantMilitary = threatened
-        && unitCounts.meleeCount + unitCounts.rangedCount < unitCounts.cityCount * MAX_COMBAT_UNITS_PER_CITY;
+    const army = unitCounts.meleeCount + unitCounts.rangedCount;
+    // 💡 平時にも少しは軍隊を持つ。脅威が現れてから作り始めたのでは、攻めることも守ることもできない。
+    const wantMilitary = threatened || unitCounts.atWar
+        ? army < unitCounts.cityCount * MAX_COMBAT_UNITS_PER_CITY + (unitCounts.atWar ? WAR_EXTRA_COMBAT_UNITS : 0)
+        : getTurnState().turnNumber >= PEACE_ARMY_MIN_TURN && getWorkerCount(city) >= 1 && army < unitCounts.cityCount + 1;
+    const urgent = threatened && army < unitCounts.cityCount * MIN_DEFENDERS_PER_CITY;
     if (wantMilitary) {
         let preferredOrder = unitCounts.rangedCount <= unitCounts.meleeCount
             ? [...RANGED_UNIT_PRIORITY, ...MELEE_UNIT_PRIORITY]
@@ -698,7 +784,7 @@ function pickProductionChoice(city, tile, botIdentity, threatened, unitCounts, t
             if (counters.length) preferredOrder = [...counters, ...preferredOrder.filter((id) => !counters.includes(id))];
         }
         for (const id of preferredOrder) {
-            if (canBotStartProduction(city, id, tile, botIdentity, `${tx},${tz}`, tiles)) return id;
+            if (canBotStartProduction(city, id, tile, botIdentity, `${tx},${tz}`, tiles, urgent)) return id;
         }
     }
 
@@ -803,13 +889,14 @@ function pickDistrictChoice(tile, city, botIdentity, tiles, cityKey) {
     //    財政危機時は新規着工を見送る(production側のbuilding着工見送りと同じ考え方)。
     if (isBotInGoldCrisis(botIdentity)) return null;
     for (const id of getDistrictIds()) {
-        if (canStartDistrict(tile, id, botIdentity.id, city, botIdentity, tiles, cityKey).ok) return id;
+        if (canStartDistrict(tile, id, botIdentity.id, city, botIdentity, tiles, cityKey).ok
+            && canBotAfford(botIdentity, getDistrictGoldUpkeep("district", id), tiles)) return id;
     }
     return null;
 }
 
 /** この(完成済み区域の)マスに今から着工できる、定義順で最初の区域専用建造物IDを選ぶ(無ければnull)。 */
-function pickDistrictBuildingChoice(tile, city, botIdentity) {
+function pickDistrictBuildingChoice(tile, city, botIdentity, tiles) {
     // 💡 区域専用建造物もいずれもゴールド維持費がかかる(既定BUILDING_GOLD_UPKEEP、
     //    発電所3種は個別に3)ため、財政危機時は新規着工を見送る。
     if (isBotInGoldCrisis(botIdentity)) return null;
@@ -818,6 +905,7 @@ function pickDistrictBuildingChoice(tile, city, botIdentity) {
         //    requiresCivicを持つ建造物(library/cathedral/workshop/factory/発電所3種)を
         //    Botが一切選べなかった(前提無しのshrineだけが選ばれ続けていた)。
         if (!canStartDistrictBuilding(tile, id, botIdentity.id, city, botIdentity).ok) continue;
+        if (!canBotAfford(botIdentity, getDistrictGoldUpkeep("building", id), tiles)) continue;
         // 💡 発電所(coal/oil/nuclearPowerPlant)は建設自体には燃料(fuelResource)在庫を要求しない
         //    (canStartDistrictBuildingは在庫を見ない)が、Botが燃料の当てもなく発電所を建てて
         //    毎ターンのゴールド維持費(goldUpkeep)だけを払い続ける無駄を避けるため、Bot側だけの
@@ -922,6 +1010,18 @@ function getBotLastRelations(botIdentity) {
 }
 
 /**
+ * 「関係なし」の相手と、新しく協定(不可侵条約・同盟)を結んでよいか(§3-1)。協定の相手は、生き残っている
+ * 相手の数−1国まで。全員と協定を結ぶと戦う相手がいなくなり、試合が動かなくなるため。
+ */
+function hasRoomForAgreement(civId, botIdentity, tiles) {
+    const alive = new Set();
+    for (const key in tiles) if (tiles[key].city) alive.add(tiles[key].ownerId);
+    const others = (getTurnState().playerOrder ?? []).filter((id) => id !== civId && alive.has(id));
+    const agreements = others.filter((id) => hasDiplomaticAgreement(civId, id)).length;
+    return agreements < others.length - 1;
+}
+
+/**
  * 届いている外交提案を承認する(自国にとって関係樹立はリスクが無いため受け入れる。ただし、
  * グラッジ(裏切り履歴)がある相手からの協定と、自国が優勢で開戦からPEACE_REFUSAL_TURNSターン
  * たっていないときの講和は除く)。その後、他の全国家それぞれについて
@@ -977,6 +1077,7 @@ function runBotDiplomacy(civId, botIdentity, tiles) {
         //    講和(peace)提案まで拒否すると、恨みのある相手とは永久に戦争状態から抜け出せなく
         //    なってしまう(講和が承認された流れの提案キューを共有するようになったため)。
         if (req.type !== "peace" && grudges.includes(req.fromId)) continue;
+        if (req.type !== "peace" && getRelation(botIdentity, req.fromId) === "none" && !hasRoomForAgreement(civId, botIdentity, tiles)) continue;
         if (req.type === "peace" && getTurnsSinceWarStart(botIdentity, req.fromId) < PEACE_REFUSAL_TURNS
             && computeCivPower(civId, tiles) > computeCivPower(req.fromId, tiles)) continue;
         const fromHandle = getCivStorageHandle(req.fromId) ?? { id: req.fromId, name: req.fromName };
@@ -1030,6 +1131,7 @@ function runBotDiplomacy(civId, botIdentity, tiles) {
 
         // 💡 いきなり同盟ではなく、まず不可侵条約を結んでから同盟へ格上げする(条件を両方
         //    満たしていても段階を踏む)。不可侵条約の社会制度が無い場合のみ同盟を直接提案する。
+        if (rel === "none" && !hasRoomForAgreement(civId, botIdentity, tiles)) continue;
         if (rel === "none" && canPact) sendRequest(botIdentity, targetHandle, "pact");
         else if (rel === "none" && canAlliance) sendRequest(botIdentity, targetHandle, "alliance");
         else if (rel === "pact" && canAlliance) sendRequest(botIdentity, targetHandle, "alliance");
@@ -1111,6 +1213,50 @@ function pickMoveDestination(unit, tx, tz, target, remaining, tiles, config, all
 }
 
 /**
+ * 戦争中の敵(都市・戦闘ユニット)までの道のりを、全マスについて求める(幅優先探索)。海や、進入できない
+ * 第三国の領土を避けた道のりなので、まっすぐ近づけない敵にも回り込める。ほかのユニットは道をふさがない
+ * ものとして数える(次のターンには動いているかもしれないため)。同じターンの同じ国・陸海の別では使い回す。
+ */
+let marchFieldCache = null;
+function getMarchField(unit, civId, tiles) {
+    const cacheKey = `${getTurnState().turnNumber}:${civId}:${unit.domain ?? "land"}`;
+    if (marchFieldCache?.key === cacheKey) return marchFieldCache.field;
+    const field = new Map(), queue = [];
+    const isFoe = (id) => !!id && id !== civId && isAtWar(civId, id);
+    for (const key in tiles) {
+        const t = tiles[key];
+        if ((t.city && isFoe(t.ownerId)) || isFoe(t.combatUnit?.ownerId)) { field.set(key, 0); queue.push(key); }
+    }
+    for (let i = 0; i < queue.length; i++) {
+        const [tx, tz] = queue[i].split(",").map(Number);
+        const next = field.get(queue[i]) + 1;
+        for (const [dx, dz] of MOVE_DIRECTIONS) {
+            const key = `${tx + dx},${tz + dz}`;
+            if (!tiles[key] || field.has(key) || !canUnitEnterTile(unit, tiles[key])) continue;
+            field.set(key, next);
+            queue.push(key);
+        }
+    }
+    marchFieldCache = { key: cacheKey, field };
+    return field;
+}
+
+/** 敵への道のり(getMarchField)が今より短くなるマスのうち、最も短いマスを選ぶ(無ければnull)。 */
+function pickMarchDestination(unit, civId, tx, tz, remaining, tiles, config) {
+    const field = getMarchField(unit, civId, tiles);
+    let best = null, bestDist = field.get(`${tx},${tz}`) ?? Infinity;
+    for (const [dirX, dirZ] of MOVE_DIRECTIONS) {
+        for (let dist = 1; dist <= remaining; dist++) {
+            const dest = findValidMoveTarget(unit, tx, tz, dirX, dirZ, dist, tiles, config);
+            if (!dest) break;
+            const d = field.get(`${dest.tx},${dest.tz}`) ?? Infinity;
+            if (d < bestDist) { bestDist = d; best = dest; }
+        }
+    }
+    return best;
+}
+
+/**
  * pickMoveDestination() を呼びつつ、ユニットの「膠着カウンタ」(unit.stuckTurns)を管理する。
  * 目標に近づく移動先が見つかった場合はカウンタを0に戻す。見つからなかった場合は+1し、
  * その結果 STUCK_TURNS_FOR_SIDESTEP に達していれば、目標に近づかない移動(横移動・後退)も
@@ -1144,9 +1290,9 @@ function findNearestEnemyTarget(tiles, civId, fromTx, fromTz) {
     let bestDist = Infinity;
     for (const key in tiles) {
         const t = tiles[key];
-        if (!t.ownerId || t.ownerId === civId) continue;
-        if (!t.city && !t.combatUnit) continue;
-        if (!isAtWar(civId, t.ownerId)) continue;
+        // 💡 ユニットはマスの所有者ではなくユニット自身の所有者で判定する(領土の外にいる敵も見つける)。
+        const isFoe = (id) => !!id && id !== civId && isAtWar(civId, id);
+        if (!(t.city && isFoe(t.ownerId)) && !isFoe(t.combatUnit?.ownerId)) continue;
         const [tx, tz] = key.split(",").map(Number);
         const dist = tileDistance(fromTx, fromTz, tx, tz);
         if (dist < bestDist) { bestDist = dist; best = { tx, tz }; }
@@ -1521,6 +1667,18 @@ function advanceAfterBotMove(botIdentity, fromTx, fromTz, dest) {
     return { tx: dest.tx, tz: dest.tz, tiles, unit };
 }
 
+/** 戦争中で、部隊が都市数+MIN_ATTACK_ARMY_OVER_CITIES以上あれば、都心の守備隊も攻めに出てよい(§3-1)。 */
+function canGarrisonLeave(civId, tiles) {
+    if (!(getTurnState().playerOrder ?? []).some((id) => id !== civId && isAtWar(civId, id))) return false;
+    let units = 0, cities = 0;
+    for (const key in tiles) {
+        const t = tiles[key];
+        if (t.city && t.ownerId === civId) cities++;
+        if (t.combatUnit?.ownerId === civId && t.combatUnit.domain !== "naval") units++;
+    }
+    return units >= cities + MIN_ATTACK_ARMY_OVER_CITIES;
+}
+
 /**
  * 1体の戦闘ユニットの行動を決定・実行する。移動力が残っている限り、1回の移動(直線移動)の
  * 後にこの判定全体をこのターン内で繰り返す(advanceAfterBotMove参照。最大MAX_MOVE_HOPS_PER_TURN
@@ -1537,7 +1695,8 @@ function advanceAfterBotMove(botIdentity, fromTx, fromTz, dest) {
  *     陥落に近い)都市を優先して攻城する(cmdAttackCity。§13。これが無いとBotは都市の
  *     HPを一切削れず、占領を進められなくなる)。
  * (e) HPが低ければ(RETREAT_HP_RATIO未満)、最寄りの自都市へ撤退する。
- * (f) 自都市を守っている最中で、近く(GARRISON_ALERT_RADIUS以内)に敵がいなければ、
+ * (f) 自都市を守っている最中で、近く(GARRISON_ALERT_RADIUS以内)に敵がおらず、攻めに出る条件
+ *     (canGarrisonLeave)も満たさなければ、
  *     HPが減っていれば休息して回復し(cmdHealCombatUnit)、満タンならそのまま持ち場を守る。
  * (g) 自分は健在で、近く(ESCORT_RADIUS以内)に撤退中の負傷した味方がいれば、敵を追うより
  *     先にその護衛(合流)へ向かう(単独で撤退する負傷ユニットが各個撃破されるのを防ぐ)。
@@ -1608,7 +1767,7 @@ function runBotCombatUnit(civId, tx, tz, unit, tiles, config, botIdentity) {
 
         if (tile.city && tile.ownerId === civId) {
             const enemyNear = nearestEnemy && tileDistance(tx, tz, nearestEnemy.tx, nearestEnemy.tz) <= GARRISON_ALERT_RADIUS;
-            if (!enemyNear) {
+            if (!enemyNear && !canGarrisonLeave(civId, tiles)) {
                 // 💡 remaining(=movementRemaining)は、このターンまだ他の行動を取っていないため
                 //    常に満タン(unit.movementと同値)のはず。cmdHealCombatUnit自体もこの条件を
                 //    改めて検証するため、ここでの判定はあくまで「無駄な呼び出しを避ける」ため。
@@ -1643,7 +1802,8 @@ function runBotCombatUnit(civId, tx, tz, unit, tiles, config, botIdentity) {
             return;
         }
 
-        const dest = attemptMove(tx, tz, unit, nearestEnemy, remaining, tiles, config);
+        const dest = pickMarchDestination(unit, civId, tx, tz, remaining, tiles, config)
+            ?? attemptMove(tx, tz, unit, nearestEnemy, remaining, tiles, config);
         const advanced = advanceAfterBotMove(botIdentity, tx, tz, dest);
         if (!advanced) return;
         ({ tx, tz, tiles, unit } = advanced);
@@ -1715,9 +1875,10 @@ function pickDefenseSwitchChoice(city, tile, botIdentity, threatened, unitCounts
  * 次の条件をすべて満たす場合にのみ購入する:
  * ・戦争中、または脅威がある(平時に生産力の3倍のゴールドを払って急ぐ理由が無い)。
  * ・作っているものが軍事(ユニット・防壁・対空砲・ミサイル)である。
- * ・購入後の残高がBOT_RUSH_BUY_GOLD_RESERVE以上残る。
+ * ・購入後の残高がBOT_RUSH_BUY_GOLD_RESERVE以上残り、その残高で収支が続く(isGoldSustainable。
+ *   赤字のまま残高を使い切ると、数ターン後に部隊が次々と解散してしまう)。
  */
-function tryBotRushBuy(botIdentity, city, threatened, unitCounts) {
+function tryBotRushBuy(botIdentity, city, threatened, unitCounts, tiles) {
     if (!city.production) return;
     if (!threatened && !unitCounts.atWar) return;
     if (!isDefenseProductionId(city.production.id)) return;
@@ -1727,6 +1888,7 @@ function tryBotRushBuy(botIdentity, city, threatened, unitCounts) {
     const goldCost = Math.ceil(remaining * RUSH_BUY_GOLD_PER_PRODUCTION);
     const gold = botIdentity.getDynamicProperty("strategic_gold") ?? 0;
     if (gold - goldCost < BOT_RUSH_BUY_GOLD_RESERVE) return;
+    if (!isGoldSustainable(gold - goldCost, getProjectedNetGold(botIdentity.id, tiles))) return;
 
     cmdRushBuyProduction(botIdentity);
 }
@@ -2127,18 +2289,21 @@ export function runBotTurn(civId) {
     }
 
     // 3. 領有(最大 MAX_CLAIMS_PER_TURN マスまで)。
+    //    予定地があって開拓権をまだ持っていない間は、首都の人口を開拓権のためにためる。
+    tiles = getTiles();
+    const wantsSettler = !threatened && (getTurnState().playerRights?.[civId] ?? 0) === 0 && !!pickNewCitySite(tiles, civId);
     for (let i = 0; i < MAX_CLAIMS_PER_TURN; i++) {
         tiles = getTiles();
-        const site = pickClaimableTile(tiles, civId);
+        const site = pickClaimableTile(tiles, civId, wantsSettler);
         if (!site) break;
         const bot = makeBotIdentity(civId, site.tx, site.tz, config);
         if (!bot) break;
         cmdClaim(bot);
     }
 
-    // 4. 首都に余裕があれば開拓権を取得する(次ターン以降の新都市建設のため)。
+    // 4. 予定地があり、首都に余裕があれば開拓権を取得する(次ターン以降の新都市建設のため)。
     tiles = getTiles();
-    for (const key in tiles) {
+    if (wantsSettler) for (const key in tiles) {
         const t = tiles[key];
         if (t.ownerId === civId && t.city?.isCapital) {
             const bot = makeBotIdentity(civId, 0, 0, config);
@@ -2188,7 +2353,7 @@ export function runBotTurn(civId) {
         if (!cityTile?.city || cityTile.city.districtConstruction || startedDistrictCities.has(cityKey)) continue;
         const bot = makeBotIdentity(civId, tx, tz, config);
         if (!bot) continue;
-        const choice = pickDistrictBuildingChoice(t, cityTile.city, bot);
+        const choice = pickDistrictBuildingChoice(t, cityTile.city, bot, tiles);
         if (choice) { cmdStartDistrictBuilding(bot, choice); startedDistrictCities.add(cityKey); }
     }
 
@@ -2276,7 +2441,7 @@ export function runBotTurn(civId) {
         }
         // 💡 (賢さ強化: ゴールドの使い道) 戦時・脅威時に限り、余剰ゴールドで防衛の生産を
         //    即時完成させる。以前のBotはゴールドを使う手段を1つも持っていなかった。
-        tryBotRushBuy(bot, t.city, threatened, unitCounts);
+        tryBotRushBuy(bot, t.city, threatened, unitCounts, tiles);
     }
 
     // 8. 研究・社会制度(マス座標に依存しないので位置は原点でよい)。脅威がある間は
@@ -2346,7 +2511,7 @@ function advanceUntilHuman() {
     if (!isBotCiv(turn.playerOrder[turn.currentIndex])) return;
 
     runBotTurn(turn.playerOrder[turn.currentIndex]);
-    const result = forceEndTurn();
+    const result = forceEndTurn({ skipped: false });
     if (!result.ok) return;
 
     const delayTicks = getMatchSettings().botTurnDelayTicks ?? DEFAULT_BOT_TURN_DELAY_TICKS;

@@ -20,6 +20,7 @@ How the code is organized. Game rules live in `spec/`; rules for writing code li
 | `religion.js` | Religion founding, religious pressure/followers/majority religion, missionary units |
 | `adjacency.js` | Generic adjacency-bonus engine shared by buildings/facilities/districts |
 | `combat.js` | Melee/ranged combat-strength selection, damage formula, counterattack rules |
+| `citySpacing.js` | Minimum distance between cities, shared by `cmdSettle`, the menu, and Bots |
 | `airbase.js` | Air units based at cities (`city.airbase.units`, not `tile.combatUnit`): slot capacity, patrol interception, per-turn healing |
 | `diplomacy.js` | Non-aggression pacts and alliances |
 | `progression.js` | Technology and civic tree progress |

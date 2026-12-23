@@ -125,8 +125,8 @@ export function getTotalWorkerActionsRemaining(city) {
  * @property {string} [requiresTechnology] 生産に必要な技術ID(technology progression)
  * @property {string} [requiresCivic] 生産に必要な社会制度ID(civic progression)。requiresTechnology と
  *   併用した場合、両方を取得済みでなければ生産できない(例: 市場は貨幣経済+商業の両方が必要)。
- * @property {boolean} [requiresEmptyCombatTile] true の場合、都市のマスに既に戦闘ユニットが
- *   いると着工できない(陸軍/海軍ユニット向け。canStartProduction参照)
+ * @property {boolean} [requiresEmptyCombatTile] true の場合、都市のマスに他国の戦闘ユニットが
+ *   いると着工できない(陸軍ユニット向け。自国のユニットなら、完成時に隣のマスへ出す)
  * @property {boolean} [requiresAirbaseCapacity] true の場合、都市の航空基地(airbase.js、
  *   §航空戦)に空き枠が無いと着工できない(航空ユニット向け。canStartProductionにcityKey/tiles
  *   が渡された場合のみ事前チェックされる。最終的な強制はonComplete側のplaceProducedAirUnitが行う)
@@ -917,8 +917,8 @@ export function canStartProduction(city, id, tile = null, player = null, cityKey
     if (def.uniquePerCity && def.hasBuilt?.(city)) {
         return { ok: false, message: tr(`§cこの都市には既に【${def.label}】が存在します。`, `§cThis city already has [${def.label}].`) };
     }
-    if (def.requiresEmptyCombatTile && tile?.combatUnit) {
-        return { ok: false, message: tr("§cこのマスにはすでに戦闘ユニットが存在します。", "§cThere is already a combat unit on this tile.") };
+    if (def.requiresEmptyCombatTile && tile?.combatUnit && tile.combatUnit.ownerId !== tile.ownerId) {
+        return { ok: false, message: tr("§cこのマスには他国の戦闘ユニットがいます。", "§cA foreign combat unit is on this tile.") };
     }
     // 💡 航空ユニットはマスではなく航空基地(都心+飛行場+滑走路の合計枠、airbase.js)に配置される。
     //    実際の空き枠チェックはonComplete(placeProducedAirUnit)で確実に行うが、cityKey/tilesが

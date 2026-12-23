@@ -11,7 +11,8 @@
 | [decisions.md](decisions.md) | 「なぜそうしたか」の記録 |
 | [verification.md](verification.md) | Minecraftでの動作確認の手順 |
 | [plans/_template.md](plans/_template.md) | 大きな機能を作る前に書く計画のひな形 |
-| [plans/match-ending.md](plans/match-ending.md) | 計画: 試合の終わり方を直す(実装済み、Minecraft未確認) |
+| [plans/match-ending.md](plans/match-ending.md) | 計画: 試合の終わり方を直す(実装済み、Minecraftでは一部確認) |
+| [plans/growth-and-bots.md](plans/growth-and-bots.md) | 計画: 人口と都市を増やす意味を作り、Botを戦えるようにする(実装済み、Minecraft未確認) |
 
 ## 仕様書
 

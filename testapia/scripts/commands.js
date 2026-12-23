@@ -20,6 +20,7 @@ import {
 import { addVirtualCiv, getControllableCivs, getActiveCivId, setActiveCivId, getActingPlayer, getOnlinePlayerById, getRealPlayer, getCivStorageHandle, resolveCivName } from "./civs.js";
 import { getFacilityDef, canInstallFacility, installFacility, getFacilityIds } from "./facilities.js";
 import { resolveOwningCityKey } from "./adjacency.js";
+import { MIN_CITY_SPACING, isFarEnoughFromCities, listCityPositions } from "./citySpacing.js";
 import { findPillageTarget, getDistrictDef, canStartDistrict, startDistrictConstruction, getDistrictBuildingDef, canStartDistrictBuilding, startDistrictBuildingConstruction, getDistrictIds, getDistrictBuildingIds, DISTRICT_BUILDING_DEFS } from "./districts.js";
 import {
     getReligiousUnitDef, hasFoundedReligion, getReligionName, setReligionName,
@@ -734,6 +735,7 @@ export function cmdSettle(player) {
     if (tile.combatUnit && tile.combatUnit.ownerId !== player.id) { reply(player, tr("§cこのマスには他国の戦闘ユニットがいるため都市を建設できません。", "§cA city cannot be founded here because a foreign combat unit is on this tile.")); return; }
 
     const allTiles = getTiles();
+    if (!isFarEnoughFromCities(tx, tz, listCityPositions(allTiles))) { reply(player, tr(`§cほかの都市に近すぎます。どの都市からも${MIN_CITY_SPACING}マス以上離してください。`, `§cToo close to another city. Cities must be at least ${MIN_CITY_SPACING} tiles apart.`)); return; }
     let hasAnyCity = false;
     for (const key in allTiles) {
         if (allTiles[key].ownerId === player.id && allTiles[key].city) { hasAnyCity = true; break; }

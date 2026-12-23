@@ -21,6 +21,7 @@ import {
     CITY_MAX_HP, WALL_MAX_HP, CITY_RANGED_ATTACK_RANGE, getBestRangedCombatStrength, UNIT_CLASS_LABELS,
 } from "./combat.js";
 import { resolveOwningCityKey, getAdjacentTileEntries } from "./adjacency.js";
+import { MIN_CITY_SPACING, isFarEnoughFromCities, listCityPositions } from "./citySpacing.js";
 import { getAirbaseCapacity, getBasedAirUnits, PILLAGE_MIN_HP_RATIO, canAirUnitPatrol } from "./airbase.js";
 import { getRealPlayer, getControllableCivs, getActiveCivId, setActiveCivId, addVirtualCiv, removeVirtualCiv, getCivStorageHandle, resolveCivName, getVirtualCivById } from "./civs.js";
 import { refreshUnitLabelAt } from "./unitLabels.js";
@@ -580,7 +581,7 @@ export async function openMainMenu(player) {
     if (hasAnyCity && capitalPopulation >= 3) {
         buttons.push({ text: tr(`§a開拓権を獲得する (首都人口-2)`, `§aAcquire a settling right (capital population -2)`), action: "buyrights" });
     }
-    if (currentTile && !currentTile.city && (!currentTile.ownerId || currentTile.ownerId === player.id)) {
+    if (currentTile && !currentTile.city && (!currentTile.ownerId || currentTile.ownerId === player.id) && isFarEnoughFromCities(tx, tz, listCityPositions(getTiles()))) {
         const label = !hasAnyCity ? tr("最初の都市(首都)を建てる", "Found your first city (capital)") : tr("新都市を建設 (開拓権x1消費)", "Found a new city (uses 1 settling right)");
         buttons.push({ text: `§6${label}`, action: "settle" });
     }
@@ -854,6 +855,7 @@ const HELP_TOPICS = [
             tr("・最初は「最初の都市(首都)を建てる」ボタンで首都を建設してください。", "- First, found your capital with the \"Found your first city (capital)\" button."),
             tr("・自分の都市/領地に隣接する未所有マスは「領有」できます(コスト: 最寄り都市の人口-1)。", "- You can \"claim\" unowned tiles next to your cities/territory (cost: nearest city's population -1)."),
             tr("・新しい都市を建てるには「開拓権」が必要です(首都の人口を消費して取得できます)。", "- Founding new cities requires a \"settling right\" (acquired by spending capital population)."),
+            tr(`・都市は、どの都市からも${MIN_CITY_SPACING}マス以上離れた場所にしか建てられません。`, `- Cities must be at least ${MIN_CITY_SPACING} tiles away from every other city.`),
             tr("・行動が終わったら「ターンを終了する」ボタンを押して次の国家に手番を渡してください。", "- When you're done, press \"End turn\" to pass the turn to the next civ."),
         ],
     },
@@ -865,6 +867,7 @@ const HELP_TOPICS = [
             tr("・食料が不足すると飢餓が進み、3ターン連続で不足が続くと人口が1減ります。", "- Food shortages cause starvation; after 3 consecutive turns of shortage, population drops by 1."),
             tr("・食料が十分に貯まると、一定量ごとに人口が1増えます(住宅上限まで)。", "- When enough food is stored, population grows by 1 at each threshold (up to the housing limit)."),
             tr("・「施設」はマスを消費して即座に設置できる建造物、「区域」は別のマスを使って複数ターンかけて建てる大型施設です。", "- \"Facilities\" are built instantly on a tile; \"districts\" are large structures built over several turns on a separate tile."),
+            tr("・施設の産出は、人口が働いているマスの分だけ入ります。人口を増やすほど、多くの施設が役に立ちます。", "- Facilities only produce on tiles worked by your population. More population means more working facilities."),
         ],
     },
     {
@@ -903,9 +906,9 @@ const HELP_TOPICS = [
         body: [
             tr("・都市を持つ国家が1つだけになれば、その国家の勝利です。", "- When only one civ with cities remains, that civ wins."),
             tr("・生存している全ての国家が同じ宗教を信仰していれば、その宗教を創始した国家の勝利になります。", "- If all surviving civs follow the same religion, the civ that founded it wins."),
-            tr("・宗教による勝利は、50ターン目から判定されます。", "- Religious victory is checked from turn 50 onward."),
+            tr("・宗教による勝利は、条件を満たしてから10ターン保つ必要があり、50ターン目より前には成立しません。", "- Religious victory requires holding the condition for 10 turns, and cannot happen before turn 50."),
             tr("・参加人数が4人以上のとき、生存者全員が互いに同盟していれば、その同盟グループ全体の勝利になります。", "- With 4 or more participants, if all survivors are allied with each other, that whole alliance wins."),
-            tr("・ターン数の上限(試合の設定で変更可能)が終わると、得点が一番高い国の勝利です。得点 = 都市の数x10 + 人口の合計 + 取得した技術と社会制度の数x3。", "- When the turn limit (set in the match settings) is reached, the civ with the highest score wins. Score = cities x10 + total population + acquired technologies and civics x3."),
+            tr("・ターン数の上限(試合の設定で変更可能)が終わると、得点が一番高い国の勝利です。得点 = 都市の数x5 + 人口の合計x2 + 取得した技術と社会制度の数x3。", "- When the turn limit (set in the match settings) is reached, the civ with the highest score wins. Score = cities x5 + total population x2 + acquired technologies and civics x3."),
             tr("・ミサイルで破壊されたり、飢餓で人口が0になった都市は消滅します。", "- Cities destroyed by missiles or whose population starves to 0 disappear."),
         ],
     },
