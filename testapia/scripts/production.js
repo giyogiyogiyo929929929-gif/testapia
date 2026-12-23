@@ -33,9 +33,9 @@ import { hasCompletedProgress, getDefinition } from "./progression.js";
 import { isWaterTerrain } from "./mapGen.js";
 import { getAdjacentTiles } from "./adjacency.js";
 import { WALL_MAX_HP, canUnitEnterTile } from "./combat.js";
-import { getWonderClaims, releaseWonder } from "./state.js";
+import { getWonderClaims, releaseWonder, getTiles, getTurnState } from "./state.js";
 import { getAirbaseCapacity, getBasedAirUnits, addBasedAirUnit } from "./airbase.js";
-import { tr } from "./i18n.js";
+import { tr, broadcastLocalized } from "./i18n.js";
 
 /** 労働者1人が持つ行動回数。 */
 export const WORKER_ACTIONS_PER_UNIT = 3;
@@ -914,6 +914,46 @@ export const PRODUCTION_DEFS = {
         onComplete: (city) => { city.nuclearPowerPlantAge = 0; },
         completeMessage: (city) => tr(`§e[Complete]【${city.name}】原子炉を再稼働し、老朽化年数をリセットしました！`, `§e[Complete] [${city.name}] restarted its reactor and reset its age!`),
     },
+    // 💡 宇宙計画(§8「宇宙計画」、§16の科学勝利)。都市の中だけで進み、マスも資源も使わない。
+    satellite: {
+        label: tr("人工衛星", "Satellite"),
+        icon: "[Space]",
+        category: "building",
+        cost: 250,
+        goldUpkeep: 0,
+        uniquePerCity: true,
+        hasBuilt: (city) => getSpaceStage(city) >= 1,
+        requiresTechnology: "rocketry",
+        spaceStage: 1,
+        onComplete: (city, ctx) => advanceSpaceProgram(city, 1, ctx),
+        completeMessage: (city) => tr(`§b[Space]【${city.name}】人工衛星が完成しました！ (宇宙計画 1/3)`, `§b[Space] [${city.name}] completed the Satellite! (Space program 1/3)`),
+    },
+    moonLanding: {
+        label: tr("月面着陸", "Moon Landing"),
+        icon: "[Space]",
+        category: "building",
+        cost: 400,
+        goldUpkeep: 0,
+        uniquePerCity: true,
+        hasBuilt: (city) => getSpaceStage(city) >= 2,
+        requiresTechnology: "aviation",
+        spaceStage: 2,
+        onComplete: (city, ctx) => advanceSpaceProgram(city, 2, ctx),
+        completeMessage: (city) => tr(`§b[Space]【${city.name}】月面着陸が完成しました！ (宇宙計画 2/3)`, `§b[Space] [${city.name}] completed the Moon Landing! (Space program 2/3)`),
+    },
+    marsShip: {
+        label: tr("火星移住船", "Mars Colony Ship"),
+        icon: "[Space]",
+        category: "building",
+        cost: 550,
+        goldUpkeep: 0,
+        uniquePerCity: true,
+        hasBuilt: (city) => getSpaceStage(city) >= 3,
+        requiresTechnology: "rocketry",
+        spaceStage: 3,
+        onComplete: (city, ctx) => advanceSpaceProgram(city, 3, ctx),
+        completeMessage: (city) => tr(`§b[Space]【${city.name}】火星移住船が完成しました！ (宇宙計画 3/3)`, `§b[Space] [${city.name}] completed the Mars Colony Ship! (Space program 3/3)`),
+    },
 };
 
 // 💡 ユニットの更新(§23)。それぞれのユニットの、1つ新しいユニット。
@@ -955,6 +995,69 @@ export function getProductionDef(id) {
     return PRODUCTION_DEFS[id] ?? null;
 }
 
+/** 科学勝利(§16)で、打ち上げから到着までのターン数。 */
+export const SPACE_ARRIVAL_TURNS = 6;
+
+/** この都市で完成した宇宙計画の数(0〜3、§8)。 */
+export function getSpaceStage(city) {
+    return city?.spaceStage ?? 0;
+}
+
+/** この都市が宇宙基地(計画を1つ以上完成させたか、作っている途中)かどうか。 */
+function isSpaceBase(city) {
+    return getSpaceStage(city) > 0 || !!PRODUCTION_DEFS[city?.production?.id]?.spaceStage;
+}
+
+/** 打ち上げ済みの宇宙船が到着するまでの残りターン。打ち上げ前ならnull。 */
+export function getSpaceTurnsLeft(city) {
+    if (city?.spaceLaunchTurn == null) return null;
+    return Math.max(0, city.spaceLaunchTurn + SPACE_ARRIVAL_TURNS - getTurnState().turnNumber);
+}
+
+/** 宇宙計画の着手を全員に知らせる。止める側の判断材料なので、行動ログの設定に関係なく出す。 */
+export function announceSpaceStart(def, city, ownerName, cityKey) {
+    broadcastLocalized(tr(`§b[Space] 【${ownerName}】が【${city.name}】(${cityKey.replace(",", ", ")})で宇宙計画${def.spaceStage}/3「${def.label}」を始めました！`, `§b[Space] [${ownerName}] started space project ${def.spaceStage}/3 "${def.label}" in [${city.name}] (${cityKey.replace(",", ", ")})!`));
+}
+
+/** 宇宙計画が1つ完成したときの処理。3つ目なら打ち上げになる。 */
+function advanceSpaceProgram(city, stage, ctx) {
+    city.spaceStage = stage;
+    const owner = ctx.tiles[ctx.cityKey]?.ownerName ?? tr("不明な国家", "Unknown civ");
+    const place = ctx.cityKey.replace(",", ", ");
+    if (stage < 3) {
+        broadcastLocalized(tr(`§b[Space] 【${owner}】が【${city.name}】(${place})で宇宙計画${stage}/3を完成させました！`, `§b[Space] [${owner}] completed space project ${stage}/3 in [${city.name}] (${place})!`));
+        return;
+    }
+    city.spaceLaunchTurn = getTurnState().turnNumber;
+    broadcastLocalized(tr(`§b*** [Space] 【${owner}】が【${city.name}】(${place})から火星移住船を打ち上げました！ ${SPACE_ARRIVAL_TURNS}ターン以内にこの都市を占領しないと、科学勝利になります。 ***`, `§b*** [Space] [${owner}] launched the Mars Colony Ship from [${city.name}] (${place})! Capture this city within ${SPACE_ARRIVAL_TURNS} turns, or they win a Science victory. ***`));
+}
+
+/**
+ * 宇宙基地の都市が占領・消滅したときに、計画を(作りかけの分も含めて)すべて消し、全員に知らせる(§8)。
+ * 宇宙基地でなければ何もしない。cityを書き換えるだけなので、保存は呼び出し元が行う。
+ */
+export function loseSpaceProgram(city, ownerName) {
+    if (!isSpaceBase(city)) return;
+    if (PRODUCTION_DEFS[city.production?.id]?.spaceStage) city.production = null;
+    city.spaceStage = undefined;
+    city.spaceLaunchTurn = undefined;
+    broadcastLocalized(tr(`§b[Space] 【${ownerName}】は【${city.name}】を失い、宇宙計画がすべて消えました。`, `§b[Space] [${ownerName}] lost [${city.name}], and its space program is gone.`));
+}
+
+/** 宇宙計画(§8)をこの都市で始められない理由。始められるならnull。 */
+function getSpaceBlockReason(def, city, tile, tiles) {
+    if (getSpaceStage(city) !== def.spaceStage - 1) {
+        return tr("§c宇宙計画は、1つの都市で順番に作る必要があります。", "§cSpace projects must be built in order, all in the same city.");
+    }
+    for (const key in tiles) {
+        const t = tiles[key];
+        if (t.city && t.city !== city && t.ownerId === tile?.ownerId && isSpaceBase(t.city)) {
+            return tr(`§cこの国の宇宙基地は【${t.city.name}】です。宇宙計画は、その都市でしか進められません。`, `§cYour space base is [${t.city.name}]. Space projects can only be built there.`);
+        }
+    }
+    return null;
+}
+
 /**
  * 指定した生産物を、この都市で今から開始できるかどうかを判定する。
  * @param {any} city 対象の都市データ
@@ -989,6 +1092,10 @@ export function canStartProduction(city, id, tile = null, player = null, cityKey
     }
     if (def.category === "building" && city.districtConstruction) {
         return { ok: false, message: tr("§c区域を建設中はこの都市で新しい建造物を着工できません。", "§cNew buildings cannot be started in this city while a district is under construction.") };
+    }
+    if (def.spaceStage) {
+        const reason = getSpaceBlockReason(def, city, tile, tiles ?? getTiles());
+        if (reason) return { ok: false, message: reason };
     }
     if (def.requiresBuildingFlag && !city[def.requiresBuildingFlag]) {
         return { ok: false, message: tr(`§c【${def.label}】の生産には対応する建造物が必要です。`, `§cProducing [${def.label}] requires the corresponding building.`) };

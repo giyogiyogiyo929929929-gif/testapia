@@ -3,7 +3,7 @@ import { world, system, BlockPermutation, PlayerPermissionLevel, CustomCommandSt
 import { generateMap, TERRAIN_TYPES, worldToTile, TILE_SIZE, RESOURCE_TYPES, ASSUMED_SIMULATION_RANGE_BLOCKS, isImpassableTerrain, isWaterTerrain } from "./mapGen.js";
 import { getMapConfig, setMapConfig, getTile, setTile, resetAll, setTiles, getTiles, broadcast, getMatchSettings, getMapGenSettings, claimWonder, releaseWonder } from "./state.js";
 import { joinGame, turnInfoText, isPlayersTurn, endGame, getTurnState, setTurnState, getCityCurrentYields, resolveMissileImpact, getPlayerColor, checkAndAnnounceVictory, connectTradeRoutes, isAlliedOrSameCiv, findInterceptingAntiAirCity } from "./turns.js";
-import { PRODUCTION_DEFS, canStartProduction, startProduction, cancelProduction, tickProduction, addWorkers, consumeWorkerAction, hasAvailableWorkerAction, getProductionIds, RUSH_BUY_GOLD_PER_PRODUCTION, getUnitUpgrade } from "./production.js";
+import { PRODUCTION_DEFS, canStartProduction, startProduction, cancelProduction, tickProduction, addWorkers, consumeWorkerAction, hasAvailableWorkerAction, getProductionIds, RUSH_BUY_GOLD_PER_PRODUCTION, getUnitUpgrade, announceSpaceStart, loseSpaceProgram } from "./production.js";
 import { getDefinition, getKindLabel, startProgress, getDefinitions, getGreatPersonPoints, recruitGreatPerson, grantProgressPoints, GREAT_PERSON_THRESHOLD } from "./progression.js";
 import { hasDiplomaticAgreement, signAgreement, isAtWar } from "./diplomacy.js";
 import {
@@ -120,7 +120,7 @@ function cmdHelp(player) {
         tr("§e/civ:claim §f: 周囲の土地を領有 (コスト: 人口1)", "§e/civ:claim §f: Claim nearby land (cost: 1 population)"),
         tr("§e/civ:buyrights §f: 開拓権を獲得 (コスト: 首都人口2)", "§e/civ:buyrights §f: Acquire a settling right (cost: 2 capital population)"),
         tr("§e/civ:settle §f: 都市を建設 (コスト: 開拓権x1)", "§e/civ:settle §f: Found a city (cost: 1 settling right)"),
-        tr("§e/civ:build <worker|warrior|spearman|pikeman|archer|battleship|horseman|knight|tank|swordsman|musketman|modernInfantry|catapult|cannon|artillery|crossbowman|machineGunner|cruiser|dreadnought|uoooo|airRecon|airDefense|fighter|bomber|missile|tradingPost|granary|obelisk|market|trainingGround|wall|antiAir|capital|reactorRestart> §f: 生産を開始(航空ユニットはマスではなく航空基地に配置される。§航空戦)", "§e/civ:build <worker|warrior|spearman|pikeman|archer|battleship|horseman|knight|tank|swordsman|musketman|modernInfantry|catapult|cannon|artillery|crossbowman|machineGunner|cruiser|dreadnought|uoooo|airRecon|airDefense|fighter|bomber|missile|tradingPost|granary|obelisk|market|trainingGround|wall|antiAir|capital|reactorRestart> §f: Start production (air units are placed in the airbase, not on a tile. See Air Combat)"),
+        tr("§e/civ:build <worker|warrior|spearman|pikeman|archer|battleship|horseman|knight|tank|swordsman|musketman|modernInfantry|catapult|cannon|artillery|crossbowman|machineGunner|cruiser|dreadnought|uoooo|airRecon|airDefense|fighter|bomber|missile|tradingPost|granary|obelisk|market|trainingGround|wall|antiAir|capital|reactorRestart|satellite|moonLanding|marsShip> §f: 生産を開始(航空ユニットはマスではなく航空基地に配置される。§航空戦)", "§e/civ:build <worker|warrior|spearman|pikeman|archer|battleship|horseman|knight|tank|swordsman|musketman|modernInfantry|catapult|cannon|artillery|crossbowman|machineGunner|cruiser|dreadnought|uoooo|airRecon|airDefense|fighter|bomber|missile|tradingPost|granary|obelisk|market|trainingGround|wall|antiAir|capital|reactorRestart|satellite|moonLanding|marsShip> §f: Start production (air units are placed in the airbase, not on a tile. See Air Combat)"),
         tr("§c/civ:cancelbuild §f: 進行中の生産を中止(蓄積分は次に引き継ぎ)", "§c/civ:cancelbuild §f: Cancel current production (accumulated progress carries over)"),
         tr("§6/civ:rushbuy §f: 進行中の生産をゴールドで即時購入(必要ゴールド = 残り必要生産力×3)", "§6/civ:rushbuy §f: Buy current production instantly with gold (gold needed = remaining production x3)"),
         tr("§6/civ:giftgold <国家ID> <金額> §f: 他国家にゴールドを贈与する", "§6/civ:giftgold <civ ID> <amount> §f: Gift gold to another civ"),
@@ -518,6 +518,7 @@ export function cmdStartProduction(player, productionId) {
     //    既存の予約を弾いているので、ここに来る時点では未予約か自国の予約のどちらか)。
     if (def.isWonder) claimWonder(productionId, player.id);
     setTile(tx, tz, tile);
+    if (def.spaceStage) announceSpaceStart(def, tile.city, player.name, `${tx},${tz}`);
 
     const { production } = getCityCurrentYields(`${tx},${tz}`, getTiles());
     const remaining = Math.max(0, tile.city.production.cost - tile.city.production.progress);
@@ -2194,6 +2195,7 @@ export function cmdCaptureCity(player, tx, tz) {
 
     // 💡 占領した都市の都心HP・防壁シールドは満タンに戻す(占領直後にすぐ奪い返されるのを防ぐ、
     //    新しい統治下での再出発という位置づけ)。防壁そのものは破壊せず引き継ぐ(他の建造物と同じ)。
+    loseSpaceProgram(tile.city, previousOwnerName);
     tile.city.hp = CITY_MAX_HP;
     if (tile.city.wall) tile.city.wallHp = WALL_MAX_HP;
     tile.city.attackedRecently = false;

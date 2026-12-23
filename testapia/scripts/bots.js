@@ -215,7 +215,7 @@ import { isFarEnoughFromCities, listCityPositions } from "./citySpacing.js";
 import { getVirtualCivById, addVirtualCiv, getCivStorageHandle } from "./civs.js";
 import { getAdjacentTiles, getAdjacentTileEntries, resolveOwningCityKey, getAdjacencyBonus } from "./adjacency.js";
 import { isImpassableTerrain, isWaterTerrain } from "./mapGen.js";
-import { canStartProduction, getWorkerCount, PRODUCTION_DEFS, RUSH_BUY_GOLD_PER_PRODUCTION, getUnitUpgrade } from "./production.js";
+import { canStartProduction, getWorkerCount, PRODUCTION_DEFS, RUSH_BUY_GOLD_PER_PRODUCTION, getUnitUpgrade, getSpaceStage } from "./production.js";
 import { getDefinitions, getProgressState, startProgress, hasCompletedProgress, getGreatPersonPoints, GREAT_PERSON_THRESHOLD } from "./progression.js";
 import { getFacilityIds, getFacilityDef, canInstallFacility } from "./facilities.js";
 import { getDistrictIds, getDistrictDef, canStartDistrict, getDistrictBuildingIds, getDistrictBuildingDef, canStartDistrictBuilding } from "./districts.js";
@@ -348,6 +348,10 @@ const AGGRESSION_BORDER_RADIUS = 20;
 //    AGGRESSION_POWER_RATIO(宣戦布告の閾値)より意図的に大きい値にしてあり、宣戦布告した
 //    瞬間に相手がすぐ講和してしまい戦争が実質発生しなくなる(ヒステリシスの無い往復)のを防ぐ。
 const PEACE_SUE_POWER_RATIO = 2.5;
+
+// 💡 相手がこの数の宇宙計画(§8)を完成させたら、国力が相手のこの割合を超える限り、止めるために宣戦する。
+const SPACE_THREAT_STAGE = 2;
+const SPACE_THREAT_POWER_RATIO = 0.5;
 // 💡 自国の国力が相手より高いとき、開戦からこのターン数がたつまでは講和の提案を承認しない
 //    (優勢なBotが講和をすぐ受け入れ、直後にまた開戦するくり返しを防ぐ。§3-1)。
 const PEACE_REFUSAL_TURNS = 10;
@@ -753,6 +757,33 @@ function pickAirProductionChoice(city, tile, botIdentity, threatened, unitCounts
     }
     return null;
 }
+
+/** 宇宙計画(§8)のうち、この都市で今作れるもの(無ければnull)。まだ基地が無ければ、生産力が一番高い都市でだけ始める。 */
+function pickSpaceProject(city, tile, botIdentity, tx, tz, tiles) {
+    const id = Object.keys(PRODUCTION_DEFS).find((x) => PRODUCTION_DEFS[x].spaceStage === getSpaceStage(city) + 1);
+    // 維持費が無いので、収支は見ない(canBotStartProductionではなくcanStartProduction)。
+    if (!id || !canStartProduction(city, id, tile, botIdentity, `${tx},${tz}`, tiles).ok) return null;
+    if (getSpaceStage(city) === 0) {
+        const output = city.currentTurnProduction ?? 0;
+        for (const key in tiles) {
+            const t = tiles[key];
+            if (t.city && t.ownerId === botIdentity.id && (t.city.currentTurnProduction ?? 0) > output) return null;
+        }
+    }
+    return id;
+}
+
+/** 宇宙計画を2つ以上完成させた、止めに行くべき都市かどうか(§3-1)。 */
+function isSpaceThreatCity(tile) {
+    return getSpaceStage(tile.city) >= SPACE_THREAT_STAGE;
+}
+
+/** 指定した国が、止めに行くべき宇宙基地を持っているかどうか。 */
+function isSpaceThreat(civId, tiles) {
+    for (const key in tiles) if (tiles[key].ownerId === civId && isSpaceThreatCity(tiles[key])) return true;
+    return false;
+}
+
 function pickProductionChoice(city, tile, botIdentity, threatened, unitCounts, tx, tz, tiles) {
     // 💡 原子炉の事故率が0を超えたら(猶予ターンが切れたら)、脅威判定や通常優先度より先に
     //    「原子炉の再稼働」を選ばせる(人間プレイヤーは自発的にできるが、Botはこれが無いと
@@ -783,6 +814,10 @@ function pickProductionChoice(city, tile, botIdentity, threatened, unitCounts, t
             if (canBotStartProduction(city, id, tile, botIdentity, `${tx},${tz}`, tiles, urgent)) return id;
         }
     }
+
+    // 💡 宇宙計画(§8)は、必要な部隊の次に優先する。科学勝利(§16)に届くうえ、維持費もかからない。
+    const spaceChoice = pickSpaceProject(city, tile, botIdentity, tx, tz, tiles);
+    if (spaceChoice) return spaceChoice;
 
     // 💡 航空ユニット(§航空戦)は陸軍の防衛ユニット(上のwantMilitary)より後、経済より先に
     //    選ぶ。都心のHPを0にできるのは攻城力の高い空爆だが、実際に都市を占領できるのは
@@ -1114,6 +1149,17 @@ function runBotDiplomacy(civId, botIdentity, tiles) {
             continue;
         }
 
+        // 💡 宇宙計画が進んだ相手は、放っておくと科学勝利(§16)するので、ほかの条件に関係なく止めに行く。
+        if (isSpaceThreat(targetId, tiles) && getTruceRemaining(botIdentity, targetId) === 0
+            && myPower > targetPower * SPACE_THREAT_POWER_RATIO) {
+            const declaration = declareWar(botIdentity, targetHandle);
+            if (declaration.ok) {
+                broadcast(declaration.message);
+                atWarWithAnyone = true;
+                continue;
+            }
+        }
+
         // 💡 宣戦布告はcivic/試合設定を問わず常に行えるが、二正面作戦・序盤の即開戦・
         //    遠方国家への無意味な宣戦布告を避けるため、3つの条件をすべて満たす場合のみ行う。
         //    グラッジがある相手には、より緩い比率(互角以上)で仕返しの宣戦布告に踏み切る。
@@ -1219,15 +1265,20 @@ function pickMoveDestination(unit, tx, tz, target, remaining, tiles, config, all
  * 第三国の領土を避けた道のりなので、まっすぐ近づけない敵にも回り込める。ほかのユニットは道をふさがない
  * ものとして数える(次のターンには動いているかもしれないため)。同じターンの同じ国・陸海の別では使い回す。
  */
-let marchFieldCache = null;
-function getMarchField(unit, civId, tiles) {
-    const cacheKey = `${getTurnState().turnNumber}:${civId}:${unit.domain ?? "land"}`;
-    if (marchFieldCache?.key === cacheKey) return marchFieldCache.field;
+let marchFieldCache = new Map();
+function getMarchField(unit, civId, tiles, spaceOnly = false) {
+    const turnKey = `${getTurnState().turnNumber}:${civId}`, cacheKey = `${unit.domain ?? "land"}:${spaceOnly}`;
+    if (marchFieldCache.turnKey !== turnKey) {
+        marchFieldCache = new Map();
+        marchFieldCache.turnKey = turnKey;
+    }
+    if (marchFieldCache.has(cacheKey)) return marchFieldCache.get(cacheKey);
     const field = new Map(), queue = [];
     const isFoe = (id) => !!id && id !== civId && isAtWar(civId, id);
     for (const key in tiles) {
         const t = tiles[key];
-        if ((t.city && isFoe(t.ownerId)) || isFoe(t.combatUnit?.ownerId)) { field.set(key, 0); queue.push(key); }
+        const isGoal = spaceOnly ? isSpaceThreatCity(t) && isFoe(t.ownerId) : (t.city && isFoe(t.ownerId)) || isFoe(t.combatUnit?.ownerId);
+        if (isGoal) { field.set(key, 0); queue.push(key); }
     }
     for (let i = 0; i < queue.length; i++) {
         const [tx, tz] = queue[i].split(",").map(Number);
@@ -1239,13 +1290,15 @@ function getMarchField(unit, civId, tiles) {
             queue.push(key);
         }
     }
-    marchFieldCache = { key: cacheKey, field };
+    marchFieldCache.set(cacheKey, field);
     return field;
 }
 
 /** 敵への道のり(getMarchField)が今より短くなるマスのうち、最も短いマスを選ぶ(無ければnull)。 */
 function pickMarchDestination(unit, civId, tx, tz, remaining, tiles, config) {
-    const field = getMarchField(unit, civId, tiles);
+    // 💡 止めるべき宇宙基地(§8)へ歩いて行けるなら、近くの敵より優先する。
+    const spaceField = getMarchField(unit, civId, tiles, true);
+    const field = spaceField.has(`${tx},${tz}`) ? spaceField : getMarchField(unit, civId, tiles);
     let best = null, bestDist = field.get(`${tx},${tz}`) ?? Infinity;
     for (const [dirX, dirZ] of MOVE_DIRECTIONS) {
         for (let dist = 1; dist <= remaining; dist++) {
@@ -1895,8 +1948,11 @@ function pickDefenseSwitchChoice(city, tile, botIdentity, threatened, unitCounts
  */
 function tryBotRushBuy(botIdentity, city, threatened, unitCounts, tiles) {
     if (!city.production) return;
-    if (!threatened && !unitCounts.atWar) return;
-    if (!isDefenseProductionId(city.production.id)) return;
+    // 💡 宇宙計画は、平時でも余ったゴールドで早める。
+    if (!PRODUCTION_DEFS[city.production.id]?.spaceStage) {
+        if (!threatened && !unitCounts.atWar) return;
+        if (!isDefenseProductionId(city.production.id)) return;
+    }
 
     const remaining = Math.max(0, city.production.cost - city.production.progress);
     if (remaining <= 0) return; // 💡 完成間近(残り0)はcmdRushBuyProduction自身も弾く条件。

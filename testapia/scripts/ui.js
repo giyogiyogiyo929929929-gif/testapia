@@ -5,7 +5,7 @@ import { ChestFormData } from "./chestForms.js";
 import { getMapConfig, getTile, getTiles, setTiles, getMatchSettings, setMatchSettings, getMapGenSettings, setMapGenSettings, resetMapGenSettings, broadcast } from "./state.js";
 import { worldToTile, TERRAIN_TYPES, RESOURCE_TYPES } from "./mapGen.js"
 import { turnInfoText, isPlayersTurn, joinGame, endGame, getTurnState, setTurnState, calculateCityFoodIncomes, getCityCurrentYields, getCityGoldBreakdown, formatGoldBreakdownText, debugForceVictory, connectTradeRoutes, getPlayerColor, isLuxuryResource, GOLD_PER_LUXURY_RESOURCE, STRATEGIC_RESOURCES, getCivScores, getActiveTurnLimit, getMeltdownRisk } from "./turns.js";
-import { PRODUCTION_DEFS, canStartProduction, getTotalWorkerActionsRemaining, WORKER_ACTIONS_PER_UNIT, getWorkerCount, RUSH_BUY_GOLD_PER_PRODUCTION, getUnitUpgrade } from "./production.js";
+import { PRODUCTION_DEFS, canStartProduction, getTotalWorkerActionsRemaining, WORKER_ACTIONS_PER_UNIT, getWorkerCount, RUSH_BUY_GOLD_PER_PRODUCTION, getUnitUpgrade, getSpaceStage, getSpaceTurnsLeft } from "./production.js";
 import { getFacilityIds, getFacilityDef, canInstallFacility } from "./facilities.js";
 import { getDistrictIds, getDistrictDef, canStartDistrict, getDistrictBuildingIds, getDistrictBuildingDef, canStartDistrictBuilding, isSacredSiteTile, hasCityDistrict, findPillageTarget } from "./districts.js";
 import {
@@ -446,9 +446,13 @@ export async function openMainMenu(player) {
                 const cityHpText = `§c[HP] ${Math.max(0, Math.round(city.hp ?? CITY_MAX_HP))}/${CITY_MAX_HP}` +
                     (city.wall ? ` §f| §b[Wall] ${Math.max(0, Math.round(city.wallHp ?? WALL_MAX_HP))}/${WALL_MAX_HP}` : tr(" §7(防壁なし)", " §7(no walls)"));
 
+                // 💡 宇宙計画(§8)の進み具合は、止めに行く判断に使うので、敵国の都市でも表示する。
+                const spaceText = formatSpaceProgramText(city);
+
                 if (!isFriendlyCity) {
                     body.push(tr(`\n§6【${city.isCapital ? "首都" : "地方都市"}: ${city.name}】 §7(他国の都市のため詳細情報は非表示)`, `\n§6[${city.isCapital ? "Capital" : "City"}: ${city.name}] §7(Details hidden for foreign cities)`));
                     body.push(`§f  - ${cityHpText}`);
+                    if (spaceText) body.push(spaceText);
                 } else {
                 const threshold = 10 + (city.population - 1) * 2;
                 const totalIncome = incomes[`${tx},${tz}`] ?? 0;
@@ -457,6 +461,7 @@ export async function openMainMenu(player) {
 
                 body.push(tr(`\n§6【${city.isCapital ? "首都" : "地方都市"}: ${city.name}】`, `\n§6[${city.isCapital ? "Capital" : "City"}: ${city.name}]`));
                 body.push(`§f  - ${cityHpText}`);
+                if (spaceText) body.push(spaceText);
                 body.push(tr(`§f  - 人口: §a${city.population} §f/ 住宅上限: §e${city.housing} §f| [Worker] 労働者: §b${getWorkerCount(city)} 人 §7(残り行動:${getTotalWorkerActionsRemaining(city)})`, `§f  - Pop: §a${city.population} §f/ Housing: §e${city.housing} §f| [Worker] Workers: §b${getWorkerCount(city)} §7(Actions left: ${getTotalWorkerActionsRemaining(city)})`));
                 body.push(tr(`§f  - [Yield] 現市民の選択総出力: §6[Food]x${currentYields.food} §f/ §e[Prod]x${currentYields.production} §f/ §d[Faith]x${currentYields.faith ?? 0} §f/ §7[Iron]x${currentYields.iron ?? 0}${currentYields.science ? ` §f/ §b[Science]x${currentYields.science}` : ""}`, `§f  - [Yield] Total from worked tiles: §6[Food]x${currentYields.food} §f/ §e[Prod]x${currentYields.production} §f/ §d[Faith]x${currentYields.faith ?? 0} §f/ §7[Iron]x${currentYields.iron ?? 0}${currentYields.science ? ` §f/ §b[Science]x${currentYields.science}` : ""}`));
 
@@ -917,6 +922,8 @@ const HELP_TOPICS = [
         title: tr("勝利条件", "Victory Conditions"),
         body: [
             tr("・都市を持つ国家が1つだけになれば、その国家の勝利です。", "- When only one civ with cities remains, that civ wins."),
+            tr("・ロケット工学と航空力学を取り、1つの都市で人工衛星、月面着陸、火星移住船を順に作って打ち上げ、6ターン守り切ると科学勝利です。", "- Research Rocketry and Flight, build the Satellite, Moon Landing, and Mars Colony Ship in one city, then hold it for 6 turns after launch to win a Science victory."),
+            tr("・宇宙計画を進めている都市が占領されると、その国の計画はすべて消えます。", "- If the city running a space program is captured, the whole program is lost."),
             tr("・生存している全ての国家が同じ宗教を信仰していれば、その宗教を創始した国家の勝利になります。", "- If all surviving civs follow the same religion, the civ that founded it wins."),
             tr("・宗教による勝利は、条件を満たしてから10ターン保つ必要があり、50ターン目より前には成立しません。", "- Religious victory requires holding the condition for 10 turns, and cannot happen before turn 50."),
             tr("・参加人数が4人以上のとき、生存者全員が互いに同盟していれば、その同盟グループ全体の勝利になります。", "- With 4 or more participants, if all survivors are allied with each other, that whole alliance wins."),
@@ -926,6 +933,13 @@ const HELP_TOPICS = [
         ],
     },
 ];
+
+/** 宇宙計画(§8)の進み具合の1行。宇宙基地でなければ空文字。 */
+function formatSpaceProgramText(city) {
+    const stage = getSpaceStage(city), left = getSpaceTurnsLeft(city);
+    if (left !== null) return tr(`§b  - [Space] 火星移住船の到着まで あと${left}ターン`, `§b  - [Space] Mars Colony Ship arrives in ${left} turn(s)`);
+    return stage > 0 ? tr(`§b  - [Space] 宇宙計画: ${stage}/3`, `§b  - [Space] Space program: ${stage}/3`) : "";
+}
 
 /** ルール説明メニュー(項目一覧)。 */
 async function openHelpMenu(player) {
@@ -981,7 +995,7 @@ async function openHelpTopicMenu(player, topicIndex) {
  *   ミサイル発射に伴う title/playsound(commands.js の broadcastEffect())も無効化される
  *   ため、OP自身やスペクテイターが操作した場合の画面演出・効果音も含めて誰にも見えなく/
  *   聞こえなくできる(Botの行動自体はもともとこれらの演出を出さない)。**勝利メッセージ
- *   (ソロ/宗教/同盟勝利、時間切れ、デバッグ即時勝利)、および「ゲームがリセットされました」
+ *   (ソロ/科学/宗教/同盟勝利、時間切れ、デバッグ即時勝利)、宇宙計画のお知らせ、および「ゲームがリセットされました」
  *   メッセージ(実行者名入り)はこの設定に関わらず常に表示される**
  *   (broadcast()を使わずworld.sendMessage()を直接呼んでいるため)。全員Botの対戦を
  *   放置観戦・高速進行させたいときに、チャット欄・画面演出が埋め尽くされるのを防ぐための設定。
