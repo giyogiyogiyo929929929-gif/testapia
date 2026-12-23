@@ -106,6 +106,12 @@ export function getTileEntriesWithin(tx, tz, tiles, range) {
     return entries;
 }
 
+/** 指定したマスの上下左右4マスに、淡水(川・池・湖)があるか(§5の住宅上限、§8の水道橋)。 */
+export function hasFreshWaterNeighbor(tx, tz, tiles) {
+    return [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dz]) =>
+        ["river", "pond", "lake"].includes(tiles[`${tx + dx},${tz + dz}`]?.type));
+}
+
 /** 指定したマスを取り囲む8マス(存在する範囲のみ)のタイルデータ一覧を返す。 */
 export function getAdjacentTiles(tx, tz, tiles) {
     return getAdjacentTileEntries(tx, tz, tiles).map((e) => e.tile);

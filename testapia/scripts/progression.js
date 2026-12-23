@@ -31,7 +31,7 @@ export const TECHNOLOGIES = {
     // 💡 造船術: 前提は航海術。取得後、ユニット「巡洋艦」を生産できるようになる。
     shipBuilding: { label: tr("造船術", "Shipbuilding"), cost: 90, prerequisites: ["sailing"], effect: tr("ユニット「巡洋艦」を解放", "Unlocks the Cruiser unit") },
     // 💡 工学: 前提は徒弟制度。取得後、ユニット「カタパルト」を生産できるようになる。
-    engineering: { label: tr("工学", "Engineering"), cost: 260, prerequisites: ["apprenticeship"], effect: tr("ユニット「カタパルト」を解放", "Unlocks the Catapult unit") },
+    engineering: { label: tr("工学", "Engineering"), cost: 260, prerequisites: ["apprenticeship"], effect: tr("ユニット「カタパルト」・建造物「水道橋」を解放", "Unlocks the Catapult unit and the Aqueduct building") },
     // 💡 機械工学: 前提は工学。取得後、ユニット「重装弓兵」を生産できるようになる。
     machinery: { label: tr("機械工学", "Machinery"), cost: 390, prerequisites: ["engineering"], effect: tr("ユニット「重装弓兵」を解放", "Unlocks the Crossbowman unit") },
     // 💡 石工術: 前提は採掘。取得後、都市に建造物「防壁」を建設できるようになる(§13参照)。
@@ -41,7 +41,7 @@ export const TECHNOLOGIES = {
     // 💡 冶金術: 前提は火薬・徒弟制度。取得後、ユニット「大砲」を生産できるようになる(カタパルトの上位互換)。
     metallurgy: { label: tr("冶金術", "Metallurgy"), cost: 460, prerequisites: ["gunpowder", "apprenticeship"], effect: tr("ユニット「大砲」を解放", "Unlocks the Cannon unit") },
     // 💡 産業化: 前提は冶金術・機械工学。取得後、ユニット「戦車」「戦艦」を生産できるようになる。
-    industrialization: { label: tr("産業化", "Industrialization"), cost: 700, prerequisites: ["metallurgy", "machinery"], effect: tr("ユニット「戦車」「戦艦」を解放", "Unlocks the Tank and Battleship units") },
+    industrialization: { label: tr("産業化", "Industrialization"), cost: 700, prerequisites: ["metallurgy", "machinery"], effect: tr("ユニット「戦車」「戦艦」・建造物「下水道」を解放", "Unlocks the Tank and Battleship units and the Sewer building") },
     // 💡 電力: 前提は産業化。取得後、ユニット「機関銃兵」「近代歩兵」を生産できるようになる。
     electricity: { label: tr("電力", "Electricity"), cost: 610, prerequisites: ["industrialization"], effect: tr("ユニット「機関銃兵」「近代歩兵」を解放", "Unlocks the Machine Gunner and Modern Infantry units") },
     // 💡 ロケット工学: 前提は電力(採掘→…→機械工学→産業化→電力→ロケット工学と続く、

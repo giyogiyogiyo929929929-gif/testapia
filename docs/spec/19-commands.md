@@ -36,7 +36,7 @@
 /civ:build <worker|warrior|spearman|pikeman|archer|battleship|horseman|knight|tank|swordsman|
             musketman|modernInfantry|catapult|cannon|artillery|crossbowman|machineGunner|
             cruiser|dreadnought|uoooo|airRecon|airDefense|fighter|bomber|missile|
-            tradingPost|granary|obelisk|market|trainingGround|wall|antiAir|capital|
+            tradingPost|granary|aqueduct|sewer|obelisk|market|trainingGround|wall|antiAir|capital|
             reactorRestart|satellite|moonLanding|marsShip>
                             生産を開始(生産物IDの全一覧は§8参照。航空ユニットはマスではなく
                             航空基地に配置される、§25)

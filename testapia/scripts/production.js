@@ -31,7 +31,7 @@
 
 import { hasCompletedProgress, getDefinition } from "./progression.js";
 import { isWaterTerrain } from "./mapGen.js";
-import { getAdjacentTiles } from "./adjacency.js";
+import { getAdjacentTiles, hasFreshWaterNeighbor } from "./adjacency.js";
 import { WALL_MAX_HP, canUnitEnterTile } from "./combat.js";
 import { getWonderClaims, releaseWonder, getTiles, getTurnState } from "./state.js";
 import { getAirbaseCapacity, getBasedAirUnits, addBasedAirUnit } from "./airbase.js";
@@ -44,6 +44,11 @@ export const WORKER_ACTIONS_PER_UNIT = 3;
 //    購入処理)とui.js(ボタンのプレビュー表示)の両方がこの1箇所を参照する(以前は同じ値を
 //    別名の定数として2ファイルにそれぞれ直書きしており、ズレる恐れがあった)。
 export const RUSH_BUY_GOLD_PER_PRODUCTION = 3;
+
+// 💡 水道橋・下水道が増やす住宅上限(§8)。水道橋は、水のない場所に建てた都市の不利を縮めるため、淡水が無いほうが多い。
+const AQUEDUCT_HOUSING_FRESH_WATER = 2;
+const AQUEDUCT_HOUSING_DRY = 4;
+const SEWER_HOUSING = 3;
 
 /**
  * 都市の労働者データを正規化して返す。
@@ -761,6 +766,7 @@ export const PRODUCTION_DEFS = {
         cost: 15,
         uniquePerCity: true,
         hasBuilt: (city) => !!city.granary,
+        raisesHousing: true,
         requiresTechnology: "pottery",
         // 💡 食料生産量+1 は flatYields 経由で getFlagFlatYields() が city.granary を見て
         //    自動的に加算する(turns.js 側に個別の分岐は不要)。
@@ -771,6 +777,38 @@ export const PRODUCTION_DEFS = {
             city.housing = (city.housing ?? 0) + 2;
         },
         completeMessage: (city) => tr(`§e[Complete]【${city.name}】穀物庫が完成しました！ (食料生産量+1、住居+2)`, `§e[Complete] [${city.name}] completed a Granary! (+1 food, +2 housing)`),
+    },
+    // 💡 水道橋と下水道は、中盤から住宅上限を増やす手段(§8)。上限はcity.housingに足すだけなので、毎ターンの計算は要らない。
+    aqueduct: {
+        label: tr("水道橋", "Aqueduct"),
+        icon: "[Aqueduct]",
+        category: "building",
+        cost: 120,
+        uniquePerCity: true,
+        hasBuilt: (city) => !!city.aqueduct,
+        raisesHousing: true,
+        requiresTechnology: "engineering",
+        onComplete: (city, ctx) => {
+            const [tx, tz] = ctx.cityKey.split(",").map(Number);
+            city.aqueduct = true;
+            city.housing = (city.housing ?? 0) + (hasFreshWaterNeighbor(tx, tz, ctx.tiles) ? AQUEDUCT_HOUSING_FRESH_WATER : AQUEDUCT_HOUSING_DRY);
+        },
+        completeMessage: (city) => tr(`§e[Complete]【${city.name}】水道橋が完成しました！ (住宅上限が${city.housing}に増加)`, `§e[Complete] [${city.name}] completed an Aqueduct! (Housing limit is now ${city.housing})`),
+    },
+    sewer: {
+        label: tr("下水道", "Sewer"),
+        icon: "[Sewer]",
+        category: "building",
+        cost: 250,
+        uniquePerCity: true,
+        hasBuilt: (city) => !!city.sewer,
+        raisesHousing: true,
+        requiresTechnology: "industrialization",
+        onComplete: (city) => {
+            city.sewer = true;
+            city.housing = (city.housing ?? 0) + SEWER_HOUSING;
+        },
+        completeMessage: (city) => tr(`§e[Complete]【${city.name}】下水道が完成しました！ (住宅上限が${city.housing}に増加)`, `§e[Complete] [${city.name}] completed a Sewer! (Housing limit is now ${city.housing})`),
     },
     obelisk: {
         label: tr("オベリスク", "Obelisk"),
@@ -993,6 +1031,12 @@ export function getProductionIds() {
 /** 生産物の定義を取得 */
 export function getProductionDef(id) {
     return PRODUCTION_DEFS[id] ?? null;
+}
+
+/** この都市で住宅上限を増やす方法(まだ建てていない建造物と森の伐採)の一覧。成長が止まったときの報告に使う(§6)。 */
+export function getHousingTips(city) {
+    const tips = Object.values(PRODUCTION_DEFS).filter((def) => def.raisesHousing && !def.hasBuilt(city)).map((def) => def.label);
+    return [...tips, tr("森の伐採", "chopping forests")].join(tr("、", ", "));
 }
 
 /** 科学勝利(§16)で、打ち上げから到着までのターン数。 */

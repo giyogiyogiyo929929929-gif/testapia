@@ -17,6 +17,7 @@
 | [plans/late-game.md](plans/late-game.md) | 計画: 終盤の数値を直す(実装済み、Minecraft未確認) |
 | [plans/unit-upgrade.md](plans/unit-upgrade.md) | 計画: 古いユニットを新しくし、余った生産力を使えるようにする(実装済み、Minecraft未確認) |
 | [plans/science-victory.md](plans/science-victory.md) | 計画: 科学勝利(宇宙開発)を足す(実装済み、Minecraft未確認) |
+| [plans/housing-amenities.md](plans/housing-amenities.md) | 計画: 住宅と快適性を足す(住宅は実装済み、Minecraft未確認。快適性は相談中) |
 
 ## 仕様書
 

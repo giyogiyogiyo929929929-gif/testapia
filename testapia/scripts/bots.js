@@ -758,6 +758,12 @@ function pickAirProductionChoice(city, tile, botIdentity, threatened, unitCounts
     return null;
 }
 
+/** 人口が住宅上限に近い都市で、今作れる水道橋・下水道(§8)。住宅上限に余裕があるか、作れなければnull。 */
+function pickHousingBuilding(city, tile, botIdentity, tx, tz, tiles) {
+    if (city.population < (city.housing ?? 0) - 1) return null;
+    return ["aqueduct", "sewer"].find((id) => canBotStartProduction(city, id, tile, botIdentity, `${tx},${tz}`, tiles)) ?? null;
+}
+
 /** 宇宙計画(§8)のうち、この都市で今作れるもの(無ければnull)。まだ基地が無ければ、生産力が一番高い都市でだけ始める。 */
 function pickSpaceProject(city, tile, botIdentity, tx, tz, tiles) {
     const id = Object.keys(PRODUCTION_DEFS).find((x) => PRODUCTION_DEFS[x].spaceStage === getSpaceStage(city) + 1);
@@ -815,7 +821,11 @@ function pickProductionChoice(city, tile, botIdentity, threatened, unitCounts, t
         }
     }
 
-    // 💡 宇宙計画(§8)は、必要な部隊の次に優先する。科学勝利(§16)に届くうえ、維持費もかからない。
+    // 💡 人口は生産力も科学力も増やすので、成長が止まりそうな都市では宇宙計画より先に住宅を増やす。
+    const housingChoice = pickHousingBuilding(city, tile, botIdentity, tx, tz, tiles);
+    if (housingChoice) return housingChoice;
+
+    // 💡 宇宙計画(§8)は、必要な部隊と住宅の次に優先する。科学勝利(§16)に届くうえ、維持費もかからない。
     const spaceChoice = pickSpaceProject(city, tile, botIdentity, tx, tz, tiles);
     if (spaceChoice) return spaceChoice;
 

@@ -19,7 +19,7 @@ import {
 } from "./airbase.js";
 import { addVirtualCiv, getControllableCivs, getActiveCivId, setActiveCivId, getActingPlayer, getOnlinePlayerById, getRealPlayer, getCivStorageHandle, resolveCivName } from "./civs.js";
 import { getFacilityDef, canInstallFacility, installFacility, getFacilityIds } from "./facilities.js";
-import { resolveOwningCityKey } from "./adjacency.js";
+import { resolveOwningCityKey, hasFreshWaterNeighbor } from "./adjacency.js";
 import { MIN_CITY_SPACING, isFarEnoughFromCities, listCityPositions } from "./citySpacing.js";
 import { findPillageTarget, getDistrictDef, canStartDistrict, startDistrictConstruction, getDistrictBuildingDef, canStartDistrictBuilding, startDistrictBuildingConstruction, getDistrictIds, getDistrictBuildingIds, DISTRICT_BUILDING_DEFS } from "./districts.js";
 import {
@@ -120,7 +120,7 @@ function cmdHelp(player) {
         tr("§e/civ:claim §f: 周囲の土地を領有 (コスト: 人口1)", "§e/civ:claim §f: Claim nearby land (cost: 1 population)"),
         tr("§e/civ:buyrights §f: 開拓権を獲得 (コスト: 首都人口2)", "§e/civ:buyrights §f: Acquire a settling right (cost: 2 capital population)"),
         tr("§e/civ:settle §f: 都市を建設 (コスト: 開拓権x1)", "§e/civ:settle §f: Found a city (cost: 1 settling right)"),
-        tr("§e/civ:build <worker|warrior|spearman|pikeman|archer|battleship|horseman|knight|tank|swordsman|musketman|modernInfantry|catapult|cannon|artillery|crossbowman|machineGunner|cruiser|dreadnought|uoooo|airRecon|airDefense|fighter|bomber|missile|tradingPost|granary|obelisk|market|trainingGround|wall|antiAir|capital|reactorRestart|satellite|moonLanding|marsShip> §f: 生産を開始(航空ユニットはマスではなく航空基地に配置される。§航空戦)", "§e/civ:build <worker|warrior|spearman|pikeman|archer|battleship|horseman|knight|tank|swordsman|musketman|modernInfantry|catapult|cannon|artillery|crossbowman|machineGunner|cruiser|dreadnought|uoooo|airRecon|airDefense|fighter|bomber|missile|tradingPost|granary|obelisk|market|trainingGround|wall|antiAir|capital|reactorRestart|satellite|moonLanding|marsShip> §f: Start production (air units are placed in the airbase, not on a tile. See Air Combat)"),
+        tr("§e/civ:build <worker|warrior|spearman|pikeman|archer|battleship|horseman|knight|tank|swordsman|musketman|modernInfantry|catapult|cannon|artillery|crossbowman|machineGunner|cruiser|dreadnought|uoooo|airRecon|airDefense|fighter|bomber|missile|tradingPost|granary|aqueduct|sewer|obelisk|market|trainingGround|wall|antiAir|capital|reactorRestart|satellite|moonLanding|marsShip> §f: 生産を開始(航空ユニットはマスではなく航空基地に配置される。§航空戦)", "§e/civ:build <worker|warrior|spearman|pikeman|archer|battleship|horseman|knight|tank|swordsman|musketman|modernInfantry|catapult|cannon|artillery|crossbowman|machineGunner|cruiser|dreadnought|uoooo|airRecon|airDefense|fighter|bomber|missile|tradingPost|granary|aqueduct|sewer|obelisk|market|trainingGround|wall|antiAir|capital|reactorRestart|satellite|moonLanding|marsShip> §f: Start production (air units are placed in the airbase, not on a tile. See Air Combat)"),
         tr("§c/civ:cancelbuild §f: 進行中の生産を中止(蓄積分は次に引き継ぎ)", "§c/civ:cancelbuild §f: Cancel current production (accumulated progress carries over)"),
         tr("§6/civ:rushbuy §f: 進行中の生産をゴールドで即時購入(必要ゴールド = 残り必要生産力×3)", "§6/civ:rushbuy §f: Buy current production instantly with gold (gold needed = remaining production x3)"),
         tr("§6/civ:giftgold <国家ID> <金額> §f: 他国家にゴールドを贈与する", "§6/civ:giftgold <civ ID> <amount> §f: Gift gold to another civ"),
@@ -765,13 +765,12 @@ export function cmdSettle(player) {
     const initPopulation = isCapital ? 2 : 1;
     const initWorkers = isCapital ? 1 : 0;
 
-    let hasRiver = false;
+    const hasRiver = hasFreshWaterNeighbor(tx, tz, allTiles);
     let hasSea = false;
     const adjDirections = [{ x: tx + 1, z: tz }, { x: tx - 1, z: tz }, { x: tx, z: tz + 1 }, { x: tx, z: tz - 1 }];
     for (const dir of adjDirections) {
         const adj = allTiles[`${dir.x},${dir.z}`];
         if (adj) {
-            if (adj.type === "river" || adj.type === "pond" || adj.type === "lake") hasRiver = true;
             if (adj.type === "sea") hasSea = true;
         }
     }

@@ -881,6 +881,7 @@ const HELP_TOPICS = [
             tr("・人口の多い都市ほど、食料・生産力などの産出量が増えます。", "- Cities with more population yield more food, production, and so on."),
             tr("・食料が不足すると飢餓が進み、3ターン連続で不足が続くと人口が1減ります。", "- Food shortages cause starvation; after 3 consecutive turns of shortage, population drops by 1."),
             tr("・食料が十分に貯まると、一定量ごとに人口が1増えます(住宅上限まで)。", "- When enough food is stored, population grows by 1 at each threshold (up to the housing limit)."),
+            tr("・住宅上限は、穀物庫・水道橋・下水道と、森の伐採で増やせます。水道橋は、川・池・湖が隣にない都市ほどよく効きます。", "- Raise the housing limit with a Granary, Aqueduct, Sewer, or by chopping forests. The Aqueduct helps more in cities with no river, pond, or lake next to them."),
             tr("・「施設」はマスを消費して即座に設置できる建造物、「区域」は別のマスを使って複数ターンかけて建てる大型施設です。", "- \"Facilities\" are built instantly on a tile; \"districts\" are large structures built over several turns on a separate tile."),
             tr("・何も作っていない都市は、生産力の25%が毎ターンゴールドになります。", "- Cities that are not building anything turn 25% of their production into gold each turn."),
             tr("・施設の産出は、人口が働いているマスの分だけ入ります。人口を増やすほど、多くの施設が役に立ちます。", "- Facilities only produce on tiles worked by your population. More population means more working facilities."),
