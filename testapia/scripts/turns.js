@@ -493,7 +493,14 @@ const TURN_LIMIT_NOTICE_TURNS = 10; // 残りがこのターン数になった�
 const SCORE_PER_CITY = 10;
 const SCORE_PER_PROGRESS = 3; // 取得した技術・社会制度1つあたり
 
-function getTurnLimit() { return Math.max(0, Math.floor(Number(getMatchSettings().turnLimit) || 0)); }
+/**
+ * この試合で実際に使うターン数の上限。0は上限なし。参加国が1つだけの試合は、設定に関係なく上限なしとして扱う(§16)。
+ * 判定と表示(ターン数、お知らせ、得点)が食い違わないよう、必ずこの関数を通す。
+ */
+export function getActiveTurnLimit() {
+    if ((getTurnState().playerOrder?.length ?? 0) < 2) return 0;
+    return Math.max(0, Math.floor(Number(getMatchSettings().turnLimit) || 0));
+}
 
 /** 取得した技術と社会制度の数。オフラインの国は、最後の手番開始時に記録した数を使う。 */
 function getProgressCount(civId) {
@@ -538,10 +545,15 @@ export function getCivScores(tiles = getTiles()) {
 
 /** ターン数の上限を超えていれば、得点が最も高い国(同点なら全て)を勝者にして試合を終える(§16)。 */
 function checkTimeLimit(tiles) {
-    const turn = getTurnState(), limit = getTurnLimit();
-    if (!turn.started || !limit || turn.turnNumber <= limit || (turn.playerOrder?.length ?? 0) < 2) return false;
+    const turn = getTurnState(), limit = getActiveTurnLimit();
+    if (!turn.started || !limit || turn.turnNumber <= limit) return false;
     const scores = getCivScores(tiles);
-    if (!scores.length) return false;
+    if (!scores.length) {
+        // 💡 全員が首都を置かないまま上限を超えた場合。お知らせどおり必ず終わらせる。
+        broadcastLocalized(tr(`§6*** ${limit}ターンが終了！ 都市を持つ国が無いため、勝者なしで試合を終えます。 ***`, `§6*** ${limit} turns are over! No civ has a city, so the match ends without a winner. ***`));
+        resetGameState();
+        return true;
+    }
     const winners = scores.filter(s => s.rank === 1);
     awardVictoryPoints(winners.map(s => s.id));
     const names = winners.map(s => s.name).join(tr("、", ", "));
@@ -553,7 +565,7 @@ function checkTimeLimit(tiles) {
 
 /** 新しいターンに入ったとき、残り10ターンと最後のターンを全員へ知らせる(previousTurn: 進む前のターン)。 */
 function announceTurnLimit(previousTurn) {
-    const limit = getTurnLimit(), now = getTurnState().turnNumber;
+    const limit = getActiveTurnLimit(), now = getTurnState().turnNumber;
     if (!limit || now === previousTurn) return;
     if (previousTurn < limit && now === limit) {
         broadcast(tr("§6[Score] これが最後のターンです。全員の手番が終わると、得点で勝者が決まります。", "§6[Score] This is the final turn. The winner is decided by score once everyone has played."));
@@ -568,7 +580,7 @@ function announceTurnLimit(previousTurn) {
 
 /** 表示用のターン数。上限があれば「37/100」、無ければ「37」。 */
 function formatTurnCount(turnNumber) {
-    const limit = getTurnLimit();
+    const limit = getActiveTurnLimit();
     return limit ? `${turnNumber}/${limit}` : `${turnNumber}`;
 }
 
@@ -627,7 +639,7 @@ function processPlayerTurnStart(playerId){const config=getMapConfig();if(!config
     setTiles(tiles);if(checkAndAnnounceVictory(tiles))return;if(player){if(hasFoundedReligion(player))for(const key in tiles){const t=tiles[key];if(!isSacredSiteTile(t,playerId))continue;const cityTile=t.belongsToCityKey?tiles[t.belongsToCityKey]:null;if(cityTile?.city)applySacredSitePressure(cityTile.city,playerId);}let totalPop=0;for(const c of playerCities)totalPop+=c.tile.city?.population??0;const techMessage=grantProgressPoints(player,"technology",totalPop+totalDistrictScience+totalTradeScience),civicMessage=grantProgressPoints(player,"civic",totalPop);if(techMessage)summaryReport.unshift(techMessage);if(civicMessage)summaryReport.unshift(civicMessage);recordProgressCount(playerId);addGreatPersonPoints(player,totalPop+totalDistrictScience+totalTradeScience,totalPop,Object.values(cityFaithIncomes).reduce((a,b)=>a+b,0));for(const r of STRATEGIC_RESOURCES){const income=strategicIncomes[r.key];if(income>0){const stock=(player.getDynamicProperty(r.prop)??0)+income;player.setDynamicProperty(r.prop,stock);summaryReport.unshift(tr(`${r.prefix}${r.label}収入: +${income} 個を獲得！ (現在の在庫: ${stock} 個)`, `${r.prefix}${r.label} income: +${income}! (Current stock: ${stock})`));}}const goldUpkeep=calculateGoldUpkeep(playerId,tiles);const goldAfterUpkeep=(player.getDynamicProperty("strategic_gold")??0)-goldUpkeep;if(goldUpkeep>0){player.setDynamicProperty("strategic_gold",goldAfterUpkeep);summaryReport.push(tr(`§6[Gold] 維持費: -${goldUpkeep}(残高: ${goldAfterUpkeep})`, `§6[Gold] Upkeep: -${goldUpkeep} (Balance: ${goldAfterUpkeep})`));}const disbandedUnits=applyGoldBankruptcy(playerId,goldAfterUpkeep,tiles);if(disbandedUnits.length){setTiles(tiles);for(const d of disbandedUnits){const[dtx,dtz]=d.key.split(",").map(Number);refreshUnitLabelAt(dtx,dtz);summaryReport.push(tr(`§4[Bankruptcy]【${d.unit.label??d.unit.id}】が財政破綻(残高: ${goldAfterUpkeep})により強制解散されました！`, `§4[Bankruptcy] [${d.unit.label??d.unit.id}] was forcibly disbanded due to bankruptcy (Balance: ${goldAfterUpkeep})!`));}}if(getMatchSettings().logsEnabled){sendLocalized(player, tr("§6=== [Report] 都市のターン報告 ===", "§6=== [Report] City Turn Report ==="));summaryReport.forEach(m=>sendLocalized(player, m));sendLocalized(player, "§6========================");}}}
 
 export function joinGame(player){const turn=getTurnState();if(turn.started)return{ok:false,message:tr("§cゲーム進行中です。", "§cThe game is in progress.")};if(turn.playerOrder.includes(player.id))return{ok:false,message:tr("§c参加済みです。", "§cAlready joined.")};turn.playerOrder.push(player.id);setTurnState(turn);return{ok:true,message:tr(`§a${player.name} がゲームに参加しました！`, `§a${player.name} joined the game!`)};}
-export function startGame(){const turn=getTurnState();if(turn.started)return{ok:false,message:tr("§c既に開始されています。", "§cAlready started.")};if(!turn.playerOrder.length)return{ok:false,message:tr("§c参加者がいません。", "§cNo participants.")};turn.started=true;turn.currentIndex=0;turn.turnNumber=1;turn.playerRights={};turn.foundedCapitals={};turn.progressCounts={};turn.playerColors={};turn.playerOrder.forEach((id,i)=>turn.playerColors[id]=PLAYER_COLORS[i%PLAYER_COLORS.length]);for(const id of turn.playerOrder){const h=getCivStorageHandle(id);if(!h)continue;resetProgress(h,"technology");resetProgress(h,"civic");resetDiplomacy(h);resetReligion(h);h.setDynamicProperty("civ:hasFoundedCapital",false);for(const r of STRATEGIC_RESOURCES)h.setDynamicProperty(r.prop,undefined);h.setDynamicProperty("strategic_co2",undefined);h.setDynamicProperty("civ:greatPersonPoints",undefined);}setTurnState(turn);const t=getTurnState(),found=advanceToNextControllablePlayer(t);setTurnState(t);const id=t.playerOrder[t.currentIndex];if(found)processPlayerTurnStart(id);const name=getPlayerNameById(id)??tr("不明(オフライン)", "Unknown (offline)");broadcast(found?tr(`§e=== ゲームが開始されました！ 手番: §a${name}§e ===`, `§e=== The game has started! Turn: §a${name}§e ===`):tr(`§e=== ゲームが開始されました！ §c参加者全員がオフラインのため待機中 ===`, `§e=== The game has started! §cWaiting because all participants are offline ===`));return{ok:true,message:tr("ゲーム開始", "Game started")};}
+export function startGame(){const turn=getTurnState();if(turn.started)return{ok:false,message:tr("§c既に開始されています。", "§cAlready started.")};if(!getMapConfig())return{ok:false,message:tr("§cマップが無いため開始できません。先に /civ:generate <幅> <高さ> でマップを作り、そのあとで参加し直してください(Botの追加も)。", "§cCannot start without a map. Run /civ:generate <width> <height> first, then join again (and re-add any Bots).")};if(!turn.playerOrder.length)return{ok:false,message:tr("§c参加者がいません。", "§cNo participants.")};turn.started=true;turn.currentIndex=0;turn.turnNumber=1;turn.playerRights={};turn.foundedCapitals={};turn.progressCounts={};turn.playerColors={};turn.playerOrder.forEach((id,i)=>turn.playerColors[id]=PLAYER_COLORS[i%PLAYER_COLORS.length]);for(const id of turn.playerOrder){const h=getCivStorageHandle(id);if(!h)continue;resetProgress(h,"technology");resetProgress(h,"civic");resetDiplomacy(h);resetReligion(h);h.setDynamicProperty("civ:hasFoundedCapital",false);for(const r of STRATEGIC_RESOURCES)h.setDynamicProperty(r.prop,undefined);h.setDynamicProperty("strategic_co2",undefined);h.setDynamicProperty("civ:greatPersonPoints",undefined);}setTurnState(turn);const t=getTurnState(),found=advanceToNextControllablePlayer(t);setTurnState(t);const id=t.playerOrder[t.currentIndex];if(found)processPlayerTurnStart(id);const name=getPlayerNameById(id)??tr("不明(オフライン)", "Unknown (offline)");broadcast(found?tr(`§e=== ゲームが開始されました！ 手番: §a${name}§e ===`, `§e=== The game has started! Turn: §a${name}§e ===`):tr(`§e=== ゲームが開始されました！ §c参加者全員がオフラインのため待機中 ===`, `§e=== The game has started! §cWaiting because all participants are offline ===`));return{ok:true,message:tr("ゲーム開始", "Game started")};}
 function advanceToNextControllablePlayer(turn){const total=turn.playerOrder.length;if(!total)return false;for(let i=0;i<total;i++){const id=turn.playerOrder[turn.currentIndex];if(isCivControllable(id))return true;turn.currentIndex=(turn.currentIndex+1)%total;if(turn.currentIndex===0)turn.turnNumber++;}return false;}
 export function endTurn(player){const turn=getTurnState();if(!turn.started)return{ok:false,message:tr("§cゲーム未開始です。", "§cThe game has not started.")};if(player.id!==turn.playerOrder[turn.currentIndex])return{ok:false,message:tr("§c手番ではありません。", "§cIt's not your turn.")};const previousTurn=turn.turnNumber;turn.currentIndex=(turn.currentIndex+1)%turn.playerOrder.length;if(turn.currentIndex===0)turn.turnNumber++;const found=advanceToNextControllablePlayer(turn);setTurnState(turn);const id=turn.playerOrder[turn.currentIndex];if(found)processPlayerTurnStart(id);if(!getTurnState().started)return{ok:true,message:tr("ターン終了", "Turn ended")};const name=getPlayerNameById(id)??tr("不明(オフライン)", "Unknown (offline)");broadcast(found?tr(`§e>>> ターン ${formatTurnCount(turn.turnNumber)}: §a${name}§e のターン <<<`, `§e>>> Turn ${formatTurnCount(turn.turnNumber)}: §a${name}§e's turn <<<`):tr(`§e>>> ターン ${formatTurnCount(turn.turnNumber)}: §c参加者全員がオフラインのため待機中(復帰次第 §a${name}§c から再開) <<<`, `§e>>> Turn ${formatTurnCount(turn.turnNumber)}: §cWaiting because all participants are offline (resumes with §a${name}§c when they return) <<<`));announceTurnLimit(previousTurn);return{ok:true,message:tr("ターン終了", "Turn ended")};}
 export function forceEndTurn(){const turn=getTurnState();if(!turn.started)return{ok:false,message:tr("§cゲーム未開始です。", "§cThe game has not started.")};if(!turn.playerOrder.length)return{ok:false,message:tr("§c参加者がいません。", "§cNo participants.")};const previousTurn=turn.turnNumber;turn.currentIndex=(turn.currentIndex+1)%turn.playerOrder.length;if(turn.currentIndex===0)turn.turnNumber++;const found=advanceToNextControllablePlayer(turn);setTurnState(turn);const id=turn.playerOrder[turn.currentIndex];if(found)processPlayerTurnStart(id);if(!getTurnState().started)return{ok:true,message:tr("ターンを強制終了しました。", "Turn force-ended.")};const name=getPlayerNameById(id)??tr("不明(オフライン)", "Unknown (offline)");broadcast(found?tr(`§e>>> (ターンを強制的にスキップ) ターン ${formatTurnCount(turn.turnNumber)}: §a${name}§e のターン <<<`, `§e>>> (Turn force-skipped) Turn ${formatTurnCount(turn.turnNumber)}: §a${name}§e's turn <<<`):tr(`§e>>> (ターンを強制的にスキップ) ターン ${formatTurnCount(turn.turnNumber)}: §c参加者全員がオフラインのため待機中 <<<`, `§e>>> (Turn force-skipped) Turn ${formatTurnCount(turn.turnNumber)}: §cWaiting because all participants are offline <<<`));announceTurnLimit(previousTurn);return{ok:true,message:tr("ターンを強制終了しました。", "Turn force-ended.")};}

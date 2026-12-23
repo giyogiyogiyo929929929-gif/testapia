@@ -354,7 +354,11 @@ export function cmdJoinAll(player) {
 // 💡 ゲーム開始・ターン終了・強制ターン終了は、いずれもbots.jsのAuto版(startGameAuto等)を
 //    経由する。手番がBotに回ってきたときに自動で行動→次の手番へ進めるための共通フックが
 //    そこに入っているため、turns.js の素の関数を直接呼ばないようにする。
-function cmdStart(player) { if (isOperator(player)) startGameAuto(); }
+function cmdStart(player) {
+    if (!isOperator(player)) return;
+    const result = startGameAuto();
+    if (!result.ok) reply(player, result.message);
+}
 function cmdEndTurn(player) { const result = endTurnAuto(player); if (!result.ok) reply(player, result.message); }
 
 /** 🛠 OP用: 現在の手番を強制的にスキップする(手番のプレイヤーが応答不能な場合の保険)。 */

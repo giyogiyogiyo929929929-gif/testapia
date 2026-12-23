@@ -4,7 +4,7 @@ import { ActionFormData, ModalFormData, MessageFormData } from "./i18n.js";
 import { ChestFormData } from "./chestForms.js";
 import { getMapConfig, getTile, getTiles, setTiles, getMatchSettings, setMatchSettings, getMapGenSettings, setMapGenSettings, resetMapGenSettings, broadcast } from "./state.js";
 import { worldToTile, TERRAIN_TYPES, RESOURCE_TYPES } from "./mapGen.js"
-import { turnInfoText, isPlayersTurn, joinGame, endGame, getTurnState, setTurnState, calculateCityFoodIncomes, getCityCurrentYields, getCityGoldBreakdown, formatGoldBreakdownText, debugForceVictory, connectTradeRoutes, getPlayerColor, isLuxuryResource, GOLD_PER_LUXURY_RESOURCE, STRATEGIC_RESOURCES, getCivScores } from "./turns.js";
+import { turnInfoText, isPlayersTurn, joinGame, endGame, getTurnState, setTurnState, calculateCityFoodIncomes, getCityCurrentYields, getCityGoldBreakdown, formatGoldBreakdownText, debugForceVictory, connectTradeRoutes, getPlayerColor, isLuxuryResource, GOLD_PER_LUXURY_RESOURCE, STRATEGIC_RESOURCES, getCivScores, getActiveTurnLimit } from "./turns.js";
 import { PRODUCTION_DEFS, canStartProduction, getTotalWorkerActionsRemaining, WORKER_ACTIONS_PER_UNIT, getWorkerCount, RUSH_BUY_GOLD_PER_PRODUCTION } from "./production.js";
 import { getFacilityIds, getFacilityDef, canInstallFacility } from "./facilities.js";
 import { getDistrictIds, getDistrictDef, canStartDistrict, getDistrictBuildingIds, getDistrictBuildingDef, canStartDistrictBuilding, isSacredSiteTile, hasCityDistrict, findPillageTarget } from "./districts.js";
@@ -350,7 +350,7 @@ export async function openMainMenu(player) {
     const victoryPoints = player.getDynamicProperty("civ:victoryPoints") ?? 0;
     body.push(tr(`§6[Victory] 勝利ポイント: ${victoryPoints}`, `§6[Victory] Victory points: ${victoryPoints}`));
     // 💡 ターン数の上限があるときだけ、時間切れの勝敗を決める得点と順位を出す(§16)。
-    if (turn.started && matchSettings.turnLimit > 0) {
+    if (turn.started && getActiveTurnLimit() > 0) {
         const scores = getCivScores();
         const mine = scores.find(s => s.id === player.id);
         if (mine) body.push(tr(`§6[Score] 得点: ${mine.score} (${mine.rank}位/${scores.length}国)`, `§6[Score] Score: ${mine.score} (#${mine.rank} of ${scores.length})`));
@@ -726,7 +726,11 @@ export async function openMainMenu(player) {
             await openMainMenu(player);
             break;
         case "help": await openHelpMenu(player); break;
-        case "start": (await import("./bots.js")).startGameAuto(); break;
+        case "start": {
+            const result = (await import("./bots.js")).startGameAuto();
+            if (!result.ok) sendLocalized(realPlayer, result.message);
+            break;
+        }
         case "join": sendLocalized(player, joinGame(player).message); break;
         case "joinall": if (isOp) (await import("./commands.js")).cmdJoinAll(player); break;
         case "claim": (await import("./commands.js")).cmdClaim(player); break;
@@ -1002,7 +1006,7 @@ async function openMatchSettingsMenu(realPlayer) {
         .toggle(tr("行動ログを表示する(領有・生産・戦闘・外交などの通知。勝利/リセットは常に表示)", "Show action logs (claims, production, combat, diplomacy, etc. Victory/reset are always shown)"), { defaultValue: settings.logsEnabled });
 
     form.slider(
-        tr("ターン数の上限(0は上限なし。終わると得点で勝者が決まる)\n§e※試合中に今のターンより小さくすると、次の手番で試合が終わります", "Turn limit (0 = no limit. The winner is decided by score when it ends)\n§e* Setting it below the current turn ends the match on the next turn"),
+        tr("ターン数の上限(0は上限なし。終わると得点で勝者が決まる。参加国が1つだけの試合では使わない)\n§e※試合中に今のターンより小さくすると、次の手番で試合が終わります", "Turn limit (0 = no limit. The winner is decided by score when it ends. Not used with only one civ)\n§e* Setting it below the current turn ends the match on the next turn"),
         0,
         TURN_LIMIT_MAX,
         { valueStep: TURN_LIMIT_STEP, defaultValue: Math.min(TURN_LIMIT_MAX, Math.max(0, Math.round(settings.turnLimit / TURN_LIMIT_STEP) * TURN_LIMIT_STEP)) },
