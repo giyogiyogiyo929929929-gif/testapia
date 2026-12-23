@@ -16,9 +16,11 @@
 // 戦争を終わらせられるか」だけを制御する)。
 
 import { getCivStorageHandle } from "./civs.js"
-import { getMatchSettings } from "./state.js"
+import { getMatchSettings, getTiles, getTurnState } from "./state.js"
 
 const DIPLOMACY_KEY = "civ:diplomacy";
+// 💡 講和が成立してから、その2国の間で宣戦布告できないターン数(停戦。§15)。
+const TRUCE_TURNS = 10;
 import { tr } from "./i18n.js";
 
 // 💡 外交提案/関係種別の表示名。以前はcombat.jsのUNIT_CLASS_LABELSと同じことを、
@@ -34,8 +36,18 @@ export function getRelationTypeLabel(type) {
 /**
  * プレイヤー/文明の外交データを取得
  */
+function blankState() {
+    // truces: { [相手のID]: 講和したターン } / warSince: { [相手のID]: 開戦したターン }
+    return { nonAggression: [], alliances: [], wars: [], requests: [], truces: {}, warSince: {} };
+}
+
+/** 保存データの { [相手のID]: ターン } を読む(この項目が無い古いデータは空として扱う)。 */
+function parseTurnMap(value) {
+    return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+}
+
 function getState(handle) {
-    if (!handle) return { nonAggression: [], alliances: [], wars: [], requests: [] };
+    if (!handle) return blankState();
     try {
         const raw = handle.getDynamicProperty?.(DIPLOMACY_KEY);
         if (typeof raw === "string") {
@@ -45,12 +57,14 @@ function getState(handle) {
                 alliances: Array.isArray(parsed.alliances) ? parsed.alliances : [],
                 wars: Array.isArray(parsed.wars) ? parsed.wars : [],
                 requests: Array.isArray(parsed.requests) ? parsed.requests : [],
+                truces: parseTurnMap(parsed.truces),
+                warSince: parseTurnMap(parsed.warSince),
             };
         }
     } catch {
         // 保存データのパース失敗時は初期値を返す
     }
-    return { nonAggression: [], alliances: [], wars: [], requests: [] };
+    return blankState();
 }
 
 /**
@@ -72,7 +86,51 @@ function dropRequestsFrom(state, fromId, types = null) {
 
 /** 外交データのリセット */
 export function resetDiplomacy(handle) {
-    saveState(handle, { nonAggression: [], alliances: [], wars: [], requests: [] });
+    saveState(handle, blankState());
+}
+
+/** 1国が同時に同盟できる相手の数。全員同盟での勝利を防ぐための上限(§15)。 */
+export function getAllianceLimit() {
+    return Math.max(1, Math.floor((getTurnState().playerOrder?.length ?? 0) / 2) - 1);
+}
+
+/**
+ * 上限に数える同盟相手の数。脱落した国(首都を置いたことがあり、今は都市が0の国)は数えない。
+ * まだ首都を置いていない国は脱落ではないので数える。
+ */
+export function getActiveAllianceCount(handle) {
+    const alliances = getState(handle).alliances;
+    if (!alliances.length) return 0;
+    const founded = getTurnState().foundedCapitals ?? {};
+    const tiles = getTiles();
+    const withCity = new Set();
+    for (const key in tiles) if (tiles[key].city) withCity.add(tiles[key].ownerId);
+    return alliances.filter(id => withCity.has(id) || !founded[id]).length;
+}
+
+/** 同盟の上限を確かめる。どちらかの国が上限なら、断る理由のメッセージを返す(空きがあればnull)。 */
+function getAllianceLimitError(myHandle, otherHandle) {
+    const limit = getAllianceLimit();
+    if (getActiveAllianceCount(myHandle) >= limit) {
+        return tr(`§cこれ以上は同盟できません。(この試合で同盟できるのは${limit}国まで)`, `§cYou cannot form any more alliances. (Limit in this match: ${limit})`);
+    }
+    if (getActiveAllianceCount(otherHandle) >= limit) {
+        return tr(`§c【${otherHandle?.name ?? otherHandle?.id}】は、すでに上限の${limit}国と同盟しています。`, `§c[${otherHandle?.name ?? otherHandle?.id}] has already reached the alliance limit (${limit}).`);
+    }
+    return null;
+}
+
+/** 講和後の停戦の残りターン数(停戦中でなければ0)。0になるまで宣戦布告できない(§15)。 */
+export function getTruceRemaining(handle, targetId) {
+    const since = getState(handle).truces[targetId];
+    if (!Number.isFinite(since)) return 0;
+    return Math.max(0, since + TRUCE_TURNS - getTurnState().turnNumber);
+}
+
+/** 今の戦争が始まってからのターン数。記録の無い古い戦争はInfinityを返す。 */
+export function getTurnsSinceWarStart(handle, targetId) {
+    const since = getState(handle).warSince[targetId];
+    return Number.isFinite(since) ? getTurnState().turnNumber - since : Infinity;
 }
 
 /** 協定を直接締結する関数 (互換性用) */
@@ -133,10 +191,18 @@ export function declareWar(fromHandle, toHandle) {
         return { ok: false, message: tr(`§cすでに【${toHandle.name ?? targetId}】と戦争状態です。`, `§cAlready at war with [${toHandle.name ?? targetId}].`) };
     }
 
+    const truceRemaining = getTruceRemaining(fromHandle, targetId);
+    if (truceRemaining > 0) {
+        return { ok: false, message: tr(`§c【${toHandle.name ?? targetId}】とは講和したばかりです。あと${truceRemaining}ターンは宣戦布告できません。`, `§cYou recently made peace with [${toHandle.name ?? targetId}]. You cannot declare war for ${truceRemaining} more turn(s).`) };
+    }
+
+    const turnNumber = getTurnState().turnNumber;
     myState.nonAggression = (myState.nonAggression ?? []).filter(id => id !== targetId);
     myState.alliances = (myState.alliances ?? []).filter(id => id !== targetId);
     myState.wars = myState.wars ?? [];
     myState.wars.push(targetId);
+    myState.warSince[targetId] = turnNumber;
+    delete myState.truces[targetId];
     // 💡 開戦前の提案が後から承認されて「戦争中なのに同盟」にならないよう、未回答の提案は取り消す。
     dropRequestsFrom(myState, targetId);
     saveState(fromHandle, myState);
@@ -146,6 +212,8 @@ export function declareWar(fromHandle, toHandle) {
     targetState.alliances = (targetState.alliances ?? []).filter(id => id !== fromHandle.id);
     targetState.wars = targetState.wars ?? [];
     if (!targetState.wars.includes(fromHandle.id)) targetState.wars.push(fromHandle.id);
+    targetState.warSince[fromHandle.id] = turnNumber;
+    delete targetState.truces[fromHandle.id];
     dropRequestsFrom(targetState, fromHandle.id);
     saveState(toHandle, targetState);
 
@@ -181,6 +249,8 @@ export function sendRequest(fromHandle, toHandle, type) {
         if (relation === "war") {
             return { ok: false, message: tr("§c戦争状態の相手には提案できません。先に講和を提案してください。", "§cYou cannot propose this to a civ you are at war with. Propose peace first.") };
         }
+        const limitError = type === "alliance" ? getAllianceLimitError(fromHandle, toHandle) : null;
+        if (limitError) return { ok: false, message: limitError };
     }
 
     const toState = getState(toHandle);
@@ -236,13 +306,18 @@ export function acceptRequest(myHandle, fromHandle, requestId) {
             return { ok: false, message: tr("§cこの試合では講和(戦争状態の解消)が無効に設定されています。(提案は拒否するか、設定を有効にしてから承認してください)", "§cPeace (ending a war) is disabled in this match. (Decline the proposal, or enable the setting before accepting.)") };
         }
 
+        const turnNumber = getTurnState().turnNumber;
         myState.wars = (myState.wars ?? []).filter(id => id !== targetId);
+        myState.truces[targetId] = turnNumber;
+        delete myState.warSince[targetId];
         // 💡 双方が講和を提案していた場合、残った提案が次の戦争で使われないよう一緒に取り消す。
         dropRequestsFrom(myState, targetId, ["peace"]);
         saveState(myHandle, myState);
 
         const targetState = getState(fromHandle);
         targetState.wars = (targetState.wars ?? []).filter(id => id !== myHandle.id);
+        targetState.truces[myHandle.id] = turnNumber;
+        delete targetState.warSince[myHandle.id];
         dropRequestsFrom(targetState, myHandle.id, ["peace"]);
         saveState(fromHandle, targetState);
 
@@ -252,6 +327,10 @@ export function acceptRequest(myHandle, fromHandle, requestId) {
     if (!getMatchSettings().diplomacyEnabled) {
         return { ok: false, message: tr("§cこの試合では不可侵条約・同盟が無効に設定されています。(提案は拒否するか、設定を有効にしてから承認してください)", "§cNon-aggression pacts and alliances are disabled in this match. (Decline the proposal, or enable the setting before accepting.)") };
     }
+
+    // 💡 上限で承認できなくても提案は残す(同盟相手が脱落するなどして空きができたら承認できる)。
+    const limitError = req.type === "alliance" ? getAllianceLimitError(myHandle, fromHandle) : null;
+    if (limitError) return { ok: false, message: limitError };
 
     myState.nonAggression = myState.nonAggression ?? [];
     myState.alliances = myState.alliances ?? [];

@@ -4,7 +4,7 @@ import { ActionFormData, ModalFormData, MessageFormData } from "./i18n.js";
 import { ChestFormData } from "./chestForms.js";
 import { getMapConfig, getTile, getTiles, setTiles, getMatchSettings, setMatchSettings, getMapGenSettings, setMapGenSettings, resetMapGenSettings, broadcast } from "./state.js";
 import { worldToTile, TERRAIN_TYPES, RESOURCE_TYPES } from "./mapGen.js"
-import { turnInfoText, isPlayersTurn, joinGame, endGame, getTurnState, setTurnState, calculateCityFoodIncomes, getCityCurrentYields, getCityGoldBreakdown, formatGoldBreakdownText, debugForceVictory, connectTradeRoutes, getPlayerColor, isLuxuryResource, GOLD_PER_LUXURY_RESOURCE, STRATEGIC_RESOURCES } from "./turns.js";
+import { turnInfoText, isPlayersTurn, joinGame, endGame, getTurnState, setTurnState, calculateCityFoodIncomes, getCityCurrentYields, getCityGoldBreakdown, formatGoldBreakdownText, debugForceVictory, connectTradeRoutes, getPlayerColor, isLuxuryResource, GOLD_PER_LUXURY_RESOURCE, STRATEGIC_RESOURCES, getCivScores } from "./turns.js";
 import { PRODUCTION_DEFS, canStartProduction, getTotalWorkerActionsRemaining, WORKER_ACTIONS_PER_UNIT, getWorkerCount, RUSH_BUY_GOLD_PER_PRODUCTION } from "./production.js";
 import { getFacilityIds, getFacilityDef, canInstallFacility } from "./facilities.js";
 import { getDistrictIds, getDistrictDef, canStartDistrict, getDistrictBuildingIds, getDistrictBuildingDef, canStartDistrictBuilding, isSacredSiteTile, hasCityDistrict, findPillageTarget } from "./districts.js";
@@ -14,7 +14,7 @@ import {
     getCityFollowers, getCityDominantReligion, getReligiousUnitCost, hasStartedInquisition,
 } from "./religion.js";
 import { getDefinitions, getKindLabel, getPointsLabel, getProgressState, saveProgressState, hasCompletedProgress, getDefinition, getGreatPersonPoints, GREAT_PERSON_THRESHOLD } from "./progression.js";
-import { getRelation, sendRequest, getRequestsFor, acceptRequest, rejectRequest, breakRelation, declareWar, isAtWar, hasDiplomaticAgreement, getRelationTypeLabel } from "./diplomacy.js";
+import { getRelation, sendRequest, getRequestsFor, acceptRequest, rejectRequest, breakRelation, declareWar, isAtWar, hasDiplomaticAgreement, getRelationTypeLabel, getTruceRemaining, getActiveAllianceCount, getAllianceLimit } from "./diplomacy.js";
 import {
     getAttackRange, getAttackableTargets, getAttackableCityTargets, getEffectiveCombatStrength,
     isRangedUnit, getEffectiveRangedStrength, getReachablePositions, getUnitClassLabel, tileDistance,
@@ -349,6 +349,12 @@ export async function openMainMenu(player) {
     // 💡 戦闘勝利ポイント(他ゲームでいうレート的なもの。ゲームを跨いで持続する)
     const victoryPoints = player.getDynamicProperty("civ:victoryPoints") ?? 0;
     body.push(tr(`§6[Victory] 勝利ポイント: ${victoryPoints}`, `§6[Victory] Victory points: ${victoryPoints}`));
+    // 💡 ターン数の上限があるときだけ、時間切れの勝敗を決める得点と順位を出す(§16)。
+    if (turn.started && matchSettings.turnLimit > 0) {
+        const scores = getCivScores();
+        const mine = scores.find(s => s.id === player.id);
+        if (mine) body.push(tr(`§6[Score] 得点: ${mine.score} (${mine.rank}位/${scores.length}国)`, `§6[Score] Score: ${mine.score} (#${mine.rank} of ${scores.length})`));
+    }
 
     let currentTile = null;
     let hasAnyCity = false;
@@ -864,7 +870,7 @@ const HELP_TOPICS = [
             tr("・「関係なし」の相手が所有するマスには、ユニットが進入すらできません。", "- Units cannot even enter tiles owned by a civ you have no relationship with."),
             tr("・複数のユニットで敵ユニットを取り囲んでから攻撃すると、包囲ボーナスで有利にダメージを与えられます。", "- Surrounding an enemy unit with several units before attacking gives a flanking bonus to your damage."),
             tr("・今ターンまだ行動していないユニットは、その場で休息してHPを回復できます。", "- Units that haven't acted this turn can rest in place to recover HP."),
-            tr("・戦争は外交メニューの「講和する」でいつでも終了できます(試合の設定で無効化されていない場合)。", "- Wars can be ended at any time with \"Make peace\" in the diplomacy menu (unless disabled in the match settings)."),
+            tr("・戦争は外交メニューから講和を提案し、相手が承認すると終わります(試合の設定で無効化されていない場合)。講和してから10ターンは、同じ相手に宣戦布告できません。", "- Wars end when you propose peace from the diplomacy menu and the other side accepts (unless disabled in the match settings). After making peace, neither side can declare war on the other for 10 turns."),
         ],
     },
     {
@@ -883,6 +889,7 @@ const HELP_TOPICS = [
         body: [
             tr("・国家同士の関係は「関係なし」「不可侵条約」「同盟」「戦争」の4種類です。", "- Relations between civs are one of four: \"No relationship\", \"Non-Aggression Pact\", \"Alliance\", and \"War\"."),
             tr("・不可侵条約・同盟は、外交メニューから提案し、相手が承認すると成立します(それぞれ専用の社会制度が必要)。", "- Pacts and alliances are proposed from the diplomacy menu and take effect when the other side accepts (each requires its own civic)."),
+            tr("・同盟できる相手の数には上限があります(参加国が5つまでなら1国、6〜7なら2国)。脱落した国は数えません。", "- The number of alliances is limited (1 with up to 5 participants, 2 with 6-7). Eliminated civs don't count."),
             tr("・宣戦布告は相手の承諾なしに、選んだ瞬間に一方的に成立します。", "- A declaration of war takes effect unilaterally the moment you choose it, without the other side's consent."),
             tr("・不可侵条約・同盟を結んでいる相手には攻撃できません。", "- You cannot attack civs you have a pact or alliance with."),
         ],
@@ -892,7 +899,9 @@ const HELP_TOPICS = [
         body: [
             tr("・都市を持つ国家が1つだけになれば、その国家の勝利です。", "- When only one civ with cities remains, that civ wins."),
             tr("・生存している全ての国家が同じ宗教を信仰していれば、その宗教を創始した国家の勝利になります。", "- If all surviving civs follow the same religion, the civ that founded it wins."),
+            tr("・宗教による勝利は、50ターン目から判定されます。", "- Religious victory is checked from turn 50 onward."),
             tr("・参加人数が4人以上のとき、生存者全員が互いに同盟していれば、その同盟グループ全体の勝利になります。", "- With 4 or more participants, if all survivors are allied with each other, that whole alliance wins."),
+            tr("・ターン数の上限(試合の設定で変更可能)が終わると、得点が一番高い国の勝利です。得点 = 都市の数x10 + 人口の合計 + 取得した技術と社会制度の数x3。", "- When the turn limit (set in the match settings) is reached, the civ with the highest score wins. Score = cities x10 + total population + acquired technologies and civics x3."),
             tr("・ミサイルで破壊されたり、飢餓で人口が0になった都市は消滅します。", "- Cities destroyed by missiles or whose population starves to 0 disappear."),
         ],
     },
@@ -944,13 +953,15 @@ async function openHelpTopicMenu(player, topicIndex) {
  *   自動講和提案(bots.js)も行われない。
  * - Botの手番間隔: 全員Botの対戦で、Botの手番から次のBotの手番へ移るまでの間隔(tick)。
  *   bots.js の advanceUntilHuman がここを見て system.runTimeout の遅延に使う。
+ * - ターン数の上限: このターン数が終わると得点で勝者が決まる(0は上限なし。turns.js の
+ *   checkTimeLimit、§16)。
  * - 行動ログの表示: 無効にすると、領有・生産・戦闘・外交などの行動ログ(world.sendMessage
  *   による全員への通知)が一切表示されなくなる(state.js の broadcast() がここを見て
  *   world.sendMessage() の呼び出し自体を省略する)。同じ設定で、領有・都市建設・伐採・
  *   ミサイル発射に伴う title/playsound(commands.js の broadcastEffect())も無効化される
  *   ため、OP自身やスペクテイターが操作した場合の画面演出・効果音も含めて誰にも見えなく/
  *   聞こえなくできる(Botの行動自体はもともとこれらの演出を出さない)。**勝利メッセージ
- *   (ソロ/宗教/同盟勝利、デバッグ即時勝利)、および「ゲームがリセットされました」
+ *   (ソロ/宗教/同盟勝利、時間切れ、デバッグ即時勝利)、および「ゲームがリセットされました」
  *   メッセージ(実行者名入り)はこの設定に関わらず常に表示される**
  *   (broadcast()を使わずworld.sendMessage()を直接呼んでいるため)。全員Botの対戦を
  *   放置観戦・高速進行させたいときに、チャット欄・画面演出が埋め尽くされるのを防ぐための設定。
@@ -965,6 +976,8 @@ const YIELD_MULTIPLIER_STEP = 0.5;
 const YIELD_SLIDER_MAX_STEPS = 10; // x0.5 * 10 = x5 が上限
 const BOT_TURN_DELAY_TICKS_MIN = 1;
 const BOT_TURN_DELAY_TICKS_MAX = 100; // 100tick = 5秒
+const TURN_LIMIT_STEP = 10;
+const TURN_LIMIT_MAX = 300;
 
 async function openMatchSettingsMenu(realPlayer) {
     const settings = getMatchSettings();
@@ -988,13 +1001,20 @@ async function openMatchSettingsMenu(realPlayer) {
         )
         .toggle(tr("行動ログを表示する(領有・生産・戦闘・外交などの通知。勝利/リセットは常に表示)", "Show action logs (claims, production, combat, diplomacy, etc. Victory/reset are always shown)"), { defaultValue: settings.logsEnabled });
 
+    form.slider(
+        tr("ターン数の上限(0は上限なし。終わると得点で勝者が決まる)\n§e※試合中に今のターンより小さくすると、次の手番で試合が終わります", "Turn limit (0 = no limit. The winner is decided by score when it ends)\n§e* Setting it below the current turn ends the match on the next turn"),
+        0,
+        TURN_LIMIT_MAX,
+        { valueStep: TURN_LIMIT_STEP, defaultValue: Math.min(TURN_LIMIT_MAX, Math.max(0, Math.round(settings.turnLimit / TURN_LIMIT_STEP) * TURN_LIMIT_STEP)) },
+    );
+
     const res = await form.show(realPlayer);
     if (res.canceled) { await openMainMenu(realPlayer); return; }
 
-    const [sliderValue, diplomacyEnabled, peaceEnabled, botTurnDelayTicks, logsEnabled] = res.formValues;
+    const [sliderValue, diplomacyEnabled, peaceEnabled, botTurnDelayTicks, logsEnabled, turnLimit] = res.formValues;
     const yieldMultiplier = sliderValue * YIELD_MULTIPLIER_STEP;
-    setMatchSettings({ yieldMultiplier, diplomacyEnabled, peaceEnabled, botTurnDelayTicks, logsEnabled });
-    sendLocalized(realPlayer, tr(`§a試合の設定を更新しました。 §7(産出の倍率: x${yieldMultiplier} / 不可侵条約・同盟: ${diplomacyEnabled ? "有効" : "無効"} / 講和: ${peaceEnabled ? "有効" : "無効"} / Bot手番間隔: ${botTurnDelayTicks}tick / 行動ログ: ${logsEnabled ? "表示" : "非表示"})`, `§aMatch settings updated. §7(Yield multiplier: x${yieldMultiplier} / Pacts & alliances: ${diplomacyEnabled ? "On" : "Off"} / Peace: ${peaceEnabled ? "On" : "Off"} / Bot turn delay: ${botTurnDelayTicks} ticks / Action logs: ${logsEnabled ? "Shown" : "Hidden"})`));
+    setMatchSettings({ yieldMultiplier, diplomacyEnabled, peaceEnabled, botTurnDelayTicks, logsEnabled, turnLimit });
+    sendLocalized(realPlayer, tr(`§a試合の設定を更新しました。 §7(産出の倍率: x${yieldMultiplier} / 不可侵条約・同盟: ${diplomacyEnabled ? "有効" : "無効"} / 講和: ${peaceEnabled ? "有効" : "無効"} / Bot手番間隔: ${botTurnDelayTicks}tick / 行動ログ: ${logsEnabled ? "表示" : "非表示"} / ターン数の上限: ${turnLimit || "なし"})`, `§aMatch settings updated. §7(Yield multiplier: x${yieldMultiplier} / Pacts & alliances: ${diplomacyEnabled ? "On" : "Off"} / Peace: ${peaceEnabled ? "On" : "Off"} / Bot turn delay: ${botTurnDelayTicks} ticks / Action logs: ${logsEnabled ? "Shown" : "Hidden"} / Turn limit: ${turnLimit || "None"})`));
     await openMainMenu(realPlayer);
 }
 
@@ -2496,6 +2516,13 @@ function openCivDiplomacyDetail(player, targetCiv, allCivs) {
     if (currentRel === "war") relText = tr("§4戦争中§r", "§4At war§r");
 
     const body = [tr(`対象国: ${targetCiv.name}`, `Target civ: ${targetCiv.name}`), tr(`現在の関係: ${relText}`, `Current relationship: ${relText}`)];
+    const truceRemaining = getTruceRemaining(myCiv, targetCiv.id);
+    if (truceRemaining > 0) {
+        body.push(tr(`§e停戦中: あと${truceRemaining}ターンは宣戦布告できません`, `§eTruce: war cannot be declared for ${truceRemaining} more turn(s)`));
+    }
+    if (diplomacyEnabled) {
+        body.push(tr(`§7同盟している国: ${getActiveAllianceCount(myCiv)}/${getAllianceLimit()}`, `§7Alliances: ${getActiveAllianceCount(myCiv)}/${getAllianceLimit()}`));
+    }
     if (currentRel === "none") {
         body.push(tr("§7※「関係なし」の相手の領土にはユニットが進入できません。攻撃・都市の占領にも宣戦布告が必要です。", "§7* Units cannot enter the territory of a civ you have no relationship with. Attacking and capturing cities also require a declaration of war."));
     }
@@ -2521,7 +2548,7 @@ function openCivDiplomacyDetail(player, targetCiv, allCivs) {
     }
     if (currentRel === "war") {
         if (peaceEnabled) buttons.push({ text: tr("§a[Peace] 講和を提案する(相手の承諾が必要)", "§a[Peace] Propose peace (requires their consent)"), action: "proposePeace" });
-    } else {
+    } else if (truceRemaining === 0) {
         buttons.push({ text: tr("§4[War] 宣戦布告する", "§4[War] Declare war"), action: "declareWar" });
     }
     // 💡 §23参照。関係の種類を問わず(戦争中でも)一方的に贈与できる、相手の承諾を要さない取引。

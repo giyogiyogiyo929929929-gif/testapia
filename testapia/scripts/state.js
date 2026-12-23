@@ -13,7 +13,7 @@ const KEY_WONDER_CLAIMS = "civ:wonderClaims";
 
 // 💡 試合の設定(産出の倍率、不可侵条約・同盟の有無、Bot同士の手番間隔、など)。マップ/ターン状態
 //    とは異なり、OPがゲームリセットを跨いで使い回せるよう resetAll() では消去しない(意図的)。
-const DEFAULT_MATCH_SETTINGS = { yieldMultiplier: 2, diplomacyEnabled: true, botTurnDelayTicks: 5, peaceEnabled: true, logsEnabled: true };
+const DEFAULT_MATCH_SETTINGS = { yieldMultiplier: 2, diplomacyEnabled: true, botTurnDelayTicks: 5, peaceEnabled: true, logsEnabled: true, turnLimit: 100 };
 
 // 💡 マップ生成の設定(各バイオームの生成有無・生成しやすさの重み、資源の出現率)。
 //    matchSettingsと同様、OPがマップの再生成(/civ:generate)を跨いで使い回せるよう
@@ -223,7 +223,7 @@ export function setTurnState(state) {
     turnStateCache = state;
 }
 
-/** 試合の設定 { yieldMultiplier, diplomacyEnabled, botTurnDelayTicks, peaceEnabled } を取得(未設定時は既定値)。 */
+/** 試合の設定 { yieldMultiplier, diplomacyEnabled, botTurnDelayTicks, peaceEnabled, logsEnabled, turnLimit } を取得(未設定時は既定値)。 */
 export function getMatchSettings() {
     if (matchSettingsLoaded) return matchSettingsCache;
 

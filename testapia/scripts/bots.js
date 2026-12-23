@@ -220,7 +220,7 @@ import { getFacilityIds, getFacilityDef, canInstallFacility } from "./facilities
 import { getDistrictIds, getDistrictDef, canStartDistrict, getDistrictBuildingIds, getDistrictBuildingDef, canStartDistrictBuilding } from "./districts.js";
 import { canUnitEnterTile, canUnitLandOnTile, tileDistance, getAttackableTargets, getAttackableCityTargets, isRangedUnit, countFlankingAllies, getFlankingBonus, canGuaranteeKill, CITY_MAX_HP, isMeleeUnitClass, isRangedUnitClass, isNavalUnitClass, getAttackRange, getWallDamageMultiplier, CITY_RANGED_ATTACK_RANGE, WALL_MAX_HP } from "./combat.js";
 import { getAllBasedAirUnitsForPlayer, getBasedAirUnits, getAirbaseCapacity, canAirUnitPatrol, PILLAGE_MIN_HP_RATIO } from "./airbase.js";
-import { getRelation, getRequestsFor, sendRequest, acceptRequest, hasDiplomaticAgreement, isAtWar, declareWar } from "./diplomacy.js";
+import { getRelation, getRequestsFor, sendRequest, acceptRequest, hasDiplomaticAgreement, isAtWar, declareWar, getTruceRemaining, getTurnsSinceWarStart } from "./diplomacy.js";
 import { hasFoundedReligion, getReligiousUnitDef, getReligiousUnitIds, getCityDominantReligion, getReligiousUnitCost, hasStartedInquisition } from "./religion.js";
 import {
     cmdClaim, cmdSettle, cmdBuyRights, cmdStartProduction,
@@ -337,6 +337,9 @@ const AGGRESSION_BORDER_RADIUS = 20;
 //    AGGRESSION_POWER_RATIO(宣戦布告の閾値)より意図的に大きい値にしてあり、宣戦布告した
 //    瞬間に相手がすぐ講和してしまい戦争が実質発生しなくなる(ヒステリシスの無い往復)のを防ぐ。
 const PEACE_SUE_POWER_RATIO = 2.5;
+// 💡 自国の国力が相手より高いとき、開戦からこのターン数がたつまでは講和の提案を承認しない
+//    (優勢なBotが講和をすぐ受け入れ、直後にまた開戦するくり返しを防ぐ。§3-1)。
+const PEACE_REFUSAL_TURNS = 10;
 // 💡 護衛撤退: 撤退中(HP低下)の味方がこの距離以内にいれば、健在なユニットは敵を追うより先に
 //    合流へ向かう(単独で撤退する負傷ユニットが道中で各個撃破されるのを防ぐ)。
 const ESCORT_RADIUS = 4;
@@ -919,8 +922,9 @@ function getBotLastRelations(botIdentity) {
 }
 
 /**
- * 届いている外交提案を全て承認する(自国にとって関係樹立はリスクが無いため無条件で受け入れる。
- * ただしグラッジ(裏切り履歴)がある相手からの提案は除く)。その後、他の全国家それぞれについて
+ * 届いている外交提案を承認する(自国にとって関係樹立はリスクが無いため受け入れる。ただし、
+ * グラッジ(裏切り履歴)がある相手からの協定と、自国が優勢で開戦からPEACE_REFUSAL_TURNSターン
+ * たっていないときの講和は除く)。その後、他の全国家それぞれについて
  * 次の判断を行う(宣戦布告は社会制度・試合設定を問わず常に行える。不可侵条約・同盟の提案には
  * civic 条件と試合の設定を要求する):
  * - 既に同盟なら何もしない。
@@ -973,6 +977,8 @@ function runBotDiplomacy(civId, botIdentity, tiles) {
         //    講和(peace)提案まで拒否すると、恨みのある相手とは永久に戦争状態から抜け出せなく
         //    なってしまう(講和が承認された流れの提案キューを共有するようになったため)。
         if (req.type !== "peace" && grudges.includes(req.fromId)) continue;
+        if (req.type === "peace" && getTurnsSinceWarStart(botIdentity, req.fromId) < PEACE_REFUSAL_TURNS
+            && computeCivPower(civId, tiles) > computeCivPower(req.fromId, tiles)) continue;
         const fromHandle = getCivStorageHandle(req.fromId) ?? { id: req.fromId, name: req.fromName };
         acceptRequest(botIdentity, fromHandle, req.id);
     }
@@ -1010,6 +1016,7 @@ function runBotDiplomacy(civId, botIdentity, tiles) {
         //    グラッジがある相手には、より緩い比率(互角以上)で仕返しの宣戦布告に踏み切る。
         const aggressionRatio = isGrudgeHolder ? AGGRESSION_POWER_RATIO_GRUDGE : AGGRESSION_POWER_RATIO;
         if (rel === "none" && !atWarWithAnyone && turn.turnNumber >= AGGRESSION_MIN_TURN
+            && getTruceRemaining(botIdentity, targetId) === 0
             && myPower > targetPower * aggressionRatio
             && hasNearbyTerritory(civId, targetId, tiles, AGGRESSION_BORDER_RADIUS)) {
             const declaration = declareWar(botIdentity, targetHandle);

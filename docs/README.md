@@ -11,6 +11,7 @@
 | [decisions.md](decisions.md) | 「なぜそうしたか」の記録 |
 | [verification.md](verification.md) | Minecraftでの動作確認の手順 |
 | [plans/_template.md](plans/_template.md) | 大きな機能を作る前に書く計画のひな形 |
+| [plans/match-ending.md](plans/match-ending.md) | 計画: 試合の終わり方を直す(実装済み、Minecraft未確認) |
 
 ## 仕様書
 
@@ -36,7 +37,7 @@
 | 13 | [戦闘](spec/13-combat.md) | `combat.js` | 未照合 |
 | 14 | [科学・文化ツリー](spec/14-tech-and-civics.md) | `progression.js` | 項目名とコストのみ |
 | 15 | [外交](spec/15-diplomacy.md) | `diplomacy.js` | 未照合 |
-| 16 | [勝利条件と勝利ポイント](spec/16-victory.md) | `turns.js` | 未照合 |
+| 16 | [勝利条件と勝利ポイント](spec/16-victory.md) | `turns.js` | 照合済み(2026-12-24) |
 | 17 | [ミサイル](spec/17-missiles.md) | `turns.js` `commands.js` | 未照合 |
 | 18 | [UIメニュー構成](spec/18-ui.md) | `ui.js` `mapMonitor.js` `progressTree.js` | 未照合 |
 | 19 | [スラッシュコマンド](spec/19-commands.md) | `commands.js` | コマンド名のみ |
