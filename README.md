@@ -11,6 +11,7 @@ Minecraft Bedrock で動く、Civilization風のターン制・タイルベー�
    - `Civ Tactics - Unit Models`(リソースパック: ユニットの3Dモデル)
    - `Civ Tactics - Chest UI`(リソースパック: 専用画面)
 2. ベータ版のScript APIを使うので、ワールドの設定で「ベータAPI」の実験的機能を有効にする。
+   Minecraftは1.21.120以降が必要(調べたのは1.26.71のAPI)。
 3. コンパスを使ってメニューを開く。コマンドは [§19](docs/spec/19-commands.md) を参照。
 
 ゲームの流れは [§1 全体の流れ](docs/spec/01-game-flow.md) から読むとよい。

@@ -20,9 +20,8 @@
 // (別々のラベルを重ねて表示しようとはしない)。
 //
 // 【注意】
-// ・TextPrimitiveは実験的APIのため、ワールド作成時に「ベータAPI」を有効にしていないと
-//   world.primitiveShapesManager へのアクセスや addText 呼び出しがエラーになる。
-//   このモジュールはその例外を捕まえ、以後は機能全体を静かに無効化する
+// ・world.primitiveShapesManager へのアクセスや addText 呼び出しで例外が出た場合、
+//   このモジュールはそれを捕まえ、以後はラベル機能全体を静かに無効化する
 //   (通常のチャット/アクションバー/フォームUIには一切影響しない)。
 // ・world.primitiveShapesManager.maxShapes に総ラベル数の上限があるため、
 //   上限に達した場合はそれ以上の新規追加をスキップする(既存のラベルは残す)。
@@ -155,8 +154,8 @@ export function syncUnitLabels() {
     try {
         syncUnitLabelsInner();
     } catch (e) {
-        // 💡 「ベータAPI」が無効なワールドでは primitiveShapesManager 関連の呼び出しが
-        //    例外を投げる。以後は毎回試みてエラーを埋めないよう、機能全体を無効化する。
+        // 💡 primitiveShapesManager 関連の呼び出しが例外を投げた場合。以後は毎回試みて
+        //    エラーを埋めないよう、ラベル機能全体を無効化する。
         primitiveApiAvailable = false;
         activeLabels.clear();
     }
