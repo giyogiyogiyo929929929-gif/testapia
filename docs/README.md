@@ -9,6 +9,7 @@
 | [architecture.md](architecture.md) | コードの構成、保存データ、ユニットモデルや専用画面を構成するファイル(英語) |
 | [conventions.md](conventions.md) | コードを書くときの決まり。表示文字、日英対応、性能、パックのバージョン(英語) |
 | [decisions.md](decisions.md) | 「なぜそうしたか」の記録 |
+| [balance-2026-12-24.md](balance-2026-12-24.md) | ゲームバランスの測定結果と、直すならどこからか |
 | [verification.md](verification.md) | Minecraftでの動作確認の手順 |
 | [plans/_template.md](plans/_template.md) | 大きな機能を作る前に書く計画のひな形 |
 | [plans/match-ending.md](plans/match-ending.md) | 計画: 試合の終わり方を直す(実装済み、Minecraftでは一部確認) |

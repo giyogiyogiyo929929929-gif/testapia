@@ -459,11 +459,11 @@ export const PRODUCTION_DEFS = {
         //    資源「石油」を1消費する(戦車・戦艦が初めての石油消費ユニット)。
         consumesResource: "strategic_oil",
         createUnit: (ownerId, ownerName) => ({
-            id: "tank", label: tr("戦車", "Tank"), hp: 100, maxHp: 100, combatStrength: 110, unitClass: "cavalry",
+            id: "tank", label: tr("戦車", "Tank"), hp: 100, maxHp: 100, combatStrength: 105, unitClass: "cavalry",
             movement: 5, movementRemaining: 5, attackRange: 1, domain: "land", ownerId, ownerName,
         }),
         onComplete: (city, ctx) => placeProducedCombatUnitConsumingResource(ctx, "strategic_oil", tr("石油", "Oil"), PRODUCTION_DEFS.tank.createUnit),
-        completeMessage: (city) => tr(`§e[Tank]【${city.name}】に戦車を配置しました！ (HP: 100/100、戦闘力: 110、移動力: 5、資源「石油」-1)`, `§e[Tank] Deployed a Tank in [${city.name}]! (HP: 100/100, Strength: 110, Move: 5, Oil -1)`),
+        completeMessage: (city) => tr(`§e[Tank]【${city.name}】に戦車を配置しました！ (HP: 100/100、戦闘力: 105、移動力: 5、資源「石油」-1)`, `§e[Tank] Deployed a Tank in [${city.name}]! (HP: 100/100, Strength: 105, Move: 5, Oil -1)`),
     },
     // 💡 空軍(domain: "air")。陸軍/海軍と違ってマスには配置されず、都市の航空基地
     //    (airbase.js。都心+飛行場+滑走路の合計枠)に配置され、そこから直接出撃する
@@ -558,7 +558,7 @@ export const PRODUCTION_DEFS = {
         createUnit: (ownerId, ownerName) => ({
             // 💡 近代砲兵(遠距離130・移動1・射程2)と対になる攻城ユニット。遠距離戦闘力は劣るが、
             //    移動力4・射程3で地形を無視して詰め寄れる。代わりに近距離戦闘力35と打たれ弱く、
-            //    戦車(戦闘力110)のような近接ユニットに肉薄されると一方的に落とされる。
+            //    戦車(戦闘力105)のような近接ユニットに肉薄されると一方的に落とされる。
             id: "airship", label: tr("飛行船", "Airship"), hp: 130, maxHp: 130, unitClass: "siege",
             combatStrength: 35, rangedCombatStrength: 95, meleeCombatStrength: 35,
             movement: 4, movementRemaining: 4, attackRange: 3, domain: "air", ownerId, ownerName,
@@ -699,11 +699,11 @@ export const PRODUCTION_DEFS = {
         requiresTechnology: "electricity",
         createUnit: (ownerId, ownerName) => ({
             id: "machineGunner", label: tr("機関銃兵", "Machine Gunner"), hp: 100, maxHp: 100, unitClass: "ranged",
-            combatStrength: 45, rangedCombatStrength: 85, meleeCombatStrength: 45,
+            combatStrength: 45, rangedCombatStrength: 110, meleeCombatStrength: 45,
             movement: 1, movementRemaining: 1, attackRange: 2, domain: "land", ownerId, ownerName,
         }),
         onComplete: (city, ctx) => placeProducedCombatUnit(ctx, PRODUCTION_DEFS.machineGunner.createUnit),
-        completeMessage: (city) => tr(`§e[MachineGunner]【${city.name}】に機関銃兵を配置しました！ (HP: 100/100、遠距離戦闘力: 85、近距離戦闘力: 45)`, `§e[MachineGunner] Deployed a Machine Gunner in [${city.name}]! (HP: 100/100, Ranged: 85, Melee: 45)`),
+        completeMessage: (city) => tr(`§e[MachineGunner]【${city.name}】に機関銃兵を配置しました！ (HP: 100/100、遠距離戦闘力: 110、近距離戦闘力: 45)`, `§e[MachineGunner] Deployed a Machine Gunner in [${city.name}]! (HP: 100/100, Ranged: 110, Melee: 45)`),
     },
     cruiser: {
         label: tr("巡洋艦", "Cruiser"),

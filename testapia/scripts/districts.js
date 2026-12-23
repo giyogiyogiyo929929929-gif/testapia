@@ -269,7 +269,7 @@ export const DISTRICT_BUILDING_DEFS = {
         onComplete: (city) => { city.airport = true; },
         completeMessage: (tx, tz) => tr(`§e[Complete] (${tx}, ${tz})の工業地帯に飛行場が完成しました！ (航空基地の空き枠+${AIRBASE_SLOTS_AIRPORT}、配置中の航空ユニットのターン終了時回復量が最大に)`, `§e[Complete] An Airfield was completed in the Industrial Zone at (${tx}, ${tz})! (+${AIRBASE_SLOTS_AIRPORT} airbase slots, stationed air units fully heal at end of turn)`),
     },
-    // 💡 工場・発電所3種の効果(自国の隣接都市への生産力/科学力ボーナス、電力供給、燃料消費、
+    // 💡 工場・発電所3種の効果(2マス以内の自国の都市への生産力ボーナス、電力供給、燃料消費、
     //    CO2蓄積)は flatYields では表現できない特殊効果のため、turns.js の
     //    applyIndustrialInfrastructure() が fuelResource/powerOutput/co2PerTurn/ownCityBonus
     //    を直接見て処理する(§24。wall/antiAirと同じ考え方)。
@@ -281,7 +281,7 @@ export const DISTRICT_BUILDING_DEFS = {
         requiresTechnology: "machinery",
         goldUpkeep: 2,
         onComplete: (city) => { city.factory = true; },
-        completeMessage: (tx, tz) => tr(`§e[Complete] (${tx}, ${tz})に工場が完成しました！ (自国の隣接都市の生産力+8、電力供給2ごとにさらに+3)`, `§e[Complete] A Factory was completed at (${tx}, ${tz})! (+8 production to your adjacent cities, +3 more per 2 power supplied)`),
+        completeMessage: (tx, tz) => tr(`§e[Complete] (${tx}, ${tz})に工場が完成しました！ (2マス以内の自国の都市の生産力+8、電力供給2ごとにさらに+3)`, `§e[Complete] A Factory was completed at (${tx}, ${tz})! (+8 production to your cities within 2 tiles, +3 more per 2 power supplied)`),
     },
     coalPowerPlant: {
         label: tr("石炭火力発電所", "Coal Power Plant"),
@@ -298,7 +298,7 @@ export const DISTRICT_BUILDING_DEFS = {
         ownCityBonus: { production: 4 },
         onComplete: (city) => { city.coalPowerPlant = true; },
         onReplaced: (city) => { city.coalPowerPlant = false; },
-        completeMessage: (tx, tz) => tr(`§e[Complete] (${tx}, ${tz})に石炭火力発電所が完成しました！ (自都市の生産力+4、自国の隣接都市に電力供給、毎ターン石炭1→電力4を発電、CO2大量排出)`, `§e[Complete] A Coal Power Plant was completed at (${tx}, ${tz})! (+4 production to its city, supplies power to your adjacent cities, generates 4 power from 1 coal per turn, heavy CO2 emissions)`),
+        completeMessage: (tx, tz) => tr(`§e[Complete] (${tx}, ${tz})に石炭火力発電所が完成しました！ (自都市の生産力+4、2マス以内の自国の都市に電力供給、毎ターン石炭1→電力4を発電、CO2大量排出)`, `§e[Complete] A Coal Power Plant was completed at (${tx}, ${tz})! (+4 production to its city, supplies power to your cities within 2 tiles, generates 4 power from 1 coal per turn, heavy CO2 emissions)`),
     },
     oilPowerPlant: {
         label: tr("石油火力発電所", "Oil Power Plant"),
@@ -315,7 +315,7 @@ export const DISTRICT_BUILDING_DEFS = {
         ownCityBonus: { production: 3 },
         onComplete: (city) => { city.oilPowerPlant = true; },
         onReplaced: (city) => { city.oilPowerPlant = false; },
-        completeMessage: (tx, tz) => tr(`§e[Complete] (${tx}, ${tz})に石油火力発電所が完成しました！ (自都市の生産力+3、自国の隣接都市に電力供給、毎ターン石油1→電力4を発電、CO2中程度排出)`, `§e[Complete] An Oil Power Plant was completed at (${tx}, ${tz})! (+3 production to its city, supplies power to your adjacent cities, generates 4 power from 1 oil per turn, moderate CO2 emissions)`),
+        completeMessage: (tx, tz) => tr(`§e[Complete] (${tx}, ${tz})に石油火力発電所が完成しました！ (自都市の生産力+3、2マス以内の自国の都市に電力供給、毎ターン石油1→電力4を発電、CO2中程度排出)`, `§e[Complete] An Oil Power Plant was completed at (${tx}, ${tz})! (+3 production to its city, supplies power to your cities within 2 tiles, generates 4 power from 1 oil per turn, moderate CO2 emissions)`),
     },
     nuclearPowerPlant: {
         label: tr("原子力発電所", "Nuclear Power Plant"),
@@ -334,7 +334,7 @@ export const DISTRICT_BUILDING_DEFS = {
         //    §24)の算出に使われる。プロジェクト「原子炉の再稼働」(production.js)で0にリセットできる。
         onComplete: (city) => { city.nuclearPowerPlant = true; city.nuclearPowerPlantAge = 0; },
         onReplaced: (city) => { city.nuclearPowerPlant = false; city.nuclearPowerPlantAge = undefined; },
-        completeMessage: (tx, tz) => tr(`§e[Complete] (${tx}, ${tz})に原子力発電所が完成しました！ (自都市の生産力+5・科学力+4、自国の隣接都市に電力供給、毎ターンウラン1→電力16を発電、CO2少量排出)`, `§e[Complete] A Nuclear Power Plant was completed at (${tx}, ${tz})! (+5 production and +4 science to its city, supplies power to your adjacent cities, generates 16 power from 1 uranium per turn, low CO2 emissions)`),
+        completeMessage: (tx, tz) => tr(`§e[Complete] (${tx}, ${tz})に原子力発電所が完成しました！ (自都市の生産力+5・科学力+4、2マス以内の自国の都市に電力供給、毎ターンウラン1→電力16を発電、CO2少量排出)`, `§e[Complete] A Nuclear Power Plant was completed at (${tx}, ${tz})! (+5 production and +4 science to its city, supplies power to your cities within 2 tiles, generates 16 power from 1 uranium per turn, low CO2 emissions)`),
     },
 };
 

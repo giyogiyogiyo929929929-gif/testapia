@@ -89,9 +89,14 @@ export function resolveOwningCityKey(tx, tz, tile, playerId, tiles) {
  * すべてこれ(またはタイルだけで良い場合は getAdjacentTiles)を使う。
  */
 export function getAdjacentTileEntries(tx, tz, tiles) {
+    return getTileEntriesWithin(tx, tz, tiles, 1);
+}
+
+/** 指定したマスから range マス以内(縦・横・斜めを1と数える。自分のマスは除く)のマスを { tx, tz, tile } で返す。 */
+export function getTileEntriesWithin(tx, tz, tiles, range) {
     const entries = [];
-    for (let dz = -1; dz <= 1; dz++) {
-        for (let dx = -1; dx <= 1; dx++) {
+    for (let dz = -range; dz <= range; dz++) {
+        for (let dx = -range; dx <= range; dx++) {
             if (dx === 0 && dz === 0) continue;
             const nx = tx + dx, nz = tz + dz;
             const tile = tiles[`${nx},${nz}`];

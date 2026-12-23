@@ -6,7 +6,7 @@ import { grantProgressPoints, resetProgress, hasCompletedProgress, addGreatPerso
 import { resetDiplomacy, getRelation, isAtWar } from "./diplomacy.js";
 import { CITY_MAX_HP, CITY_HP_REGEN_PER_TURN } from "./combat.js";
 import { getCivStorageHandle, resolveCivName, isCivControllable, removeAllBots } from "./civs.js";
-import { getBuildingAdjacencyYields, getFlagFlatYields, getAdjacentTileEntries } from "./adjacency.js";
+import { getBuildingAdjacencyYields, getFlagFlatYields, getTileEntriesWithin } from "./adjacency.js";
 import { getFacilityAdjacencyYields, getFacilityFlatYields, getFacilityResourceYields } from "./facilities.js";
 import { getDistrictAdjacencyYields, getDistrictFlatYields, getDistrictPopulationYields, getDistrictBuildingFlatYields, tickDistrictConstruction, isSacredSiteTile, hasCityDistrict, DISTRICT_BUILDING_DEFS } from "./districts.js";
 import { hasFoundedReligion, getReligionName, getNationalDominantReligion, applySacredSitePressure, resetReligion } from "./religion.js";
@@ -77,7 +77,9 @@ function getIdleProductionGold(city, production) {
     if (city.production || city.districtConstruction) return 0;
     return Math.floor(production * IDLE_PRODUCTION_GOLD_SHARE);
 }
-// 💡 工場(§24)が隣接する自国の都市に与える、電力なしでの生産力。
+// 💡 工場・発電所(§24)の効果が届くマス数。都市は4マス以上離れているため、1では2つの都市に届かない。
+const INDUSTRIAL_RANGE = 2;
+// 💡 工場(§24)が範囲内の自国の都市に与える、電力なしでの生産力。
 const FACTORY_BASE_PRODUCTION = 8;
 // 💡 ミサイル(§17)が都心のHPに与えるダメージ。防壁の軽減は受けない。
 const MISSILE_CITY_DAMAGE = 150;
@@ -254,7 +256,7 @@ function applyGoldBankruptcy(playerId, gold, tiles) {
 
 /**
  * 自国の工業地帯(区域)にある工場・発電所の効果(§24)を1プレイヤーぶんまとめて処理する。
- * 対象は常に自国の都市のみ(隣接していても他国の都市には一切影響しない)。cityProductionIncomes
+ * 対象は常に自国の都市のみ(範囲内でも他国の都市には一切影響しない)。cityProductionIncomes
  * (このターンの各都市の生産力。tickProduction/tickDistrictConstructionへ渡す直前の値)をその場で
  * 書き換える。燃料消費・CO2蓄積・原子炉の老朽化年数の加算という副作用も持つため、1ターンにつき
  * 1回だけ呼び出すこと(getCityCurrentYieldsのような prevue/表示専用の経路では呼ばない)。
@@ -283,7 +285,7 @@ function applyIndustrialInfrastructure(playerId, player, tiles, playerCities, ci
     const cityPowerReceived = {};
     const cityPowerSources = {};
 
-    // 💡 フェーズ1: 発電所(燃料消費・CO2蓄積・自都市ボーナス・隣接自国都市への電力供給)。
+    // 💡 フェーズ1: 発電所(燃料消費・CO2蓄積・自都市ボーナス・範囲内の自国都市への電力供給)。
     //    工場のボーナス計算(フェーズ2)が電力量を参照するため、先に全ての発電所を処理しておく。
     for (const it of industrialTiles) {
         const city = it.city;
@@ -321,7 +323,7 @@ function applyIndustrialInfrastructure(playerId, player, tiles, playerCities, ci
         if (def.ownCityBonus?.production) cityProductionIncomes[it.ownCityKey] = (cityProductionIncomes[it.ownCityKey] ?? 0) + def.ownCityBonus.production;
         if (def.ownCityBonus?.science) extraScience += def.ownCityBonus.science;
 
-        for (const neighbor of getAdjacentTileEntries(it.tx, it.tz, tiles)) {
+        for (const neighbor of getTileEntriesWithin(it.tx, it.tz, tiles, INDUSTRIAL_RANGE)) {
             const neighborKey = `${neighbor.tx},${neighbor.tz}`;
             if (!playerCityKeys.has(neighborKey)) continue;
             cityPowerReceived[neighborKey] = (cityPowerReceived[neighborKey] ?? 0) + def.powerOutput;
@@ -334,13 +336,13 @@ function applyIndustrialInfrastructure(playerId, player, tiles, playerCities, ci
         c.tile.city.powerSources = cityPowerSources[c.key] ?? [];
     }
 
-    // 💡 フェーズ2: 工場。隣接する自国都市の生産力+8、工場の所属都市が受け取っている電力2ごとに
-    //    さらに+3(所属都市自身が工場に隣接していれば、そこにも同じルールでボーナスが乗る)。
+    // 💡 フェーズ2: 工場。範囲内の自国都市の生産力+8、工場の所属都市が受け取っている電力2ごとに
+    //    さらに+3(所属都市自身も範囲内なら、そこにも同じルールでボーナスが乗る)。
     for (const it of industrialTiles) {
         if (!it.city?.factory) continue;
         const power = cityPowerReceived[it.ownCityKey] ?? 0;
         const bonus = FACTORY_BASE_PRODUCTION + 3 * Math.floor(power / 2);
-        for (const neighbor of getAdjacentTileEntries(it.tx, it.tz, tiles)) {
+        for (const neighbor of getTileEntriesWithin(it.tx, it.tz, tiles, INDUSTRIAL_RANGE)) {
             const neighborKey = `${neighbor.tx},${neighbor.tz}`;
             if (!playerCityKeys.has(neighborKey)) continue;
             cityProductionIncomes[neighborKey] = (cityProductionIncomes[neighborKey] ?? 0) + bonus;
