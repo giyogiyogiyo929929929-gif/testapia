@@ -4,7 +4,7 @@ import { ActionFormData, ModalFormData, MessageFormData } from "./i18n.js";
 import { ChestFormData } from "./chestForms.js";
 import { getMapConfig, getTile, getTiles, setTiles, getMatchSettings, setMatchSettings, getMapGenSettings, setMapGenSettings, resetMapGenSettings, broadcast } from "./state.js";
 import { worldToTile, TERRAIN_TYPES, RESOURCE_TYPES } from "./mapGen.js"
-import { turnInfoText, isPlayersTurn, joinGame, endGame, getTurnState, setTurnState, calculateCityFoodIncomes, getCityCurrentYields, getCityGoldBreakdown, formatGoldBreakdownText, debugForceVictory, connectTradeRoutes, getPlayerColor, isLuxuryResource, GOLD_PER_LUXURY_RESOURCE, STRATEGIC_RESOURCES, getCivScores, getActiveTurnLimit } from "./turns.js";
+import { turnInfoText, isPlayersTurn, joinGame, endGame, getTurnState, setTurnState, calculateCityFoodIncomes, getCityCurrentYields, getCityGoldBreakdown, formatGoldBreakdownText, debugForceVictory, connectTradeRoutes, getPlayerColor, isLuxuryResource, GOLD_PER_LUXURY_RESOURCE, STRATEGIC_RESOURCES, getCivScores, getActiveTurnLimit, getMeltdownRisk } from "./turns.js";
 import { PRODUCTION_DEFS, canStartProduction, getTotalWorkerActionsRemaining, WORKER_ACTIONS_PER_UNIT, getWorkerCount, RUSH_BUY_GOLD_PER_PRODUCTION } from "./production.js";
 import { getFacilityIds, getFacilityDef, canInstallFacility } from "./facilities.js";
 import { getDistrictIds, getDistrictDef, canStartDistrict, getDistrictBuildingIds, getDistrictBuildingDef, canStartDistrictBuilding, isSacredSiteTile, hasCityDistrict, findPillageTarget } from "./districts.js";
@@ -13,7 +13,7 @@ import {
     canFoundReligion, getTotalCivFaith, getNationalDominantReligion,
     getCityFollowers, getCityDominantReligion, getReligiousUnitCost, hasStartedInquisition,
 } from "./religion.js";
-import { getDefinitions, getKindLabel, getPointsLabel, getProgressState, saveProgressState, hasCompletedProgress, getDefinition, getGreatPersonPoints, GREAT_PERSON_THRESHOLD } from "./progression.js";
+import { getDefinitions, getKindLabel, getPointsLabel, getProgressState, saveProgressState, hasCompletedProgress, getDefinition, getGreatPersonPoints, GREAT_PERSON_THRESHOLD, hasCompletedAll, CULTURE_TO_SCIENCE_SHARE } from "./progression.js";
 import { getRelation, sendRequest, getRequestsFor, acceptRequest, rejectRequest, breakRelation, declareWar, isAtWar, hasDiplomaticAgreement, getRelationTypeLabel, getTruceRemaining, getActiveAllianceCount, getAllianceLimit } from "./diplomacy.js";
 import {
     getAttackRange, getAttackableTargets, getAttackableCityTargets, getEffectiveCombatStrength,
@@ -909,7 +909,8 @@ const HELP_TOPICS = [
             tr("・宗教による勝利は、条件を満たしてから10ターン保つ必要があり、50ターン目より前には成立しません。", "- Religious victory requires holding the condition for 10 turns, and cannot happen before turn 50."),
             tr("・参加人数が4人以上のとき、生存者全員が互いに同盟していれば、その同盟グループ全体の勝利になります。", "- With 4 or more participants, if all survivors are allied with each other, that whole alliance wins."),
             tr("・ターン数の上限(試合の設定で変更可能)が終わると、得点が一番高い国の勝利です。得点 = 都市の数x5 + 人口の合計x2 + 取得した技術と社会制度の数x3。", "- When the turn limit (set in the match settings) is reached, the civ with the highest score wins. Score = cities x5 + total population x2 + acquired technologies and civics x3."),
-            tr("・ミサイルで破壊されたり、飢餓で人口が0になった都市は消滅します。", "- Cities destroyed by missiles or whose population starves to 0 disappear."),
+            tr("・飢餓で人口が0になった都市は消滅します。", "- Cities whose population starves to 0 disappear."),
+            tr("・ミサイルが当たった都市は、都心のHPが150減り、防壁の耐久が0に、人口が半分になります。奪うには陸軍が必要です。", "- A city hit by a missile loses 150 city center HP, all wall durability and half its population. You still need land units to capture it."),
         ],
     },
 ];
@@ -2301,9 +2302,12 @@ async function openGreatPersonMenu(player) {
     //    以前はボーナス量("250"/"50")をここに直書きしていたため、commands.js側の値を変えると
     //    表示だけ古いまま取り残される事故があった。
     const { GREAT_PERSON_LABELS, GREAT_PERSON_EFFECTS } = await import("./commands.js");
+    const civicAsScience = Math.floor(GREAT_PERSON_EFFECTS.civic.points * CULTURE_TO_SCIENCE_SHARE);
     const labels = {
         science: tr(`${GREAT_PERSON_LABELS.science}(技術ポイント+${GREAT_PERSON_EFFECTS.science.points})`, `${GREAT_PERSON_LABELS.science} (Tech points +${GREAT_PERSON_EFFECTS.science.points})`),
-        civic: tr(`${GREAT_PERSON_LABELS.civic}(社会制度ポイント+${GREAT_PERSON_EFFECTS.civic.points})`, `${GREAT_PERSON_LABELS.civic} (Civic points +${GREAT_PERSON_EFFECTS.civic.points})`),
+        civic: hasCompletedAll(player, "civic")
+            ? tr(`${GREAT_PERSON_LABELS.civic}(技術ポイント+${civicAsScience})`, `${GREAT_PERSON_LABELS.civic} (Tech points +${civicAsScience})`)
+            : tr(`${GREAT_PERSON_LABELS.civic}(社会制度ポイント+${GREAT_PERSON_EFFECTS.civic.points})`, `${GREAT_PERSON_LABELS.civic} (Civic points +${GREAT_PERSON_EFFECTS.civic.points})`),
         faith: tr(`${GREAT_PERSON_LABELS.faith}(自国の全都市の信仰力備蓄+${GREAT_PERSON_EFFECTS.faith.faithBonus})`, `${GREAT_PERSON_LABELS.faith} (Faith stored in all your cities +${GREAT_PERSON_EFFECTS.faith.faithBonus})`),
     };
     const body = [
@@ -2337,6 +2341,8 @@ export async function openProgressMenu(player, kind) {
 
     if (activeDef) {
         body.push(tr(`§e進行中: ${activeDef.label} (${state.progress}/${activeDef.cost} ${getPointsLabel(kind)})`, `§eIn progress: ${activeDef.label} (${state.progress}/${activeDef.cost} ${getPointsLabel(kind)})`));
+    } else if (kind === "civic" && hasCompletedAll(player, "civic")) {
+        body.push(tr("§a社会制度はすべて取得済みです。文化力の半分を科学力に回しています。", "§aAll civics acquired. Half of your culture is converted into science."));
     } else {
         body.push(tr(`§7進行中の${getKindLabel(kind)}はありません。繰越${getPointsLabel(kind)}: ${state.carry}`, `§7No ${getKindLabel(kind)} in progress. Carried-over ${getPointsLabel(kind)}: ${state.carry}`));
     }
@@ -3605,10 +3611,10 @@ async function openDistrictBuildingMenu(player, tx, tz) {
     const city = cityKey ? allTiles[cityKey]?.city : null;
 
     const body = [tr(`(${tx}, ${tz}) の【${tile.district.label ?? tile.district.id}】に建設する建造物を選んでください。`, `Choose a building to construct in [${tile.district.label ?? tile.district.id}] at (${tx}, ${tz}).`), tr("§7建設には帰属都市の生産力を複数ターンかけて使います。", "§7Construction uses the owning city's production over several turns.")];
-    // 💡 原子力発電所の老朽化リスク(表示のみ、§24)。実際に事故が発生する処理は無い。
+    // 💡 原子力発電所の老朽化リスク(§24)。事故の抽選と同じ関数で計算する。
     if (city?.nuclearPowerPlant) {
         const age = city.nuclearPowerPlantAge ?? 0;
-        const risk = Math.min(100, age * 2);
+        const risk = getMeltdownRisk(age);
         body.push(tr(`§c[Reactor] 原子力発電所 稼働年数:${age}ターン(事故発生率:約${risk}%、プロジェクト「原子炉の再稼働」でリセット可)`, `§c[Reactor] Nuclear Power Plant age: ${age} turns (accident chance: ~${risk}%, reset with the "Restart Reactor" project)`));
     }
     const items = [];

@@ -61,8 +61,17 @@ export function isLuxuryResource(resourceId) {
 const CO2_FOOD_PENALTY_PER = 50; // CO2がこの値ぶん貯まるごとに食料産出-1
 const CO2_FOOD_PENALTY_CAP = 5; // 食料産出への最大マイナス値
 // 💡 原子力発電所の老朽化事故(§24)。老朽化年数1ターンにつき発生率+この%
-//    (ui.jsのopenDistrictBuildingMenuで表示しているリスク%の式と統一)。
-export const NUCLEAR_MELTDOWN_RISK_PER_TURN = 2;
+//    最初のNUCLEAR_MELTDOWN_GRACE_TURNSターンは事故が起きない。
+const NUCLEAR_MELTDOWN_RISK_PER_TURN = 2;
+const NUCLEAR_MELTDOWN_GRACE_TURNS = 10;
+/** 老朽化年数ageの原子炉で、1ターンに事故が起きる確率(%)。画面の表示とBotの判断も必ずこれを使う。 */
+export function getMeltdownRisk(age) {
+    return Math.min(100, Math.max(0, (age ?? 0) - NUCLEAR_MELTDOWN_GRACE_TURNS) * NUCLEAR_MELTDOWN_RISK_PER_TURN);
+}
+// 💡 工場(§24)が隣接する自国の都市に与える、電力なしでの生産力。
+const FACTORY_BASE_PRODUCTION = 8;
+// 💡 ミサイル(§17)が都心のHPに与えるダメージ。防壁の軽減は受けない。
+const MISSILE_CITY_DAMAGE = 150;
 // 💡 天災イベント。CO2蓄積量がこの値を超えたプレイヤーのみ対象(CO2を出していなければ
 //    一切影響しない)。超過分50ごとに発生率+5%、最大30%(CO2_FOOD_PENALTY同様、頭打ちにして
 //    詰ませない設計)。
@@ -275,8 +284,7 @@ function applyIndustrialInfrastructure(playerId, player, tiles, playerCities, ci
         //    原子炉自体は失われる(再建は満額コストの新規建設)。
         if (city.nuclearPowerPlant) {
             city.nuclearPowerPlantAge = (city.nuclearPowerPlantAge ?? 0) + 1;
-            const meltdownRisk = Math.min(100, city.nuclearPowerPlantAge * NUCLEAR_MELTDOWN_RISK_PER_TURN);
-            if (Math.random() * 100 < meltdownRisk) {
+            if (Math.random() * 100 < getMeltdownRisk(city.nuclearPowerPlantAge)) {
                 city.hp = Math.max(1, (city.hp ?? CITY_MAX_HP) - Math.round(CITY_MAX_HP * 0.5));
                 city.population = Math.max(1, city.population - 1);
                 city.nuclearPowerPlant = false;
@@ -316,12 +324,12 @@ function applyIndustrialInfrastructure(playerId, player, tiles, playerCities, ci
         c.tile.city.powerSources = cityPowerSources[c.key] ?? [];
     }
 
-    // 💡 フェーズ2: 工場。隣接する自国都市の生産力+3、工場の所属都市が受け取っている電力2ごとに
+    // 💡 フェーズ2: 工場。隣接する自国都市の生産力+8、工場の所属都市が受け取っている電力2ごとに
     //    さらに+3(所属都市自身が工場に隣接していれば、そこにも同じルールでボーナスが乗る)。
     for (const it of industrialTiles) {
         if (!it.city?.factory) continue;
         const power = cityPowerReceived[it.ownCityKey] ?? 0;
-        const bonus = 3 + 3 * Math.floor(power / 2);
+        const bonus = FACTORY_BASE_PRODUCTION + 3 * Math.floor(power / 2);
         for (const neighbor of getAdjacentTileEntries(it.tx, it.tz, tiles)) {
             const neighborKey = `${neighbor.tx},${neighbor.tz}`;
             if (!playerCityKeys.has(neighborKey)) continue;
@@ -663,7 +671,21 @@ export function checkAndAnnounceVictory(tiles){const turn=getTurnState();if(!tur
 //    誤って撃墜されてしまっていた(README§17が明記する「敵対空砲」の条件を満たしていなかった)。
 export function findInterceptingAntiAirCity(tiles,targetTx,targetTz,attackerOwnerId){for(const key in tiles){const t=tiles[key];if(!t.city?.antiAir||t.city.antiAirUsedThisTurn)continue;if(!t.ownerId||t.ownerId===attackerOwnerId||!isAtWar(attackerOwnerId,t.ownerId))continue;const[dtx,dtz]=key.split(",").map(Number);if(Math.max(Math.abs(dtx-targetTx),Math.abs(dtz-targetTz))>1)continue;return{key,city:t.city};}return null;}
 
-export function resolveMissileImpact(config,targetTx,targetTz,attackerOwnerId){const tiles=getTiles();const interceptor=findInterceptingAntiAirCity(tiles,targetTx,targetTz,attackerOwnerId);if(interceptor){interceptor.city.antiAirUsedThisTurn=true;setTiles(tiles);return tr(`§b[AntiAir]【${interceptor.city.name}】の対空砲が (${targetTx}, ${targetTz}) へのミサイルを迎撃しました！`, `§b[AntiAir] The Anti-Air Gun of [${interceptor.city.name}] intercepted a missile aimed at (${targetTx}, ${targetTz})!`);}const dimension=world.getDimension("overworld"),centerX=config.originX+targetTx*TILE_SIZE+2,centerZ=config.originZ+targetTz*TILE_SIZE+2,centerY=config.ySurface+2;try{dimension.spawnParticle("minecraft:huge_explosion_emitter",{x:centerX,y:centerY,z:centerZ});}catch(e){}try{dimension.playSound("random.explode",{x:centerX,y:centerY,z:centerZ},{volume:4,pitch:0.8});}catch(e){}const targetKey=`${targetTx},${targetTz}`,targetTile=tiles[targetKey];if(!targetTile?.city)return tr(`§7[Missile] (${targetTx}, ${targetTz}) に着弾しましたが、そこに都市はありませんでした。`, `§7[Missile] A missile landed at (${targetTx}, ${targetTz}), but there was no city there.`);const cityName=targetTile.city.name,ownerName=targetTile.ownerName??tr("不明", "Unknown");destroyCity(tiles,targetKey,config,dimension);setTiles(tiles);checkAndAnnounceVictory(tiles);return tr(`§c[Impact] 【${cityName}】(${ownerName})がミサイル攻撃により破壊されました！`, `§c[Impact] [${cityName}] (${ownerName}) was destroyed by a missile strike!`);}
+/**
+ * ミサイルの着弾処理(§17)。都市は消えず、都心のHP・防壁の耐久・人口が減る。奪うには陸軍が要る。
+ * destroysCity: チート「.nuke」用。着弾した都市を完全に消滅させる。
+ */
+export function resolveMissileImpact(config,targetTx,targetTz,attackerOwnerId,{destroysCity=false}={}){const tiles=getTiles();const interceptor=findInterceptingAntiAirCity(tiles,targetTx,targetTz,attackerOwnerId);if(interceptor){interceptor.city.antiAirUsedThisTurn=true;setTiles(tiles);return tr(`§b[AntiAir]【${interceptor.city.name}】の対空砲が (${targetTx}, ${targetTz}) へのミサイルを迎撃しました！`, `§b[AntiAir] The Anti-Air Gun of [${interceptor.city.name}] intercepted a missile aimed at (${targetTx}, ${targetTz})!`);}const dimension=world.getDimension("overworld"),centerX=config.originX+targetTx*TILE_SIZE+2,centerZ=config.originZ+targetTz*TILE_SIZE+2,centerY=config.ySurface+2;try{dimension.spawnParticle("minecraft:huge_explosion_emitter",{x:centerX,y:centerY,z:centerZ});}catch(e){}try{dimension.playSound("random.explode",{x:centerX,y:centerY,z:centerZ},{volume:4,pitch:0.8});}catch(e){}const targetKey=`${targetTx},${targetTz}`,targetTile=tiles[targetKey];if(!targetTile?.city)return tr(`§7[Missile] (${targetTx}, ${targetTz}) に着弾しましたが、そこに都市はありませんでした。`, `§7[Missile] A missile landed at (${targetTx}, ${targetTz}), but there was no city there.`);const cityName=targetTile.city.name,ownerName=targetTile.ownerName??tr("不明", "Unknown");
+    if(destroysCity){destroyCity(tiles,targetKey,config,dimension);setTiles(tiles);checkAndAnnounceVictory(tiles);return tr(`§c[Impact] 【${cityName}】(${ownerName})がミサイル攻撃により破壊されました！`, `§c[Impact] [${cityName}] (${ownerName}) was destroyed by a missile strike!`);}
+    const city=targetTile.city;
+    city.hp=Math.max(0,(city.hp??CITY_MAX_HP)-MISSILE_CITY_DAMAGE);
+    if(city.wall)city.wallHp=0;
+    city.population=Math.max(1,Math.floor(city.population/2));
+    // 通常の攻撃(combat.js)と同じ印。防壁の修理を、次の自分の手番が終わるまで止める。
+    city.attackedRecently=true;city.attackedSinceOwnerTurn=true;
+    setTiles(tiles);
+    return tr(`§c[Impact] 【${cityName}】(${ownerName})にミサイルが命中しました！ (都心HP: ${city.hp}/${CITY_MAX_HP}、人口: ${city.population})`, `§c[Impact] A missile hit [${cityName}] (${ownerName})! (City center HP: ${city.hp}/${CITY_MAX_HP}, population: ${city.population})`);
+}
 
 // 💡 (バグ修正) 呼び出し元(startGame/endTurn/forceEndTurn)は、advanceToNextControllablePlayerが
 //    false(=参加者全員がオフラインで誰も操作できない)を返した場合、この関数を呼んではいけない。

@@ -98,7 +98,7 @@ world.beforeEvents.chatSend.subscribe(async (ev) => {
         const config = getMapConfig();
         for (let i = 0; i < config.width; i++) {
             for (let z = 0; z < config.height; z++) {
-                cmdLaunchMissile(player, i, z);
+                cmdLaunchMissile(player, i, z, { destroysCity: true });
             }
             
         }
@@ -675,7 +675,8 @@ export function cmdRecruitGreatPerson(player, type) {
 }
 
 // 💡 新機能: ミサイル発射コマンド。targetTx/targetTzはマス座標(tx, tz)を指定する。
-export function cmdLaunchMissile(player, targetTx, targetTz) {
+//    destroysCityはチート「.nuke」専用(着弾した都市を消滅させる。§17)。
+export function cmdLaunchMissile(player, targetTx, targetTz, { destroysCity = false } = {}) {
     const config = getMapConfig();
     if (!config) { reply(player, tr("§cマップ未生成です。", "§cThe map has not been generated.")); return { ok: false }; }
     if (!isPlayersTurn(player)) { reply(player, tr("§cあなたのターンではありません。", "§cIt's not your turn.")); return { ok: false }; }
@@ -711,7 +712,7 @@ export function cmdLaunchMissile(player, targetTx, targetTz) {
 
     // 💡 演出用に少し間を置いてから着弾させる（2秒後）
     system.runTimeout(() => {
-        const impactMessage = resolveMissileImpact(config, ttx, ttz, player.id);
+        const impactMessage = resolveMissileImpact(config, ttx, ttz, player.id, { destroysCity });
         if (impactMessage) broadcast(impactMessage);
     }, 40);
 

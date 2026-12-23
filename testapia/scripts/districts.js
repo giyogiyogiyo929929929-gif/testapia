@@ -281,7 +281,7 @@ export const DISTRICT_BUILDING_DEFS = {
         requiresTechnology: "machinery",
         goldUpkeep: 2,
         onComplete: (city) => { city.factory = true; },
-        completeMessage: (tx, tz) => tr(`§e[Complete] (${tx}, ${tz})に工場が完成しました！ (自国の隣接都市の生産力+3、電力供給2ごとにさらに+3)`, `§e[Complete] A Factory was completed at (${tx}, ${tz})! (+3 production to your adjacent cities, +3 more per 2 power supplied)`),
+        completeMessage: (tx, tz) => tr(`§e[Complete] (${tx}, ${tz})に工場が完成しました！ (自国の隣接都市の生産力+8、電力供給2ごとにさらに+3)`, `§e[Complete] A Factory was completed at (${tx}, ${tz})! (+8 production to your adjacent cities, +3 more per 2 power supplied)`),
     },
     coalPowerPlant: {
         label: tr("石炭火力発電所", "Coal Power Plant"),

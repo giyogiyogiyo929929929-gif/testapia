@@ -23,7 +23,7 @@
 // 💡 表示言語対応のため、i18n.js のラッパー(show時にプレイヤーの言語へ解決する)を使う。
 import { ActionFormData } from "./i18n.js";
 import { TreeFormData, TREE_COLS, TREE_ROWS } from "./treeForm.js";
-import { getDefinitions, getKindLabel, getPointsLabel, getProgressState } from "./progression.js";
+import { getDefinitions, getKindLabel, getPointsLabel, getProgressState, hasCompletedAll } from "./progression.js";
 import { getRealPlayer } from "./civs.js";
 import { tr } from "./i18n.js";
 
@@ -382,8 +382,9 @@ export async function openProgressTreeMenu(player, kind, page = 0) {
         const hasNext = currentPage < pageCount - 1;
         form.cell(navBase + NAV_PREV_COL, hasPrev ? tr("§b前へ", "§bPrev") : tr("§8前へ", "§8Prev"), [`§7${currentPage + 1}/${pageCount}`], "textures/ui/monitor/arrow_left");
         form.cell(navBase + NAV_NEXT_COL, hasNext ? tr("§b次へ", "§bNext") : tr("§8次へ", "§8Next"), [`§7${currentPage + 1}/${pageCount}`], "textures/ui/monitor/arrow_right");
-        form.cell(navBase + NAV_STATUS_COL, activeDef ? `§e${activeDef.label}` : tr("§7未選択", "§7None"), [
-            activeDef ? `§7${Math.floor(state.progress)}/${activeDef.cost}` : tr(`§7繰越${Math.floor(state.carry)}`, `§7Carry ${Math.floor(state.carry)}`),
+        const convertsCulture = currentKind === "civic" && hasCompletedAll(player, "civic");
+        form.cell(navBase + NAV_STATUS_COL, convertsCulture ? tr("§aすべて取得済み", "§aAll acquired") : activeDef ? `§e${activeDef.label}` : tr("§7未選択", "§7None"), [
+            convertsCulture ? tr("§7文化力の半分を科学力に", "§7Half of culture becomes science") : activeDef ? `§7${Math.floor(state.progress)}/${activeDef.cost}` : tr(`§7繰越${Math.floor(state.carry)}`, `§7Carry ${Math.floor(state.carry)}`),
         ], "minecraft:clock");
         form.cell(navBase + NAV_SWITCH_COL, currentKind === "technology" ? tr("§d社会制度", "§dCivics") : tr("§a研究", "§aTech"), [tr("§7へ切替", "§7Switch")],
             currentKind === "technology" ? TREE_DEFAULT_ICONS.civic : TREE_DEFAULT_ICONS.technology);

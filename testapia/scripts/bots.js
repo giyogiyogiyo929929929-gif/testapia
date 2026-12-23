@@ -138,9 +138,8 @@
 //     戦闘ユニットのような8方向の経路探索は行わず、移動力の範囲内で目標に最も近いマスを
 //     単純に総当たりで選ぶ。宗教ユニットが撃破されると、最寄りの都市の宗教的圧力が
 //     ±1000変動する(§11)。
-// 11. 戦争中で、ミサイルの在庫がある都市が1つでもあれば、敵都市(対空砲の無い都市を最優先、
-//     その中でも相手の首都を優先。対空砲のある都市は迎撃され無駄撃ちになりやすいため後回し)へ
-//     1発だけミサイルを発射する(都市を一撃で消滅させる切り札のため、1ターンにつき最大1発)。
+// 11. 戦争中で、ミサイルの在庫がある都市が1つでもあれば、迎撃されず、2マス以内に
+//     自国の陸軍がいる敵都市へ1発だけ発射する(ミサイルだけでは都市を奪えないため)。
 // 12. 航空戦(§航空戦): 自国の都市の航空基地(city.airbase.units)に配置中の航空ユニット
 //     ごとに、次の優先順で行動する。マス上を移動しないため経路探索は要らず、「拠点から
 //     攻撃圏内に何があるか」だけで判断できる。陸軍(13.)より先に処理することで、爆撃で
@@ -210,7 +209,7 @@
 
 import { world, system } from "@minecraft/server";
 import { getMapConfig, getTiles, getMatchSettings, broadcast, setTile } from "./state.js";
-import { getTurnState, joinGame, startGame, endTurn, forceEndTurn, NUCLEAR_MELTDOWN_RISK_PER_TURN, getProjectedNetGold, getProductionGoldUpkeep, getDistrictGoldUpkeep } from "./turns.js";
+import { getTurnState, joinGame, startGame, endTurn, forceEndTurn, getMeltdownRisk, findInterceptingAntiAirCity, getProjectedNetGold, getProductionGoldUpkeep, getDistrictGoldUpkeep } from "./turns.js";
 import { isFarEnoughFromCities, listCityPositions } from "./citySpacing.js";
 import { getVirtualCivById, addVirtualCiv, getCivStorageHandle } from "./civs.js";
 import { getAdjacentTiles, getAdjacentTileEntries, resolveOwningCityKey, getAdjacencyBonus } from "./adjacency.js";
@@ -358,7 +357,7 @@ const ESCORT_RADIUS = 4;
 //    移動のたびにmovementRemainingが必ず減るため理論上は無限ループしないが、念のための
 //    保険的な上限(移動力の大きいユニットでも1ターンでここまで到達できれば十分)。
 const MAX_MOVE_HOPS_PER_TURN = 5;
-// 💡 都市を一撃で消滅させるミサイル(生産力200と重い)は、国家全体でこの発数までしか
+// 💡 ミサイル(生産力200と重い)は、国家全体でこの発数までしか
 //    備蓄しない(それ以上は他の生産に回す)。
 const MAX_MISSILE_STOCKPILE = 2;
 // 💡 航空ユニット(§航空戦)は都市数に見合ったこの機数までしか揃えない。実際の上限は
@@ -674,7 +673,7 @@ function insertAfter(list, targetId, insertId) {
  * (交易所・市場・オベリスク・陸軍ユニットより前)に割り込ませる。既に保有済みの都市は
  * canStartProduction側(uniquePerCity)が自動的に除外するため、ここでは戦争中かどうかしか
  * 見ていない(平時は無駄になりうる出費を避けて経済を優先する)。経済・海軍・対空砲の
- * いずれも生産すべきものが無く、かつ戦争中で備蓄が上限未満なら、都市を一撃で破壊できる
+ * いずれも生産すべきものが無く、かつ戦争中で備蓄が上限未満なら、
  * ミサイルを最後の選択肢として生産する。
  * @param {{ cityCount: number, coastalCityCount: number, meleeCount: number, rangedCount: number,
  *   battleshipCount: number, missileStock: number, atWar: boolean }} unitCounts
@@ -704,11 +703,6 @@ function canBotAfford(botIdentity, addedUpkeep, tiles, urgent = false) {
 function isGoldSustainable(gold, net) {
     return net >= 0 || gold + net * AFFORD_TURNS >= AFFORD_MIN_GOLD;
 }
-
-// 💡 老朽化した原子炉の事故率が一定を超えたら、脅威判定や通常優先度より先に
-//    「原子炉の再稼働」を選ばせる(人間プレイヤーは自発的にできるが、Botはこれが無いと
-//    原子力発電所を建てた瞬間から放置され続けてしまう非対称性への対策)。
-const BOT_REACTOR_RESTART_RISK_THRESHOLD = 30;
 
 // 💡 ゴールド経済(§23)の考慮。ユニット・建造物・区域・区域専用建造物はいずれも毎ターンの
 //    ゴールド維持費(calculateGoldUpkeep、turns.js)がかかるが、以前のBotはこれを一切見ずに
@@ -759,11 +753,12 @@ function pickAirProductionChoice(city, tile, botIdentity, threatened, unitCounts
     return null;
 }
 function pickProductionChoice(city, tile, botIdentity, threatened, unitCounts, tx, tz, tiles) {
-    if (city.nuclearPowerPlant && city.nuclearPowerPlantAge != null) {
-        const meltdownRisk = Math.min(100, city.nuclearPowerPlantAge * NUCLEAR_MELTDOWN_RISK_PER_TURN);
-        if (meltdownRisk >= BOT_REACTOR_RESTART_RISK_THRESHOLD && canBotStartProduction(city, "reactorRestart", tile, botIdentity, `${tx},${tz}`, tiles)) {
-            return "reactorRestart";
-        }
+    // 💡 原子炉の事故率が0を超えたら(猶予ターンが切れたら)、脅威判定や通常優先度より先に
+    //    「原子炉の再稼働」を選ばせる(人間プレイヤーは自発的にできるが、Botはこれが無いと
+    //    原子力発電所を建てた瞬間から放置され続けてしまう非対称性への対策)。
+    if (city.nuclearPowerPlant && getMeltdownRisk(city.nuclearPowerPlantAge) > 0
+        && canBotStartProduction(city, "reactorRestart", tile, botIdentity, `${tx},${tz}`, tiles)) {
+        return "reactorRestart";
     }
 
     const army = unitCounts.meleeCount + unitCounts.rangedCount;
@@ -1336,26 +1331,39 @@ function findNearestWoundedAlly(tiles, civId, fromTx, fromTz) {
     return best;
 }
 
+const MISSILE_SUPPORT_RANGE = 2;
+
 /**
  * 戦争状態にある相手が所有する都市の中から、ミサイルの標的を1つ選ぶ(無ければnull)。
- * 対空砲(antiAir)が無く迎撃されない都市を最優先し、その中でも首都を優先する
- * (対空砲のある都市を狙うと迎撃されて無駄撃ちになりやすいため。都市を一撃で消滅させる
- * 切り札のミサイルを無駄にしないよう、確実に着弾する相手を優先する)。
- * スコア: 対空砲が無い(+2) + 首都である(+1)。最高スコアの都市を選ぶ
- * (対空砲の無い首都(3) > 対空砲の無い一般都市(2) > 対空砲のある首都(1) > 対空砲のある一般都市(0))。
+ * ミサイルは都市を弱らせるだけなので、続けて攻め込める都市(MISSILE_SUPPORT_RANGE以内に自国の
+ * 陸軍がいる)だけを狙う。都心のHPがすでに0の都市と、対空砲に迎撃される都市は狙わない。
+ * 候補が複数あれば、近くの自軍が多い都市、次に人口の多い都市を選ぶ。
  */
 function pickMissileTarget(tiles, civId) {
     let best = null;
-    let bestScore = -1;
     for (const key in tiles) {
         const t = tiles[key];
-        if (!t.city || !t.ownerId || t.ownerId === civId) continue;
+        if (!t.city || !t.ownerId || t.ownerId === civId || t.city.hp === 0) continue;
         if (!isAtWar(civId, t.ownerId)) continue;
         const [tx, tz] = key.split(",").map(Number);
-        const score = (t.city.antiAir ? 0 : 2) + (t.city.isCapital ? 1 : 0);
-        if (score > bestScore) { bestScore = score; best = { tx, tz }; }
+        const support = countOwnLandUnitsNear(tiles, civId, tx, tz, MISSILE_SUPPORT_RANGE);
+        if (support === 0 || findInterceptingAntiAirCity(tiles, tx, tz, civId)) continue;
+        const population = t.city.population;
+        if (!best || support > best.support || (support === best.support && population > best.population)) best = { tx, tz, support, population };
     }
     return best;
+}
+
+/** (tx, tz)から縦・横・斜めrangeマス以内にいる、自国の陸軍ユニットの数。 */
+function countOwnLandUnitsNear(tiles, civId, tx, tz, range) {
+    let count = 0;
+    for (let x = tx - range; x <= tx + range; x++) {
+        for (let z = tz - range; z <= tz + range; z++) {
+            const unit = tiles[`${x},${z}`]?.combatUnit;
+            if (unit?.ownerId === civId && unit.domain === "land") count++;
+        }
+    }
+    return count;
 }
 
 /**
@@ -1812,8 +1820,8 @@ function runBotCombatUnit(civId, tx, tz, unit, tiles, config, botIdentity) {
 
 /**
  * 戦争中で、ミサイルの在庫がある自都市が1つでもあれば、そのうち1つから
- * pickMissileTarget が選んだ敵都市へ向けてミサイルを1発発射する(1ターンにつき最大1発。
- * 都市を一撃で消滅させる切り札のため乱発しない)。
+ * pickMissileTarget が選んだ敵都市へ向けてミサイルを1発発射する(1ターンにつき最大1発)。
+ * 狙える都市が無ければ撃たずに残す。
  */
 function runBotMissile(civId, tiles, config) {
     const target = pickMissileTarget(tiles, civId);

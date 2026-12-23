@@ -31,30 +31,30 @@ export const TECHNOLOGIES = {
     // 💡 造船術: 前提は航海術。取得後、ユニット「巡洋艦」を生産できるようになる。
     shipBuilding: { label: tr("造船術", "Shipbuilding"), cost: 90, prerequisites: ["sailing"], effect: tr("ユニット「巡洋艦」を解放", "Unlocks the Cruiser unit") },
     // 💡 工学: 前提は徒弟制度。取得後、ユニット「カタパルト」を生産できるようになる。
-    engineering: { label: tr("工学", "Engineering"), cost: 150, prerequisites: ["apprenticeship"], effect: tr("ユニット「カタパルト」を解放", "Unlocks the Catapult unit") },
+    engineering: { label: tr("工学", "Engineering"), cost: 260, prerequisites: ["apprenticeship"], effect: tr("ユニット「カタパルト」を解放", "Unlocks the Catapult unit") },
     // 💡 機械工学: 前提は工学。取得後、ユニット「重装弓兵」を生産できるようになる。
-    machinery: { label: tr("機械工学", "Machinery"), cost: 220, prerequisites: ["engineering"], effect: tr("ユニット「重装弓兵」を解放", "Unlocks the Crossbowman unit") },
+    machinery: { label: tr("機械工学", "Machinery"), cost: 390, prerequisites: ["engineering"], effect: tr("ユニット「重装弓兵」を解放", "Unlocks the Crossbowman unit") },
     // 💡 石工術: 前提は採掘。取得後、都市に建造物「防壁」を建設できるようになる(§13参照)。
     masonry: { label: tr("石工術", "Masonry"), cost: 80, prerequisites: ["mining"], effect: tr("建造物「防壁」を解放", "Unlocks the Walls building") },
     // 💡 火薬: 前提は鉄器。取得後、ユニット「銃士」を生産できるようになる(剣士の上位互換)。
-    gunpowder: { label: tr("火薬", "Gunpowder"), cost: 200, prerequisites: ["ironWorking"], effect: tr("ユニット「銃士」を解放", "Unlocks the Musketman unit") },
+    gunpowder: { label: tr("火薬", "Gunpowder"), cost: 350, prerequisites: ["ironWorking"], effect: tr("ユニット「銃士」を解放", "Unlocks the Musketman unit") },
     // 💡 冶金術: 前提は火薬・徒弟制度。取得後、ユニット「大砲」を生産できるようになる(カタパルトの上位互換)。
-    metallurgy: { label: tr("冶金術", "Metallurgy"), cost: 260, prerequisites: ["gunpowder", "apprenticeship"], effect: tr("ユニット「大砲」を解放", "Unlocks the Cannon unit") },
+    metallurgy: { label: tr("冶金術", "Metallurgy"), cost: 460, prerequisites: ["gunpowder", "apprenticeship"], effect: tr("ユニット「大砲」を解放", "Unlocks the Cannon unit") },
     // 💡 産業化: 前提は冶金術・機械工学。取得後、ユニット「戦車」「戦艦」を生産できるようになる。
-    industrialization: { label: tr("産業化", "Industrialization"), cost: 400, prerequisites: ["metallurgy", "machinery"], effect: tr("ユニット「戦車」「戦艦」を解放", "Unlocks the Tank and Battleship units") },
+    industrialization: { label: tr("産業化", "Industrialization"), cost: 700, prerequisites: ["metallurgy", "machinery"], effect: tr("ユニット「戦車」「戦艦」を解放", "Unlocks the Tank and Battleship units") },
     // 💡 電力: 前提は産業化。取得後、ユニット「機関銃兵」「近代歩兵」を生産できるようになる。
-    electricity: { label: tr("電力", "Electricity"), cost: 350, prerequisites: ["industrialization"], effect: tr("ユニット「機関銃兵」「近代歩兵」を解放", "Unlocks the Machine Gunner and Modern Infantry units") },
+    electricity: { label: tr("電力", "Electricity"), cost: 610, prerequisites: ["industrialization"], effect: tr("ユニット「機関銃兵」「近代歩兵」を解放", "Unlocks the Machine Gunner and Modern Infantry units") },
     // 💡 ロケット工学: 前提は電力(採掘→…→機械工学→産業化→電力→ロケット工学と続く、
     //    このツリーで最も深い前提チェーンの先)。取得後、ミサイル・対空砲(いずれもcost 200)を
     //    生産できるようになる。以前はどちらも前提技術なしで生産できてしまっていたため、
     //    技術ツリーの最終到達点として追加した。
-    rocketry: { label: tr("ロケット工学", "Rocketry"), cost: 300, prerequisites: ["electricity"], effect: tr("ミサイル・対空砲を解放", "Unlocks Missiles and the Anti-Air Gun") },
+    rocketry: { label: tr("ロケット工学", "Rocketry"), cost: 530, prerequisites: ["electricity"], effect: tr("ミサイル・対空砲を解放", "Unlocks Missiles and the Anti-Air Gun") },
     // 💡 航空力学: 前提は産業化(電力とは別枝)。取得後、ユニット「戦闘機」を生産可能に。
     //    「爆撃機」は(航空力学ではなく)ロケット工学を前提にしている。ロケット工学自体が
     //    電力経由でこのツリー最深部にあるため、航空力学を経由しなくても単独で「空軍の
     //    最終形態」としての重みが出る(rocketryの前提にaviationを追加すると、ミサイル・
     //    対空砲まで巻き込んで前提が重くなってしまうため、あえて独立させている)。
-    aviation: { label: tr("航空力学", "Flight"), cost: 380, prerequisites: ["industrialization"], effect: tr("ユニット「戦闘機」「飛行船」を解放", "Unlocks the Fighter and Airship units") },
+    aviation: { label: tr("航空力学", "Flight"), cost: 670, prerequisites: ["industrialization"], effect: tr("ユニット「戦闘機」「飛行船」を解放", "Unlocks the Fighter and Airship units") },
 };
 
 export const CIVICS = {
@@ -242,6 +242,12 @@ export function hasCompletedProgress(player, kind, id) {
     return getProgressState(player, kind).completed.includes(id);
 }
 
+/** その種別(technology/civic)の項目を全部取得し終えたかどうか。 */
+export function hasCompletedAll(player, kind) {
+    const completed = getProgressState(player, kind).completed;
+    return Object.keys(getDefinitions(kind)).every(id => completed.includes(id));
+}
+
 export function getDefinitions(kind) {
     return getConfig(kind)?.defs ?? {};
 }
@@ -293,9 +299,19 @@ export function startProgress(player, kind, id) {
 }
 
 /** ターン開始時に人口由来のポイントを加算し、完了時は余剰を繰越へ保存する。 */
+// 💡 社会制度を全部取ったあとに入る文化力のうち、科学力に変わる割合(§14)。
+export const CULTURE_TO_SCIENCE_SHARE = 0.5;
+
 export function grantProgressPoints(player, kind, amount) {
     const state = getProgressState(player, kind);
     const gained = Math.max(0, Number(amount) || 0);
+    if (kind === "civic" && hasCompletedAll(player, "civic")) {
+        const science = Math.floor(gained * CULTURE_TO_SCIENCE_SHARE);
+        // 技術も全部取り終わっていれば使い道がないので、毎ターンの報告には出さない。
+        if (science <= 0 || hasCompletedAll(player, "technology")) return null;
+        const techMessage = grantProgressPoints(player, "technology", science) ?? "";
+        return tr(`§7文化力の半分を科学力に回しました (+${science})。${techMessage}`, `§7Converted half of your culture into science (+${science}). ${techMessage}`);
+    }
     if (!state.activeId) {
         state.carry += gained;
         saveProgressState(player, kind, state);

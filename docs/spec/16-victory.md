@@ -2,7 +2,7 @@
 
 [← 仕様書の目次](../README.md)
 
-`turns.js` の `checkAndAnnounceVictory()` が、都市占領時・ミサイル着弾時・ターン開始処理の
+`turns.js` の `checkAndAnnounceVictory()` が、都市占領時・チート `.nuke` の着弾時(§17)・ターン開始処理の
 直後に判定する。時間切れだけは、手番の開始時にだけ判定する(`checkTimeLimit()`)。
 
 - **ソロ勝利**: 生存国家(都市を1つ以上持つ国家)が1つだけになったら、その国家の勝利。

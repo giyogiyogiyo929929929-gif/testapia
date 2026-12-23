@@ -653,18 +653,18 @@ export const PRODUCTION_DEFS = {
         label: tr("重装弓兵", "Crossbowman"),
         icon: "[Crossbowman]",
         category: "unit",
-        // 💡 前提技術「機械工学」は徒弟制度(300)→工学(150)→機械工学(220)というツリー最深部
-        //    (累積780)。以前はコスト110(剣士とほぼ同額)と釣り合っていなかったため引き上げた。
-        cost: 170,
+        // 💡 前提技術「機械工学」は徒弟制度(300)→工学→機械工学という深い位置にある。以前の
+        //    コスト170・遠距離戦闘力38では、生産力あたりの火力が弓兵より低く、作る意味がなかった。
+        cost: 110,
         unitClass: "ranged",
         requiresEmptyCombatTile: true,
         requiresTechnology: "machinery",
         onComplete: (city, ctx) => placeProducedCombatUnit(ctx, (ownerId, ownerName) => ({
             id: "crossbowman", label: tr("重装弓兵", "Crossbowman"), hp: 100, maxHp: 100, unitClass: "ranged",
-            combatStrength: 25, rangedCombatStrength: 38, meleeCombatStrength: 25,
+            combatStrength: 25, rangedCombatStrength: 50, meleeCombatStrength: 25,
             movement: 1, movementRemaining: 1, attackRange: 2, domain: "land", ownerId, ownerName,
         })),
-        completeMessage: (city) => tr(`§e[Crossbowman]【${city.name}】に重装弓兵を配置しました！ (HP: 100/100、遠距離戦闘力: 38、近距離戦闘力: 25)`, `§e[Crossbowman] Deployed a Crossbowman in [${city.name}]! (HP: 100/100, Ranged: 38, Melee: 25)`),
+        completeMessage: (city) => tr(`§e[Crossbowman]【${city.name}】に重装弓兵を配置しました！ (HP: 100/100、遠距離戦闘力: 50、近距離戦闘力: 25)`, `§e[Crossbowman] Deployed a Crossbowman in [${city.name}]! (HP: 100/100, Ranged: 50, Melee: 25)`),
     },
     machineGunner: {
         label: tr("機関銃兵", "Machine Gunner"),
@@ -883,7 +883,7 @@ export const PRODUCTION_DEFS = {
         label: tr("原子炉の再稼働", "Restart Reactor"),
         icon: "[Reactor]",
         category: "building",
-        cost: 300,
+        cost: 100,
         requiresBuildingFlag: "nuclearPowerPlant",
         onComplete: (city) => { city.nuclearPowerPlantAge = 0; },
         completeMessage: (city) => tr(`§e[Complete]【${city.name}】原子炉を再稼働し、老朽化年数をリセットしました！`, `§e[Complete] [${city.name}] restarted its reactor and reset its age!`),
