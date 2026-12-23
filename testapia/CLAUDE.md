@@ -10,25 +10,26 @@ There is no separate client/server split, no build step, and no package manager 
 
 ## Where everything lives
 
-The addon is **three folders, each its own git repo**, under the same `com.mojang/` directory. Paths
-below are relative to this repo's root.
+The addon is **three folders in one git repo** (`giyogiyogiyo929929929-gif/testapia`), checked out at
+`~/Documents/testapia/`. Paths below are relative to this folder (`testapia/` inside the repo).
 
-| Folder | What it holds | git remote (`giyogiyogiyo929929929-gif/`) |
-|---|---|---|
-| `.` (this repo) | Behavior pack: all game logic, server-side entity definitions, docs | `uo-minecraft-reisyo-teki` |
-| `../../development_resource_packs/testapia_models/` | Resource pack: unit models, textures, animations, and their generators | `testapia_models` |
-| `../../development_resource_packs/testapia_ui/` | Resource pack: JSON UI (chest / map monitor / progress tree screens) and its textures | `testapia_ui` |
+| Folder | What it holds |
+|---|---|
+| `.` (this folder) | Behavior pack: all game logic, server-side entity definitions, docs |
+| `../testapia_models/` | Resource pack: unit models, textures, animations, and their generators |
+| `../testapia_ui/` | Resource pack: JSON UI (chest / map monitor / progress tree screens) and its textures |
 
 - `testapia.code-workspace` opens all three in one VS Code window.
-- `~/Documents/testapia/` gathers all three as directory junctions (`testapia`, `testapia_models`,
-  `testapia_ui`). They are the same files, not copies. When working from there, the resource packs are
-  siblings (`../testapia_models`), so the `../../development_resource_packs/` paths in this file don't
-  apply. Never recursively delete that folder: it can delete the real packs through the junctions.
-- `git status` here does **not** show resource pack changes. Check and commit each repo separately
-  (`git -C ../../development_resource_packs/testapia_models status`).
-- Don't move or rename these folders: Minecraft only loads packs from `development_*_packs/`.
+- Minecraft only loads packs from `com.mojang/development_*_packs/`, so each folder there is a directory
+  junction pointing at the real folder in this repo: `development_behavior_packs/testapia`,
+  `development_resource_packs/testapia_models` and `development_resource_packs/testapia_ui`. They are the
+  same files, not copies. Don't move or rename the real folders without recreating the junctions, and
+  never recursively delete a junction: it can delete the real files.
+- One commit can cover the behavior pack and both resource packs.
+- The three former repos (`uo-minecraft-reisyo-teki`, `testapia_models`, `testapia_ui`) were merged here
+  with their history. Don't push new work to them.
 - The other packs in the same `development_*_packs/` folders are unrelated projects. The packs
-  `../../behavior_packs/CivTactics` and `CivPrototy` are early prototypes; don't edit them for this
+  `com.mojang/behavior_packs/CivTactics` and `CivPrototy` are early prototypes; don't edit them for this
   addon, even though one is named "Civ Tactics" (this pack's in-game name is "testapia").
 - Worlds are stored per account in `<Minecraft Bedrock>/Users/<id>/games/com.mojang/minecraftWorlds/`.
   To find the ones using this pack, search their `world_behavior_packs.json` for the header UUID in
@@ -40,7 +41,7 @@ below are relative to this repo's root.
 
 | Pack | File |
 |---|---|
-| this repo | `entities/<name>.entity.json` (server side), and the unit ID → entity ID entry in `scripts/unitModels.js` (`MODEL_TYPE_IDS`, or `AIR_MODEL_TYPE_IDS` for airbase units) |
+| this folder | `entities/<name>.entity.json` (server side), and the unit ID → entity ID entry in `scripts/unitModels.js` (`MODEL_TYPE_IDS`, or `AIR_MODEL_TYPE_IDS` for airbase units) |
 | `testapia_models` | `tools/gen_<name>.js` — **the source; edit this**, then re-run it |
 | `testapia_models` | `models/entity/<name>.geo.json`, `textures/entity/<name>.png` — generated, don't hand-edit |
 | `testapia_models` | `entity/<name>.entity.json` (client side), `render_controllers/<name>.render_controller.json`, `animations/<name>.animation.json` (optional; `tank` has none) |
@@ -65,7 +66,7 @@ screen by looking for a marker string in the form title, so marker and grid size
 There is no npm/build/lint/test tooling in this repo (no `package.json`). Development loop is:
 
 1. Edit files under `scripts/`.
-2. This directory *is* the active `development_behavior_packs` folder, so Minecraft picks up changes on world reload (`/reload` in-game, or exit/re-enter the world).
+2. `development_behavior_packs/testapia` is a junction to this directory, so Minecraft picks up changes on world reload (`/reload` in-game, or exit/re-enter the world).
 3. Verify in-game via chat commands (`!civ ...`, see §19 of `README.md`) or the compass-item UI menu.
 
 There are no automated tests; correctness is verified by playing the game in a Bedrock world.
@@ -73,8 +74,8 @@ There are no automated tests; correctness is verified by playing the game in a B
 ### Resource packs: always bump `version` after editing
 
 The auxiliary resource packs live outside this behavior pack, at
-`../../development_resource_packs/testapia_models/` (unit models/textures/animations) and
-`../../development_resource_packs/testapia_ui/` (JSON UI and its textures). Minecraft caches an
+`../testapia_models/` (unit models/textures/animations) and
+`../testapia_ui/` (JSON UI and its textures). Minecraft caches an
 enabled resource pack by version, so edits to a pack's contents may not show up in a world
 that already has it enabled until the pack version changes.
 

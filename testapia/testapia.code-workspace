@@ -6,11 +6,11 @@
     },
     {
       "name": "testapia_models (RP: unit models)",
-      "path": "../../development_resource_packs/testapia_models"
+      "path": "../testapia_models"
     },
     {
       "name": "testapia_ui (RP: screens)",
-      "path": "../../development_resource_packs/testapia_ui"
+      "path": "../testapia_ui"
     }
   ],
   "settings": {}
