@@ -1,0 +1,17 @@
+{
+  "format_version": 2,
+  "header": {
+    "name": "Civ Tactics - Chest UI",
+    "description": "testapia(Civ Tactics)のメインメニューをチェストUI風に表示するための補助リソースパック。",
+    "uuid": "b968ced8-0e30-45f4-a62e-2565e2c35c0b",
+    "version": [1, 0, 0],
+    "min_engine_version": [1, 21, 0]
+  },
+  "modules": [
+    {
+      "type": "resources",
+      "uuid": "788936f2-9840-4799-8498-1819f0ef7426",
+      "version": [1, 0, 0]
+    }
+  ]
+}
