@@ -35,6 +35,7 @@ import { getAdjacentTiles } from "./adjacency.js";
 import { WALL_MAX_HP } from "./combat.js";
 import { getWonderClaims, releaseWonder } from "./state.js";
 import { getAirbaseCapacity, getBasedAirUnits, addBasedAirUnit } from "./airbase.js";
+import { tr } from "./i18n.js";
 
 /** 労働者1人が持つ行動回数。 */
 export const WORKER_ACTIONS_PER_UNIT = 3;
@@ -286,30 +287,30 @@ function completeConsumingResource(ctx, resourceProp, resourceLabel, applyEffect
 
 export const PRODUCTION_DEFS = {
     worker: {
-        label: "労働者",
+        label: tr("労働者", "Worker"),
         icon: "[Worker]",
         category: "unit",
         cost: 10,
         onComplete: (city) => {
             addWorkers(city, 1);
         },
-        completeMessage: (city) => `§e[Complete]【${city.name}】労働者の生産が完了！ ([Worker]x${getWorkerCount(city)}、1人あたり行動回数${WORKER_ACTIONS_PER_UNIT})`,
+        completeMessage: (city) => tr(`§e[Complete]【${city.name}】労働者の生産が完了！ ([Worker]x${getWorkerCount(city)}、1人あたり行動回数${WORKER_ACTIONS_PER_UNIT})`, `§e[Complete] [${city.name}] finished producing a Worker! ([Worker]x${getWorkerCount(city)}, ${WORKER_ACTIONS_PER_UNIT} actions per worker)`),
     },
     missile: {
-        label: "ミサイル",
+        label: tr("ミサイル", "Missile"),
         icon: "[Missile]",
         category: "unit",
         cost: 200,
         requiresTechnology: "rocketry",
         // 💡 ミサイルは完成時に国家の資源「ウラン」在庫を1消費する(在庫が無ければ生産中止。§24)。
         consumesResource: "strategic_uranium",
-        onComplete: (city, ctx) => completeConsumingResource(ctx, "strategic_uranium", "ウラン", () => {
+        onComplete: (city, ctx) => completeConsumingResource(ctx, "strategic_uranium", tr("ウラン", "Uranium"), () => {
             city.missiles = (city.missiles ?? 0) + 1;
         }),
-        completeMessage: (city) => `§c[Missile][Complete]【${city.name}】ミサイルの製造が完了しました！ (在庫: ${city.missiles}発、資源「ウラン」-1)`,
+        completeMessage: (city) => tr(`§c[Missile][Complete]【${city.name}】ミサイルの製造が完了しました！ (在庫: ${city.missiles}発、資源「ウラン」-1)`, `§c[Missile][Complete] [${city.name}] finished building a Missile! (Stock: ${city.missiles}, Uranium -1)`),
     },
     warrior: {
-        label: "戦士",
+        label: tr("戦士", "Warrior"),
         icon: "[Warrior]",
         category: "unit",
         cost: 30,
@@ -317,13 +318,13 @@ export const PRODUCTION_DEFS = {
         requiresEmptyCombatTile: true,
         onComplete: (city, ctx) => placeProducedCombatUnit(ctx, (ownerId, ownerName) => ({
             // 💡 attackRange: 近接ユニットのため攻撃距離は移動力と同じ(1)。domain: 陸軍ユニット。
-            id: "warrior", label: "戦士", hp: 100, maxHp: 100, combatStrength: 20, unitClass: "melee",
+            id: "warrior", label: tr("戦士", "Warrior"), hp: 100, maxHp: 100, combatStrength: 20, unitClass: "melee",
             movement: 1, movementRemaining: 1, attackRange: 1, domain: "land", ownerId, ownerName,
         })),
-        completeMessage: (city) => `§e[Warrior]【${city.name}】に戦士を配置しました！ (HP: 100/100、戦闘力: 20)`,
+        completeMessage: (city) => tr(`§e[Warrior]【${city.name}】に戦士を配置しました！ (HP: 100/100、戦闘力: 20)`, `§e[Warrior] Deployed a Warrior in [${city.name}]! (HP: 100/100, Strength: 20)`),
     },
     archer: {
-        label: "弓兵",
+        label: tr("弓兵", "Archer"),
         icon: "[Archer]",
         category: "unit",
         cost: 50,
@@ -333,31 +334,31 @@ export const PRODUCTION_DEFS = {
         onComplete: (city, ctx) => placeProducedCombatUnit(ctx, (ownerId, ownerName) => ({
             // 💡 弓兵は遠距離戦闘ユニット: 遠距離戦闘力20、近距離戦闘力15の2種類の戦闘力を持つ。
             //    combatStrength は互換表示用に近距離戦闘力と同じ値を入れておく。domain: 陸軍ユニット。
-            id: "archer", label: "弓兵", hp: 100, maxHp: 100, unitClass: "ranged",
+            id: "archer", label: tr("弓兵", "Archer"), hp: 100, maxHp: 100, unitClass: "ranged",
             combatStrength: 15, rangedCombatStrength: 20, meleeCombatStrength: 15,
             movement: 1, movementRemaining: 1, attackRange: 2, domain: "land", ownerId, ownerName,
         })),
-        completeMessage: (city) => `§e[Archer]【${city.name}】に弓兵を配置しました！ (HP: 100/100、遠距離戦闘力: 20、近距離戦闘力: 15)`,
+        completeMessage: (city) => tr(`§e[Archer]【${city.name}】に弓兵を配置しました！ (HP: 100/100、遠距離戦闘力: 20、近距離戦闘力: 15)`, `§e[Archer] Deployed an Archer in [${city.name}]! (HP: 100/100, Ranged: 20, Melee: 15)`),
     },
     uoooo: {
-        label: "うおおおおおお",
-        icon: "[うおｗ]",
+        label: tr("うおおおおおお", "Uooooooo"),
+        icon: tr("[うおｗ]", "[Uow]"),
         category: "unit",
         cost: 500,
         goldUpkeep: 0, // 💡 ネタユニットのため、通常のcost基準の計算式を上書きしてゴールド維持費を0固定にする。
         requiresEmptyCombatTile: true,
         onComplete: (city, ctx) => placeProducedCombatUnit(ctx, (ownerId, ownerName) => ({
-            id: "uoooo", label: "うおｗ", hp: 100, maxHp: 100, combatStrength: 200,
+            id: "uoooo", label: tr("うおｗ", "Uow"), hp: 100, maxHp: 100, combatStrength: 200,
             movement: 10, movementRemaining: 10, attackRange: 20, domain: "land", ownerId, ownerName,
         })),
-        completeMessage: (city) => `§e[Warrior]【${city.name}】にうおｗを配置しました！ (HP: 100/100、戦闘力: 20)`,
+        completeMessage: (city) => tr(`§e[Warrior]【${city.name}】にうおｗを配置しました！ (HP: 100/100、戦闘力: 20)`, `§e[Warrior] Deployed an Uow in [${city.name}]! (HP: 100/100, Strength: 20)`),
     },
     // 💡 id/内部キーは"battleship"のままだが、表示名は「帆船」にしている(§8参照)。
     //    前提技術「航海術」は序盤の安い技術(帆走の時代)なので、駆逐艦・巡洋艦のような
     //    近代の鋼鉄艦の名前を割り当てると時代感が逆転してしまう。造船術(前提: 航海術)で
     //    解禁される巡洋艦との上位関係も「帆船→巡洋艦」なら一目で分かるため、こちらにした。
     battleship: {
-        label: "帆船",
+        label: tr("帆船", "Sailboat"),
         icon: "[Sailboat]",
         category: "unit",
         cost: 60,
@@ -367,13 +368,13 @@ export const PRODUCTION_DEFS = {
         //    隣接する水上マスが無い(内陸の都市)場合は生産完了時に中止される。
         onComplete: (city, ctx) => placeProducedNavalUnit(ctx, (ownerId, ownerName) => ({
             // 💡 domain: 海軍ユニット。水上マスにしか進入できない。
-            id: "battleship", label: "帆船", hp: 100, maxHp: 100, combatStrength: 25, unitClass: "naval",
+            id: "battleship", label: tr("帆船", "Sailboat"), hp: 100, maxHp: 100, combatStrength: 25, unitClass: "naval",
             movement: 2, movementRemaining: 2, attackRange: 3, domain: "naval", ownerId, ownerName,
         })),
-        completeMessage: (city) => `§e[Sailboat]【${city.name}】に帆船を配置しました！ (HP: 100/100、戦闘力: 25)`,
+        completeMessage: (city) => tr(`§e[Sailboat]【${city.name}】に帆船を配置しました！ (HP: 100/100、戦闘力: 25)`, `§e[Sailboat] Deployed a Sailboat in [${city.name}]! (HP: 100/100, Strength: 25)`),
     },
     spearman: {
-        label: "槍兵",
+        label: tr("槍兵", "Spearman"),
         icon: "[Spearman]",
         category: "unit",
         cost: 45,
@@ -383,13 +384,13 @@ export const PRODUCTION_DEFS = {
         onComplete: (city, ctx) => placeProducedCombatUnit(ctx, (ownerId, ownerName) => ({
             // 💡 対騎兵(antiCavalry): 単体の戦闘力は控えめだが、騎兵(cavalry)クラス相手には
             //    combat.js の UNIT_CLASS_COUNTERS により戦闘力+10される専門兵科。
-            id: "spearman", label: "槍兵", hp: 100, maxHp: 100, combatStrength: 32, unitClass: "antiCavalry",
+            id: "spearman", label: tr("槍兵", "Spearman"), hp: 100, maxHp: 100, combatStrength: 32, unitClass: "antiCavalry",
             movement: 1, movementRemaining: 1, attackRange: 1, domain: "land", ownerId, ownerName,
         })),
-        completeMessage: (city) => `§e[Spearman]【${city.name}】に槍兵を配置しました！ (HP: 100/100、戦闘力: 32、対騎兵+10)`,
+        completeMessage: (city) => tr(`§e[Spearman]【${city.name}】に槍兵を配置しました！ (HP: 100/100、戦闘力: 32、対騎兵+10)`, `§e[Spearman] Deployed a Spearman in [${city.name}]! (HP: 100/100, Strength: 32, +10 vs cavalry)`),
     },
     pikeman: {
-        label: "長槍兵",
+        label: tr("長槍兵", "Pikeman"),
         icon: "[Pikeman]",
         category: "unit",
         cost: 70,
@@ -398,13 +399,13 @@ export const PRODUCTION_DEFS = {
         // 💡 社会制度「封建制度」で解放される、槍兵の上位互換(中世の対騎兵専門兵科)。
         requiresCivic: "feudalism",
         onComplete: (city, ctx) => placeProducedCombatUnit(ctx, (ownerId, ownerName) => ({
-            id: "pikeman", label: "長槍兵", hp: 100, maxHp: 100, combatStrength: 42, unitClass: "antiCavalry",
+            id: "pikeman", label: tr("長槍兵", "Pikeman"), hp: 100, maxHp: 100, combatStrength: 42, unitClass: "antiCavalry",
             movement: 1, movementRemaining: 1, attackRange: 1, domain: "land", ownerId, ownerName,
         })),
-        completeMessage: (city) => `§e[Pikeman]【${city.name}】に長槍兵を配置しました！ (HP: 100/100、戦闘力: 42、対騎兵+10)`,
+        completeMessage: (city) => tr(`§e[Pikeman]【${city.name}】に長槍兵を配置しました！ (HP: 100/100、戦闘力: 42、対騎兵+10)`, `§e[Pikeman] Deployed a Pikeman in [${city.name}]! (HP: 100/100, Strength: 42, +10 vs cavalry)`),
     },
     horseman: {
-        label: "騎兵",
+        label: tr("騎兵", "Horseman"),
         icon: "[Horseman]",
         category: "unit",
         cost: 75,
@@ -414,14 +415,14 @@ export const PRODUCTION_DEFS = {
         // 💡 兵種が騎兵(cavalry)のユニットは、完成時に国家の資源「馬」在庫を1消費する
         //    (placeProducedCombatUnitConsumingResource参照。在庫が無ければ生産中止)。
         consumesResource: "strategic_horse",
-        onComplete: (city, ctx) => placeProducedCombatUnitConsumingResource(ctx, "strategic_horse", "馬", (ownerId, ownerName) => ({
-            id: "horseman", label: "騎兵", hp: 100, maxHp: 100, combatStrength: 30, unitClass: "cavalry",
+        onComplete: (city, ctx) => placeProducedCombatUnitConsumingResource(ctx, "strategic_horse", tr("馬", "Horses"), (ownerId, ownerName) => ({
+            id: "horseman", label: tr("騎兵", "Horseman"), hp: 100, maxHp: 100, combatStrength: 30, unitClass: "cavalry",
             movement: 3, movementRemaining: 3, attackRange: 1, domain: "land", ownerId, ownerName,
         })),
-        completeMessage: (city) => `§e[Horseman]【${city.name}】に騎兵を配置しました！ (HP: 100/100、戦闘力: 30、移動力: 3、資源「馬」-1)`,
+        completeMessage: (city) => tr(`§e[Horseman]【${city.name}】に騎兵を配置しました！ (HP: 100/100、戦闘力: 30、移動力: 3、資源「馬」-1)`, `§e[Horseman] Deployed a Horseman in [${city.name}]! (HP: 100/100, Strength: 30, Move: 3, Horses -1)`),
     },
     knight: {
-        label: "騎士",
+        label: tr("騎士", "Knight"),
         icon: "[Knight]",
         category: "unit",
         cost: 110,
@@ -430,14 +431,14 @@ export const PRODUCTION_DEFS = {
         // 💡 社会制度「騎士道」で解放される、騎兵の上位互換。騎兵と同じく完成時に資源「馬」を1消費する。
         requiresCivic: "chivalry",
         consumesResource: "strategic_horse",
-        onComplete: (city, ctx) => placeProducedCombatUnitConsumingResource(ctx, "strategic_horse", "馬", (ownerId, ownerName) => ({
-            id: "knight", label: "騎士", hp: 100, maxHp: 100, combatStrength: 45, unitClass: "cavalry",
+        onComplete: (city, ctx) => placeProducedCombatUnitConsumingResource(ctx, "strategic_horse", tr("馬", "Horses"), (ownerId, ownerName) => ({
+            id: "knight", label: tr("騎士", "Knight"), hp: 100, maxHp: 100, combatStrength: 45, unitClass: "cavalry",
             movement: 4, movementRemaining: 4, attackRange: 1, domain: "land", ownerId, ownerName,
         })),
-        completeMessage: (city) => `§e[Knight]【${city.name}】に騎士を配置しました！ (HP: 100/100、戦闘力: 45、移動力: 4、資源「馬」-1)`,
+        completeMessage: (city) => tr(`§e[Knight]【${city.name}】に騎士を配置しました！ (HP: 100/100、戦闘力: 45、移動力: 4、資源「馬」-1)`, `§e[Knight] Deployed a Knight in [${city.name}]! (HP: 100/100, Strength: 45, Move: 4, Horses -1)`),
     },
     tank: {
-        label: "戦車",
+        label: tr("戦車", "Tank"),
         icon: "[Tank]",
         category: "unit",
         cost: 300,
@@ -447,11 +448,11 @@ export const PRODUCTION_DEFS = {
         // 💡 騎兵・騎士の系譜を継ぐ機動兵科(兵種は変わらずcavalry)。馬ではなく燃料として
         //    資源「石油」を1消費する(戦車・戦艦が初めての石油消費ユニット)。
         consumesResource: "strategic_oil",
-        onComplete: (city, ctx) => placeProducedCombatUnitConsumingResource(ctx, "strategic_oil", "石油", (ownerId, ownerName) => ({
-            id: "tank", label: "戦車", hp: 100, maxHp: 100, combatStrength: 110, unitClass: "cavalry",
+        onComplete: (city, ctx) => placeProducedCombatUnitConsumingResource(ctx, "strategic_oil", tr("石油", "Oil"), (ownerId, ownerName) => ({
+            id: "tank", label: tr("戦車", "Tank"), hp: 100, maxHp: 100, combatStrength: 110, unitClass: "cavalry",
             movement: 5, movementRemaining: 5, attackRange: 1, domain: "land", ownerId, ownerName,
         })),
-        completeMessage: (city) => `§e[Tank]【${city.name}】に戦車を配置しました！ (HP: 100/100、戦闘力: 110、移動力: 5、資源「石油」-1)`,
+        completeMessage: (city) => tr(`§e[Tank]【${city.name}】に戦車を配置しました！ (HP: 100/100、戦闘力: 110、移動力: 5、資源「石油」-1)`, `§e[Tank] Deployed a Tank in [${city.name}]! (HP: 100/100, Strength: 110, Move: 5, Oil -1)`),
     },
     // 💡 空軍(domain: "air")。陸軍/海軍と違ってマスには配置されず、都市の航空基地
     //    (airbase.js。都心+飛行場+滑走路の合計枠)に配置され、そこから直接出撃する
@@ -461,7 +462,7 @@ export const PRODUCTION_DEFS = {
     //    自国の拠点周辺への空爆を迎撃できる(airbase.js/combat.js参照)。
     //    対空砲(antiAir)は、これらのユニットが出撃・攻撃を行った際に迎撃できる(commands.js参照)。
     airRecon: {
-        label: "支援偵察機",
+        label: tr("支援偵察機", "Recon Plane"),
         icon: "[Recon]",
         category: "unit",
         cost: 130,
@@ -469,14 +470,14 @@ export const PRODUCTION_DEFS = {
         requiresAirbaseCapacity: true,
         requiresTechnology: "aviation",
         onComplete: (city, ctx) => placeProducedAirUnit(ctx, (ownerId, ownerName) => ({
-            id: "airRecon", label: "支援偵察機", hp: 70, maxHp: 70, unitClass: "air", airRole: "recon",
+            id: "airRecon", label: tr("支援偵察機", "Recon Plane"), hp: 70, maxHp: 70, unitClass: "air", airRole: "recon",
             rangedCombatStrength: 30, meleeCombatStrength: 15,
             movement: 10, attackRange: 1, domain: "air", ownerId, ownerName,
         })),
-        completeMessage: (city) => `§e[Recon]【${city.name}】の航空基地に支援偵察機を配置しました！ (HP: 70/70、遠距離戦闘力: 30、近距離戦闘力: 15、航続距離: 10)`,
+        completeMessage: (city) => tr(`§e[Recon]【${city.name}】の航空基地に支援偵察機を配置しました！ (HP: 70/70、遠距離戦闘力: 30、近距離戦闘力: 15、航続距離: 10)`, `§e[Recon] Deployed a Recon Plane at the airbase of [${city.name}]! (HP: 70/70, Ranged: 30, Melee: 15, Range: 10)`),
     },
     airDefense: {
-        label: "支援防御機",
+        label: tr("支援防御機", "Air Defense Plane"),
         icon: "[AirDefense]",
         category: "unit",
         cost: 200,
@@ -484,15 +485,15 @@ export const PRODUCTION_DEFS = {
         requiresAirbaseCapacity: true,
         requiresTechnology: "aviation",
         consumesResource: "strategic_oil",
-        onComplete: (city, ctx) => placeProducedCombatUnitConsumingResource(ctx, "strategic_oil", "石油", (ownerId, ownerName) => ({
-            id: "airDefense", label: "支援防御機", hp: 110, maxHp: 110, unitClass: "air", airRole: "defense",
+        onComplete: (city, ctx) => placeProducedCombatUnitConsumingResource(ctx, "strategic_oil", tr("石油", "Oil"), (ownerId, ownerName) => ({
+            id: "airDefense", label: tr("支援防御機", "Air Defense Plane"), hp: 110, maxHp: 110, unitClass: "air", airRole: "defense",
             rangedCombatStrength: 50, meleeCombatStrength: 70, interceptCombatStrength: 130,
             movement: 7, attackRange: 1, domain: "air", ownerId, ownerName,
         }), placeProducedAirUnit),
-        completeMessage: (city) => `§e[AirDefense]【${city.name}】の航空基地に支援防御機を配置しました！ (HP: 110/110、迎撃戦闘力: 130、航続距離: 7、資源「石油」-1)`,
+        completeMessage: (city) => tr(`§e[AirDefense]【${city.name}】の航空基地に支援防御機を配置しました！ (HP: 110/110、迎撃戦闘力: 130、航続距離: 7、資源「石油」-1)`, `§e[AirDefense] Deployed an Air Defense Plane at the airbase of [${city.name}]! (HP: 110/110, Intercept: 130, Range: 7, Oil -1)`),
     },
     fighter: {
-        label: "戦闘機",
+        label: tr("戦闘機", "Fighter"),
         icon: "[Fighter]",
         category: "unit",
         cost: 240,
@@ -500,15 +501,15 @@ export const PRODUCTION_DEFS = {
         requiresAirbaseCapacity: true,
         requiresTechnology: "aviation",
         consumesResource: "strategic_oil",
-        onComplete: (city, ctx) => placeProducedCombatUnitConsumingResource(ctx, "strategic_oil", "石油", (ownerId, ownerName) => ({
-            id: "fighter", label: "戦闘機", hp: 100, maxHp: 100, unitClass: "air", airRole: "fighter",
+        onComplete: (city, ctx) => placeProducedCombatUnitConsumingResource(ctx, "strategic_oil", tr("石油", "Oil"), (ownerId, ownerName) => ({
+            id: "fighter", label: tr("戦闘機", "Fighter"), hp: 100, maxHp: 100, unitClass: "air", airRole: "fighter",
             rangedCombatStrength: 100, meleeCombatStrength: 40, interceptCombatStrength: 90,
             movement: 8, attackRange: 2, domain: "air", ownerId, ownerName,
         }), placeProducedAirUnit),
-        completeMessage: (city) => `§e[Fighter]【${city.name}】の航空基地に戦闘機を配置しました！ (HP: 100/100、遠距離戦闘力: 100、近距離戦闘力: 40、迎撃戦闘力: 90、航続距離: 8、資源「石油」-1)`,
+        completeMessage: (city) => tr(`§e[Fighter]【${city.name}】の航空基地に戦闘機を配置しました！ (HP: 100/100、遠距離戦闘力: 100、近距離戦闘力: 40、迎撃戦闘力: 90、航続距離: 8、資源「石油」-1)`, `§e[Fighter] Deployed a Fighter at the airbase of [${city.name}]! (HP: 100/100, Ranged: 100, Melee: 40, Intercept: 90, Range: 8, Oil -1)`),
     },
     bomber: {
-        label: "戦略爆撃機",
+        label: tr("戦略爆撃機", "Strategic Bomber"),
         icon: "[Bomber]",
         category: "unit",
         cost: 320,
@@ -516,12 +517,12 @@ export const PRODUCTION_DEFS = {
         requiresAirbaseCapacity: true,
         requiresTechnology: "rocketry",
         consumesResource: "strategic_oil",
-        onComplete: (city, ctx) => placeProducedCombatUnitConsumingResource(ctx, "strategic_oil", "石油", (ownerId, ownerName) => ({
-            id: "bomber", label: "戦略爆撃機", hp: 100, maxHp: 100, unitClass: "air", airRole: "bomber",
+        onComplete: (city, ctx) => placeProducedCombatUnitConsumingResource(ctx, "strategic_oil", tr("石油", "Oil"), (ownerId, ownerName) => ({
+            id: "bomber", label: tr("戦略爆撃機", "Strategic Bomber"), hp: 100, maxHp: 100, unitClass: "air", airRole: "bomber",
             rangedCombatStrength: 140, meleeCombatStrength: 30,
             movement: 6, attackRange: 3, domain: "air", ownerId, ownerName,
         }), placeProducedAirUnit),
-        completeMessage: (city) => `§e[Bomber]【${city.name}】の航空基地に戦略爆撃機を配置しました！ (HP: 100/100、遠距離戦闘力: 140、近距離戦闘力: 30、航続距離: 6、資源「石油」-1。哨戒はできないが略奪が可能)`,
+        completeMessage: (city) => tr(`§e[Bomber]【${city.name}】の航空基地に戦略爆撃機を配置しました！ (HP: 100/100、遠距離戦闘力: 140、近距離戦闘力: 30、航続距離: 6、資源「石油」-1。哨戒はできないが略奪が可能)`, `§e[Bomber] Deployed a Strategic Bomber at the airbase of [${city.name}]! (HP: 100/100, Ranged: 140, Melee: 30, Range: 6, Oil -1. Cannot patrol, but can pillage)`),
     },
     // 💡 飛行船(airship)は domain:"air" だが、上の航空ユニット(戦闘機など)とは別物で、
     //    航空基地の枠ではなく「マスそのもの」に配置される飛行する戦闘ユニット。
@@ -531,7 +532,7 @@ export const PRODUCTION_DEFS = {
     //    airbase.js / ui.js が「拠点から出撃するユニット」として扱う分類のため、
     //    マスに立つこのユニットに付けると航空基地のUIに流れ込んでしまう。
     airship: {
-        label: "飛行船",
+        label: tr("飛行船", "Airship"),
         icon: "[Airship]",
         category: "unit",
         cost: 340,
@@ -539,18 +540,18 @@ export const PRODUCTION_DEFS = {
         requiresEmptyCombatTile: true,
         requiresTechnology: "aviation",
         consumesResource: "strategic_oil",
-        onComplete: (city, ctx) => placeProducedCombatUnitConsumingResource(ctx, "strategic_oil", "石油", (ownerId, ownerName) => ({
+        onComplete: (city, ctx) => placeProducedCombatUnitConsumingResource(ctx, "strategic_oil", tr("石油", "Oil"), (ownerId, ownerName) => ({
             // 💡 近代砲兵(遠距離130・移動1・射程2)と対になる攻城ユニット。遠距離戦闘力は劣るが、
             //    移動力4・射程3で地形を無視して詰め寄れる。代わりに近距離戦闘力35と打たれ弱く、
             //    戦車(戦闘力110)のような近接ユニットに肉薄されると一方的に落とされる。
-            id: "airship", label: "飛行船", hp: 130, maxHp: 130, unitClass: "siege",
+            id: "airship", label: tr("飛行船", "Airship"), hp: 130, maxHp: 130, unitClass: "siege",
             combatStrength: 35, rangedCombatStrength: 95, meleeCombatStrength: 35,
             movement: 4, movementRemaining: 4, attackRange: 3, domain: "air", ownerId, ownerName,
         })),
-        completeMessage: (city) => `§e[Airship]【${city.name}】に飛行船を配置しました！ (HP: 130/130、遠距離戦闘力: 95、近距離戦闘力: 35、移動力: 4、攻撃距離: 3、地形を無視して移動、資源「石油」-1)`,
+        completeMessage: (city) => tr(`§e[Airship]【${city.name}】に飛行船を配置しました！ (HP: 130/130、遠距離戦闘力: 95、近距離戦闘力: 35、移動力: 4、攻撃距離: 3、地形を無視して移動、資源「石油」-1)`, `§e[Airship] Deployed an Airship in [${city.name}]! (HP: 130/130, Ranged: 95, Melee: 35, Move: 4, Attack range: 3, ignores terrain, Oil -1)`),
     },
     swordsman: {
-        label: "剣士",
+        label: tr("剣士", "Swordsman"),
         icon: "[Swordsman]",
         category: "unit",
         cost: 90,
@@ -559,14 +560,14 @@ export const PRODUCTION_DEFS = {
         requiresTechnology: "ironWorking",
         // 💡 剣士は完成時に国家の資源「鉄」在庫を1消費する(在庫が無ければ生産中止)。
         consumesResource: "strategic_iron",
-        onComplete: (city, ctx) => placeProducedCombatUnitConsumingResource(ctx, "strategic_iron", "鉄", (ownerId, ownerName) => ({
-            id: "swordsman", label: "剣士", hp: 100, maxHp: 100, combatStrength: 48, unitClass: "melee",
+        onComplete: (city, ctx) => placeProducedCombatUnitConsumingResource(ctx, "strategic_iron", tr("鉄", "Iron"), (ownerId, ownerName) => ({
+            id: "swordsman", label: tr("剣士", "Swordsman"), hp: 100, maxHp: 100, combatStrength: 48, unitClass: "melee",
             movement: 1, movementRemaining: 1, attackRange: 1, domain: "land", ownerId, ownerName,
         })),
-        completeMessage: (city) => `§e[Swordsman]【${city.name}】に剣士を配置しました！ (HP: 100/100、戦闘力: 48、資源「鉄」-1)`,
+        completeMessage: (city) => tr(`§e[Swordsman]【${city.name}】に剣士を配置しました！ (HP: 100/100、戦闘力: 48、資源「鉄」-1)`, `§e[Swordsman] Deployed a Swordsman in [${city.name}]! (HP: 100/100, Strength: 48, Iron -1)`),
     },
     musketman: {
-        label: "銃士",
+        label: tr("銃士", "Musketman"),
         icon: "[Musketman]",
         category: "unit",
         cost: 140,
@@ -577,14 +578,14 @@ export const PRODUCTION_DEFS = {
         requiresTechnology: "gunpowder",
         // 💡 剣士と同じく完成時に資源「鉄」を1消費する(銃身・銃剣の原料として)。
         consumesResource: "strategic_iron",
-        onComplete: (city, ctx) => placeProducedCombatUnitConsumingResource(ctx, "strategic_iron", "鉄", (ownerId, ownerName) => ({
-            id: "musketman", label: "銃士", hp: 100, maxHp: 100, combatStrength: 65, unitClass: "melee",
+        onComplete: (city, ctx) => placeProducedCombatUnitConsumingResource(ctx, "strategic_iron", tr("鉄", "Iron"), (ownerId, ownerName) => ({
+            id: "musketman", label: tr("銃士", "Musketman"), hp: 100, maxHp: 100, combatStrength: 65, unitClass: "melee",
             movement: 1, movementRemaining: 1, attackRange: 1, domain: "land", ownerId, ownerName,
         })),
-        completeMessage: (city) => `§e[Musketman]【${city.name}】に銃士を配置しました！ (HP: 100/100、戦闘力: 65、資源「鉄」-1)`,
+        completeMessage: (city) => tr(`§e[Musketman]【${city.name}】に銃士を配置しました！ (HP: 100/100、戦闘力: 65、資源「鉄」-1)`, `§e[Musketman] Deployed a Musketman in [${city.name}]! (HP: 100/100, Strength: 65, Iron -1)`),
     },
     modernInfantry: {
-        label: "近代歩兵",
+        label: tr("近代歩兵", "Modern Infantry"),
         icon: "[ModernInfantry]",
         category: "unit",
         cost: 240,
@@ -592,13 +593,13 @@ export const PRODUCTION_DEFS = {
         requiresEmptyCombatTile: true,
         requiresTechnology: "electricity",
         onComplete: (city, ctx) => placeProducedCombatUnit(ctx, (ownerId, ownerName) => ({
-            id: "modernInfantry", label: "近代歩兵", hp: 100, maxHp: 100, combatStrength: 95, unitClass: "melee",
+            id: "modernInfantry", label: tr("近代歩兵", "Modern Infantry"), hp: 100, maxHp: 100, combatStrength: 95, unitClass: "melee",
             movement: 1, movementRemaining: 1, attackRange: 1, domain: "land", ownerId, ownerName,
         })),
-        completeMessage: (city) => `§e[ModernInfantry]【${city.name}】に近代歩兵を配置しました！ (HP: 100/100、戦闘力: 95)`,
+        completeMessage: (city) => tr(`§e[ModernInfantry]【${city.name}】に近代歩兵を配置しました！ (HP: 100/100、戦闘力: 95)`, `§e[ModernInfantry] Deployed Modern Infantry in [${city.name}]! (HP: 100/100, Strength: 95)`),
     },
     catapult: {
-        label: "カタパルト",
+        label: tr("カタパルト", "Catapult"),
         icon: "[Catapult]",
         category: "unit",
         // 💡 前提技術「工学」は徒弟制度(300)→工学(150)という、このツリーで最も投資の重い
@@ -610,14 +611,14 @@ export const PRODUCTION_DEFS = {
         requiresTechnology: "engineering",
         onComplete: (city, ctx) => placeProducedCombatUnit(ctx, (ownerId, ownerName) => ({
             // 💡 攻城ユニット: 遠距離戦闘力40だが近距離戦闘力(反撃を受けた際の値)は12と低め。
-            id: "catapult", label: "カタパルト", hp: 100, maxHp: 100, unitClass: "siege",
+            id: "catapult", label: tr("カタパルト", "Catapult"), hp: 100, maxHp: 100, unitClass: "siege",
             combatStrength: 12, rangedCombatStrength: 40, meleeCombatStrength: 12,
             movement: 1, movementRemaining: 1, attackRange: 2, domain: "land", ownerId, ownerName,
         })),
-        completeMessage: (city) => `§e[Catapult]【${city.name}】にカタパルトを配置しました！ (HP: 100/100、遠距離戦闘力: 40、近距離戦闘力: 12)`,
+        completeMessage: (city) => tr(`§e[Catapult]【${city.name}】にカタパルトを配置しました！ (HP: 100/100、遠距離戦闘力: 40、近距離戦闘力: 12)`, `§e[Catapult] Deployed a Catapult in [${city.name}]! (HP: 100/100, Ranged: 40, Melee: 12)`),
     },
     cannon: {
-        label: "大砲",
+        label: tr("大砲", "Cannon"),
         icon: "[Cannon]",
         category: "unit",
         cost: 220,
@@ -626,15 +627,15 @@ export const PRODUCTION_DEFS = {
         requiresTechnology: "metallurgy",
         // 💡 カタパルトの上位互換。剣士・銃士と同じく完成時に資源「鉄」を1消費する(砲身の原料)。
         consumesResource: "strategic_iron",
-        onComplete: (city, ctx) => placeProducedCombatUnitConsumingResource(ctx, "strategic_iron", "鉄", (ownerId, ownerName) => ({
-            id: "cannon", label: "大砲", hp: 100, maxHp: 100, unitClass: "siege",
+        onComplete: (city, ctx) => placeProducedCombatUnitConsumingResource(ctx, "strategic_iron", tr("鉄", "Iron"), (ownerId, ownerName) => ({
+            id: "cannon", label: tr("大砲", "Cannon"), hp: 100, maxHp: 100, unitClass: "siege",
             combatStrength: 20, rangedCombatStrength: 70, meleeCombatStrength: 20,
             movement: 1, movementRemaining: 1, attackRange: 2, domain: "land", ownerId, ownerName,
         })),
-        completeMessage: (city) => `§e[Cannon]【${city.name}】に大砲を配置しました！ (HP: 100/100、遠距離戦闘力: 70、近距離戦闘力: 20、資源「鉄」-1)`,
+        completeMessage: (city) => tr(`§e[Cannon]【${city.name}】に大砲を配置しました！ (HP: 100/100、遠距離戦闘力: 70、近距離戦闘力: 20、資源「鉄」-1)`, `§e[Cannon] Deployed a Cannon in [${city.name}]! (HP: 100/100, Ranged: 70, Melee: 20, Iron -1)`),
     },
     artillery: {
-        label: "近代砲兵",
+        label: tr("近代砲兵", "Artillery"),
         icon: "[Artillery]",
         category: "unit",
         cost: 320,
@@ -642,14 +643,14 @@ export const PRODUCTION_DEFS = {
         requiresEmptyCombatTile: true,
         requiresTechnology: "industrialization",
         onComplete: (city, ctx) => placeProducedCombatUnit(ctx, (ownerId, ownerName) => ({
-            id: "artillery", label: "近代砲兵", hp: 100, maxHp: 100, unitClass: "siege",
+            id: "artillery", label: tr("近代砲兵", "Artillery"), hp: 100, maxHp: 100, unitClass: "siege",
             combatStrength: 30, rangedCombatStrength: 130, meleeCombatStrength: 30,
             movement: 1, movementRemaining: 1, attackRange: 2, domain: "land", ownerId, ownerName,
         })),
-        completeMessage: (city) => `§e[Artillery]【${city.name}】に近代砲兵を配置しました！ (HP: 100/100、遠距離戦闘力: 130、近距離戦闘力: 30)`,
+        completeMessage: (city) => tr(`§e[Artillery]【${city.name}】に近代砲兵を配置しました！ (HP: 100/100、遠距離戦闘力: 130、近距離戦闘力: 30)`, `§e[Artillery] Deployed Artillery in [${city.name}]! (HP: 100/100, Ranged: 130, Melee: 30)`),
     },
     crossbowman: {
-        label: "重装弓兵",
+        label: tr("重装弓兵", "Crossbowman"),
         icon: "[Crossbowman]",
         category: "unit",
         // 💡 前提技術「機械工学」は徒弟制度(300)→工学(150)→機械工学(220)というツリー最深部
@@ -659,14 +660,14 @@ export const PRODUCTION_DEFS = {
         requiresEmptyCombatTile: true,
         requiresTechnology: "machinery",
         onComplete: (city, ctx) => placeProducedCombatUnit(ctx, (ownerId, ownerName) => ({
-            id: "crossbowman", label: "重装弓兵", hp: 100, maxHp: 100, unitClass: "ranged",
+            id: "crossbowman", label: tr("重装弓兵", "Crossbowman"), hp: 100, maxHp: 100, unitClass: "ranged",
             combatStrength: 25, rangedCombatStrength: 38, meleeCombatStrength: 25,
             movement: 1, movementRemaining: 1, attackRange: 2, domain: "land", ownerId, ownerName,
         })),
-        completeMessage: (city) => `§e[Crossbowman]【${city.name}】に重装弓兵を配置しました！ (HP: 100/100、遠距離戦闘力: 38、近距離戦闘力: 25)`,
+        completeMessage: (city) => tr(`§e[Crossbowman]【${city.name}】に重装弓兵を配置しました！ (HP: 100/100、遠距離戦闘力: 38、近距離戦闘力: 25)`, `§e[Crossbowman] Deployed a Crossbowman in [${city.name}]! (HP: 100/100, Ranged: 38, Melee: 25)`),
     },
     machineGunner: {
-        label: "機関銃兵",
+        label: tr("機関銃兵", "Machine Gunner"),
         icon: "[MachineGunner]",
         category: "unit",
         cost: 260,
@@ -674,14 +675,14 @@ export const PRODUCTION_DEFS = {
         requiresEmptyCombatTile: true,
         requiresTechnology: "electricity",
         onComplete: (city, ctx) => placeProducedCombatUnit(ctx, (ownerId, ownerName) => ({
-            id: "machineGunner", label: "機関銃兵", hp: 100, maxHp: 100, unitClass: "ranged",
+            id: "machineGunner", label: tr("機関銃兵", "Machine Gunner"), hp: 100, maxHp: 100, unitClass: "ranged",
             combatStrength: 45, rangedCombatStrength: 85, meleeCombatStrength: 45,
             movement: 1, movementRemaining: 1, attackRange: 2, domain: "land", ownerId, ownerName,
         })),
-        completeMessage: (city) => `§e[MachineGunner]【${city.name}】に機関銃兵を配置しました！ (HP: 100/100、遠距離戦闘力: 85、近距離戦闘力: 45)`,
+        completeMessage: (city) => tr(`§e[MachineGunner]【${city.name}】に機関銃兵を配置しました！ (HP: 100/100、遠距離戦闘力: 85、近距離戦闘力: 45)`, `§e[MachineGunner] Deployed a Machine Gunner in [${city.name}]! (HP: 100/100, Ranged: 85, Melee: 45)`),
     },
     cruiser: {
-        label: "巡洋艦",
+        label: tr("巡洋艦", "Cruiser"),
         icon: "[Cruiser]",
         category: "unit",
         cost: 140,
@@ -689,15 +690,15 @@ export const PRODUCTION_DEFS = {
         requiresTechnology: "shipBuilding",
         // 💡 帆船(battleship)と同じく、都市に隣接する水上マスへ配置される海軍ユニット。
         onComplete: (city, ctx) => placeProducedNavalUnit(ctx, (ownerId, ownerName) => ({
-            id: "cruiser", label: "巡洋艦", hp: 100, maxHp: 100, combatStrength: 50, unitClass: "naval",
+            id: "cruiser", label: tr("巡洋艦", "Cruiser"), hp: 100, maxHp: 100, combatStrength: 50, unitClass: "naval",
             movement: 3, movementRemaining: 3, attackRange: 4, domain: "naval", ownerId, ownerName,
         })),
-        completeMessage: (city) => `§e[Cruiser]【${city.name}】に巡洋艦を配置しました！ (HP: 100/100、戦闘力: 50)`,
+        completeMessage: (city) => tr(`§e[Cruiser]【${city.name}】に巡洋艦を配置しました！ (HP: 100/100、戦闘力: 50)`, `§e[Cruiser] Deployed a Cruiser in [${city.name}]! (HP: 100/100, Strength: 50)`),
     },
     // 💡 id は "dreadnought"(内部キー"battleship"は帆船が既に使っているため別名)。表示名は
     //    「戦艦」で、帆船(sailboat)→巡洋艦(cruiser)→戦艦(battleship)という海軍の最終ティア。
     dreadnought: {
-        label: "戦艦",
+        label: tr("戦艦", "Battleship"),
         icon: "[Dreadnought]",
         category: "unit",
         cost: 280,
@@ -705,14 +706,14 @@ export const PRODUCTION_DEFS = {
         requiresTechnology: "industrialization",
         // 💡 戦車と同じく、燃料として資源「石油」を1消費する。
         consumesResource: "strategic_oil",
-        onComplete: (city, ctx) => placeProducedCombatUnitConsumingResource(ctx, "strategic_oil", "石油", (ownerId, ownerName) => ({
-            id: "dreadnought", label: "戦艦", hp: 100, maxHp: 100, combatStrength: 90, unitClass: "naval",
+        onComplete: (city, ctx) => placeProducedCombatUnitConsumingResource(ctx, "strategic_oil", tr("石油", "Oil"), (ownerId, ownerName) => ({
+            id: "dreadnought", label: tr("戦艦", "Battleship"), hp: 100, maxHp: 100, combatStrength: 90, unitClass: "naval",
             movement: 3, movementRemaining: 3, attackRange: 5, domain: "naval", ownerId, ownerName,
         }), placeProducedNavalUnit),
-        completeMessage: (city) => `§e[Dreadnought]【${city.name}】に戦艦を配置しました！ (HP: 100/100、戦闘力: 90、資源「石油」-1)`,
+        completeMessage: (city) => tr(`§e[Dreadnought]【${city.name}】に戦艦を配置しました！ (HP: 100/100、戦闘力: 90、資源「石油」-1)`, `§e[Dreadnought] Deployed a Battleship in [${city.name}]! (HP: 100/100, Strength: 90, Oil -1)`),
     },
     tradingPost: {
-        label: "交易所",
+        label: tr("交易所", "Trading Post"),
         icon: "[Trade]",
         category: "building",
         cost: 10,
@@ -725,10 +726,10 @@ export const PRODUCTION_DEFS = {
                 ctx.connectTradeRoutes(ctx.cityKey, city, ctx.tiles);
             }
         },
-        completeMessage: (city) => `§e[Complete]【${city.name}】交易所が完成しました！`,
+        completeMessage: (city) => tr(`§e[Complete]【${city.name}】交易所が完成しました！`, `§e[Complete] [${city.name}] completed a Trading Post!`),
     },
     granary: {
-        label: "穀物庫",
+        label: tr("穀物庫", "Granary"),
         icon: "[Granary]",
         category: "building",
         cost: 15,
@@ -743,10 +744,10 @@ export const PRODUCTION_DEFS = {
             city.granary = true;
             city.housing = (city.housing ?? 0) + 2;
         },
-        completeMessage: (city) => `§e[Complete]【${city.name}】穀物庫が完成しました！ (食料生産量+1、住居+2)`,
+        completeMessage: (city) => tr(`§e[Complete]【${city.name}】穀物庫が完成しました！ (食料生産量+1、住居+2)`, `§e[Complete] [${city.name}] completed a Granary! (+1 food, +2 housing)`),
     },
     obelisk: {
-        label: "オベリスク",
+        label: tr("オベリスク", "Obelisk"),
         icon: "[Obelisk]",
         category: "building",
         cost: 60,
@@ -757,10 +758,10 @@ export const PRODUCTION_DEFS = {
         //    自動的に加算する(turns.js 側に個別の分岐は不要)。
         flatYields: { faith: 4 },
         onComplete: (city) => { city.obelisk = true; },
-        completeMessage: (city) => `§e[Complete]【${city.name}】オベリスクが完成しました！ (信仰力の産出+4)`,
+        completeMessage: (city) => tr(`§e[Complete]【${city.name}】オベリスクが完成しました！ (信仰力の産出+4)`, `§e[Complete] [${city.name}] completed an Obelisk! (+4 faith)`),
     },
     antiAir: {
-        label: "対空砲",
+        label: tr("対空砲", "Anti-Air Gun"),
         icon: "[AntiAir]",
         category: "building",
         cost: 200,
@@ -774,11 +775,11 @@ export const PRODUCTION_DEFS = {
         //    falseにリセットされる。
         // 💡 ミサイルと同じく、完成時に国家の資源「ウラン」在庫を1消費する(§24)。
         consumesResource: "strategic_uranium",
-        onComplete: (city, ctx) => completeConsumingResource(ctx, "strategic_uranium", "ウラン", () => { city.antiAir = true; }),
-        completeMessage: (city) => `§e[Complete]【${city.name}】に対空砲が完成しました！ (1ターンに1回、この都市と周囲8マスへ着弾するミサイルを迎撃、資源「ウラン」-1)`,
+        onComplete: (city, ctx) => completeConsumingResource(ctx, "strategic_uranium", tr("ウラン", "Uranium"), () => { city.antiAir = true; }),
+        completeMessage: (city) => tr(`§e[Complete]【${city.name}】に対空砲が完成しました！ (1ターンに1回、この都市と周囲8マスへ着弾するミサイルを迎撃、資源「ウラン」-1)`, `§e[Complete] [${city.name}] completed an Anti-Air Gun! (Once per turn, intercepts a missile landing on this city or the 8 surrounding tiles. Uranium -1)`),
     },
     market: {
-        label: "市場",
+        label: tr("市場", "Market"),
         icon: "[Market]",
         category: "building",
         cost: 50,
@@ -789,7 +790,7 @@ export const PRODUCTION_DEFS = {
         requiresCivic: "commerce",
         flatYields: { production: 2, food: 1 },
         onComplete: (city) => { city.market = true; },
-        completeMessage: (city) => `§e[Complete]【${city.name}】市場が完成しました！ (生産力+2、食料生産量+1)`,
+        completeMessage: (city) => tr(`§e[Complete]【${city.name}】市場が完成しました！ (生産力+2、食料生産量+1)`, `§e[Complete] [${city.name}] completed a Market! (+2 production, +1 food)`),
     },
     // 💡 世界遺産(新要素)。1ゲームにつき1国家しか着工できない(isWonder。canStartProduction
     //    参照)。着工した時点で早い者勝ちで予約され(cmdStartProduction呼び出し時にclaimWonder)、
@@ -797,7 +798,7 @@ export const PRODUCTION_DEFS = {
     //    自動加算するため、通常の建造物と全く同じ扱い(uniquePerCityも1都市1つの意味で
     //    そのまま流用できる)。
     pyramids: {
-        label: "ピラミッド",
+        label: tr("ピラミッド", "Pyramids"),
         icon: "[Pyramids]",
         category: "building",
         cost: 200,
@@ -807,10 +808,10 @@ export const PRODUCTION_DEFS = {
         isWonder: true,
         flatYields: { production: 5 },
         onComplete: (city) => { city.pyramids = true; },
-        completeMessage: (city) => `§6*** [Wonder]【${city.name}】に世界遺産「ピラミッド」が完成しました！ (生産力+5) ***`,
+        completeMessage: (city) => tr(`§6*** [Wonder]【${city.name}】に世界遺産「ピラミッド」が完成しました！ (生産力+5) ***`, `§6*** [Wonder] [${city.name}] completed the Pyramids wonder! (+5 production) ***`),
     },
     greatLighthouse: {
-        label: "大灯台",
+        label: tr("大灯台", "Great Lighthouse"),
         icon: "[Lighthouse]",
         category: "building",
         cost: 220,
@@ -820,10 +821,10 @@ export const PRODUCTION_DEFS = {
         isWonder: true,
         flatYields: { gold: 5 },
         onComplete: (city) => { city.greatLighthouse = true; },
-        completeMessage: (city) => `§6*** [Wonder]【${city.name}】に世界遺産「大灯台」が完成しました！ (ゴールドの産出+5) ***`,
+        completeMessage: (city) => tr(`§6*** [Wonder]【${city.name}】に世界遺産「大灯台」が完成しました！ (ゴールドの産出+5) ***`, `§6*** [Wonder] [${city.name}] completed the Great Lighthouse wonder! (+5 gold) ***`),
     },
     trainingGround: {
-        label: "訓練場",
+        label: tr("訓練場", "Training Ground"),
         icon: "[Training]",
         category: "building",
         cost: 70,
@@ -834,10 +835,10 @@ export const PRODUCTION_DEFS = {
         //    生産力+2は見劣りしていたため+4に引き上げた。
         flatYields: { production: 4 },
         onComplete: (city) => { city.trainingGround = true; },
-        completeMessage: (city) => `§e[Complete]【${city.name}】訓練場が完成しました！ (生産力+4)`,
+        completeMessage: (city) => tr(`§e[Complete]【${city.name}】訓練場が完成しました！ (生産力+4)`, `§e[Complete] [${city.name}] completed a Training Ground! (+4 production)`),
     },
     wall: {
-        label: "防壁",
+        label: tr("防壁", "Walls"),
         icon: "[Wall]",
         category: "building",
         cost: 80,
@@ -849,10 +850,10 @@ export const PRODUCTION_DEFS = {
         //    commands.js の都市の遠距離攻撃コマンドが city.wall / city.wallHp を直接見て判定する
         //    (§13参照)。
         onComplete: (city) => { city.wall = true; city.wallHp = WALL_MAX_HP; },
-        completeMessage: (city) => `§e[Complete]【${city.name}】に防壁が完成しました！ (シールドHP+${WALL_MAX_HP}、遠距離攻撃が可能に、被ダメージ軽減: 近接15%/遠隔50%/攻城100%)`,
+        completeMessage: (city) => tr(`§e[Complete]【${city.name}】に防壁が完成しました！ (シールドHP+${WALL_MAX_HP}、遠距離攻撃が可能に、被ダメージ軽減: 近接15%/遠隔50%/攻城100%)`, `§e[Complete] [${city.name}] completed Walls! (Shield HP +${WALL_MAX_HP}, can make ranged attacks, damage taken reduced: melee 15% / ranged 50% / siege 100%)`),
     },
     capital: {
-        label: "遷都",
+        label: tr("遷都", "Move Capital"),
         icon: "[Capital]",
         category: "building",
         cost: 100,
@@ -872,20 +873,20 @@ export const PRODUCTION_DEFS = {
             }
             city.isCapital = true;
         },
-        completeMessage: (city) => `§e[Capital]【${city.name}】が新たな首都になりました！(遷都完了)`,
+        completeMessage: (city) => tr(`§e[Capital]【${city.name}】が新たな首都になりました！(遷都完了)`, `§e[Capital] [${city.name}] is the new capital! (Capital moved)`),
     },
     // 💡 区域専用建造物「原子力発電所」(districts.js)を持つ都市限定のプロジェクト。区域専用
     //    建造物メニューではなく、通常の生産メニュー(建造物カテゴリ)から選べるようにするため、
     //    ここPRODUCTION_DEFS側に置く(§24)。uniquePerCityは付けない(老朽化年数が溜まるたびに
     //    何度でも実行できる)。
     reactorRestart: {
-        label: "原子炉の再稼働",
+        label: tr("原子炉の再稼働", "Restart Reactor"),
         icon: "[Reactor]",
         category: "building",
         cost: 300,
         requiresBuildingFlag: "nuclearPowerPlant",
         onComplete: (city) => { city.nuclearPowerPlantAge = 0; },
-        completeMessage: (city) => `§e[Complete]【${city.name}】原子炉を再稼働し、老朽化年数をリセットしました！`,
+        completeMessage: (city) => tr(`§e[Complete]【${city.name}】原子炉を再稼働し、老朽化年数をリセットしました！`, `§e[Complete] [${city.name}] restarted its reactor and reset its age!`),
     },
 };
 
@@ -911,13 +912,13 @@ export function getProductionDef(id) {
  */
 export function canStartProduction(city, id, tile = null, player = null, cityKey = null, tiles = null) {
     const def = PRODUCTION_DEFS[id];
-    if (!def) return { ok: false, message: "§c不明な生産物です。" };
-    if (city.production) return { ok: false, message: "§c既にこの都市では別の生産が進行中です。" };
+    if (!def) return { ok: false, message: tr("§c不明な生産物です。", "§cUnknown production item.") };
+    if (city.production) return { ok: false, message: tr("§c既にこの都市では別の生産が進行中です。", "§cThis city is already producing something else.") };
     if (def.uniquePerCity && def.hasBuilt?.(city)) {
-        return { ok: false, message: `§cこの都市には既に【${def.label}】が存在します。` };
+        return { ok: false, message: tr(`§cこの都市には既に【${def.label}】が存在します。`, `§cThis city already has [${def.label}].`) };
     }
     if (def.requiresEmptyCombatTile && tile?.combatUnit) {
-        return { ok: false, message: "§cこのマスにはすでに戦闘ユニットが存在します。" };
+        return { ok: false, message: tr("§cこのマスにはすでに戦闘ユニットが存在します。", "§cThere is already a combat unit on this tile.") };
     }
     // 💡 航空ユニットはマスではなく航空基地(都心+飛行場+滑走路の合計枠、airbase.js)に配置される。
     //    実際の空き枠チェックはonComplete(placeProducedAirUnit)で確実に行うが、cityKey/tilesが
@@ -925,17 +926,17 @@ export function canStartProduction(city, id, tile = null, player = null, cityKey
     if (def.requiresAirbaseCapacity && cityKey && tiles) {
         const capacity = getAirbaseCapacity(city, cityKey, tiles);
         if (getBasedAirUnits(city).length >= capacity) {
-            return { ok: false, message: `§c航空基地の空き枠がありません。(枠: ${getBasedAirUnits(city).length}/${capacity}。飛行場・滑走路で拡張できます)` };
+            return { ok: false, message: tr(`§c航空基地の空き枠がありません。(枠: ${getBasedAirUnits(city).length}/${capacity}。飛行場・滑走路で拡張できます)`, `§cNo free airbase slots. (Slots: ${getBasedAirUnits(city).length}/${capacity}. Expand with an Airfield or Airstrip)`) };
         }
     }
     if (def.disallowInCapital && city.isCapital) {
-        return { ok: false, message: "§cこの都市は既に首都です。" };
+        return { ok: false, message: tr("§cこの都市は既に首都です。", "§cThis city is already the capital.") };
     }
     if (def.category === "building" && city.districtConstruction) {
-        return { ok: false, message: "§c区域を建設中はこの都市で新しい建造物を着工できません。" };
+        return { ok: false, message: tr("§c区域を建設中はこの都市で新しい建造物を着工できません。", "§cNew buildings cannot be started in this city while a district is under construction.") };
     }
     if (def.requiresBuildingFlag && !city[def.requiresBuildingFlag]) {
-        return { ok: false, message: `§c【${def.label}】の生産には対応する建造物が必要です。` };
+        return { ok: false, message: tr(`§c【${def.label}】の生産には対応する建造物が必要です。`, `§cProducing [${def.label}] requires the corresponding building.`) };
     }
     // 💡 世界遺産(新要素): 1ゲームにつき1国家しか着工できない。着工した時点で早い者勝ちで
     //    予約されるため(startProduction呼び出し元がclaimWonderする)、他国はそもそも
@@ -946,8 +947,8 @@ export function canStartProduction(city, id, tile = null, player = null, cityKey
             // 💡 自国の別の都市で既に着工済みの場合も含めてブロックする(同じ遺産を複数の
             //    自都市で並行着工してボーナスを重複させられてしまうのを防ぐため)。
             const message = ownerId === player?.id
-                ? `§c【${def.label}】は既に自国の別の都市で建設中/完成済みです。`
-                : `§c【${def.label}】は既に他の国家が建設中/完成済みです。`;
+                ? tr(`§c【${def.label}】は既に自国の別の都市で建設中/完成済みです。`, `§c[${def.label}] is already under construction or completed in another of your cities.`)
+                : tr(`§c【${def.label}】は既に他の国家が建設中/完成済みです。`, `§c[${def.label}] is already under construction or completed by another civ.`);
             return { ok: false, message };
         }
     }
@@ -955,14 +956,14 @@ export function canStartProduction(city, id, tile = null, player = null, cityKey
         const hasTech = !!player && hasCompletedProgress(player, "technology", def.requiresTechnology);
         if (!hasTech) {
             const techDef = getDefinition("technology", def.requiresTechnology);
-            return { ok: false, message: `§c【${def.label}】の生産には技術【${techDef?.label ?? def.requiresTechnology}】の取得が必要です。` };
+            return { ok: false, message: tr(`§c【${def.label}】の生産には技術【${techDef?.label ?? def.requiresTechnology}】の取得が必要です。`, `§cProducing [${def.label}] requires the technology [${techDef?.label ?? def.requiresTechnology}].`) };
         }
     }
     if (def.requiresCivic) {
         const hasCivic = !!player && hasCompletedProgress(player, "civic", def.requiresCivic);
         if (!hasCivic) {
             const civicDef = getDefinition("civic", def.requiresCivic);
-            return { ok: false, message: `§c【${def.label}】の生産には社会制度【${civicDef?.label ?? def.requiresCivic}】の取得が必要です。` };
+            return { ok: false, message: tr(`§c【${def.label}】の生産には社会制度【${civicDef?.label ?? def.requiresCivic}】の取得が必要です。`, `§cProducing [${def.label}] requires the civic [${civicDef?.label ?? def.requiresCivic}].`) };
         }
     }
     // 💡 (バグ修正) 資源消費ユニット(consumesResource)は、以前はここで在庫を確認していなかった
@@ -972,7 +973,7 @@ export function canStartProduction(city, id, tile = null, player = null, cityKey
     if (def.consumesResource) {
         const stock = player ? (player.getDynamicProperty(def.consumesResource) ?? 0) : 0;
         if (stock < 1) {
-            return { ok: false, message: `§c【${def.label}】の生産には必要な資源が不足しています。(在庫: ${stock})` };
+            return { ok: false, message: tr(`§c【${def.label}】の生産には必要な資源が不足しています。(在庫: ${stock})`, `§cNot enough resources to produce [${def.label}]. (Stock: ${stock})`) };
         }
     }
     return { ok: true };
@@ -1046,13 +1047,13 @@ export function tickProduction(city, productionAmount, ctx) {
             //    進行度は消滅させず、全額を productionCarry として次の生産に持ち越す。
             const progress = city.production.progress;
             const reasonText = completionResult.cancelReason === "enemyOccupied"
-                ? "都市のマスに敵の戦闘ユニットがいる"
+                ? tr("都市のマスに敵の戦闘ユニットがいる", "there is an enemy combat unit on the city tile")
                 : completionResult.cancelReason === "noNavalTile"
-                ? "隣接する海・川などの水上マスが無い(または空きが無い)"
+                ? tr("隣接する海・川などの水上マスが無い(または空きが無い)", "there is no adjacent water tile such as sea or river (or none is free)")
                 : completionResult.cancelReason === "noResource"
-                ? `資源「${completionResult.resourceLabel ?? "?"}」の在庫が無い`
-                : "配置できる空きマスが周囲に無い";
-            const message = `§c[Warning]【${city.name}】${def.label}の生産が完了しましたが、${reasonText}ため配置できず中止されました。(進行度は保持されます)`;
+                ? tr(`資源「${completionResult.resourceLabel ?? "?"}」の在庫が無い`, `there is no stock of the resource "${completionResult.resourceLabel ?? "?"}"`)
+                : tr("配置できる空きマスが周囲に無い", "there is no free tile nearby to place it");
+            const message = tr(`§c[Warning]【${city.name}】${def.label}の生産が完了しましたが、${reasonText}ため配置できず中止されました。(進行度は保持されます)`, `§c[Warning] [${city.name}] finished producing ${def.label}, but it was cancelled because ${reasonText}. (Progress is kept)`);
 
             city.production = null;
             city.productionCarry = (city.productionCarry ?? 0) + progress;
@@ -1062,9 +1063,9 @@ export function tickProduction(city, productionAmount, ctx) {
         const overflow = city.production.progress - city.production.cost;
         let message = def.completeMessage
             ? def.completeMessage(city)
-            : `§e[Complete]【${city.name}】${def.label}の生産が完了！`;
+            : tr(`§e[Complete]【${city.name}】${def.label}の生産が完了！`, `§e[Complete] [${city.name}] finished producing ${def.label}!`);
         if (completionResult && completionResult.relocated) {
-            message += " §7(都市のマスが自国/同盟ユニットで埋まっていたため、隣接マスに配置されました)";
+            message += tr(" §7(都市のマスが自国/同盟ユニットで埋まっていたため、隣接マスに配置されました)", " §7(The city tile was occupied by your own/allied units, so it was placed on an adjacent tile)");
         }
 
         city.production = null;
@@ -1075,6 +1076,6 @@ export function tickProduction(city, productionAmount, ctx) {
     const progressText = Math.floor(city.production.progress * 10) / 10;
     return {
         done: false,
-        message: `§7【${city.name}】${def.icon} ${def.label}を生産中... (${progressText}/${city.production.cost})`,
+        message: tr(`§7【${city.name}】${def.icon} ${def.label}を生産中... (${progressText}/${city.production.cost})`, `§7[${city.name}] Producing ${def.icon} ${def.label}... (${progressText}/${city.production.cost})`),
     };
 }

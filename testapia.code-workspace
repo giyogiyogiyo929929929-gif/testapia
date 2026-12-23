@@ -1,0 +1,17 @@
+{
+  "folders": [
+    {
+      "name": "testapia (BP: scripts)",
+      "path": "."
+    },
+    {
+      "name": "testapia_models (RP: unit models)",
+      "path": "../../development_resource_packs/testapia_models"
+    },
+    {
+      "name": "testapia_ui (RP: screens)",
+      "path": "../../development_resource_packs/testapia_ui"
+    }
+  ],
+  "settings": {}
+}

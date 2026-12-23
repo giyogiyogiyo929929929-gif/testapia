@@ -20,10 +20,12 @@
 //    引き、セルごとに上下左右のビット(DIR_*)を積算して、その組み合わせのテクスチャ
 //    (textures/ui/tree/line_<mask>[_on].png、_on は親を取得済みの線)を選ぶ。
 
-import { ActionFormData } from "@minecraft/server-ui";
+// 💡 表示言語対応のため、i18n.js のラッパー(show時にプレイヤーの言語へ解決する)を使う。
+import { ActionFormData } from "./i18n.js";
 import { TreeFormData, TREE_COLS, TREE_ROWS } from "./treeForm.js";
 import { getDefinitions, getKindLabel, getPointsLabel, getProgressState } from "./progression.js";
 import { getRealPlayer } from "./civs.js";
+import { tr } from "./i18n.js";
 
 // 最終行は操作ボタン専用。残りの行にノードを並べる。
 const TREE_NAV_ROW = TREE_ROWS - 1;
@@ -353,7 +355,7 @@ export async function openProgressTreeMenu(player, kind, page = 0) {
             }
         }
 
-        const form = new TreeFormData().title(`${getKindLabel(currentKind)}ツリー`);
+        const form = new TreeFormData().title(tr(`${getKindLabel(currentKind)}ツリー`, `${getKindLabel(currentKind)} Tree`));
         for (const [slot, line] of lines) {
             if (nodeBySlot.has(slot)) continue;
             form.cell(slot, "", null, `${LINE_TEXTURE_DIR}/line_${line.mask}${line.active ? "_on" : ""}`);
@@ -363,7 +365,7 @@ export async function openProgressTreeMenu(player, kind, page = 0) {
             const status = getNodeStatus(state, defs, id);
             const color = { done: "§a", active: "§e", available: "§f", locked: "§8" }[status];
             const detail = {
-                done: "取得済",
+                done: tr("取得済", "Done"),
                 active: `${Math.floor(state.progress)}/${def.cost}`,
                 available: `${def.cost}`,
                 locked: `${def.cost}`,
@@ -378,16 +380,16 @@ export async function openProgressTreeMenu(player, kind, page = 0) {
         //    開き直すだけ。マスが消えると操作ボタンの位置がページごとにずれて押し間違えるため)。
         const hasPrev = currentPage > 0;
         const hasNext = currentPage < pageCount - 1;
-        form.cell(navBase + NAV_PREV_COL, hasPrev ? "§b前へ" : "§8前へ", [`§7${currentPage + 1}/${pageCount}`], "textures/ui/monitor/arrow_left");
-        form.cell(navBase + NAV_NEXT_COL, hasNext ? "§b次へ" : "§8次へ", [`§7${currentPage + 1}/${pageCount}`], "textures/ui/monitor/arrow_right");
-        form.cell(navBase + NAV_STATUS_COL, activeDef ? `§e${activeDef.label}` : "§7未選択", [
-            activeDef ? `§7${Math.floor(state.progress)}/${activeDef.cost}` : `§7繰越${Math.floor(state.carry)}`,
+        form.cell(navBase + NAV_PREV_COL, hasPrev ? tr("§b前へ", "§bPrev") : tr("§8前へ", "§8Prev"), [`§7${currentPage + 1}/${pageCount}`], "textures/ui/monitor/arrow_left");
+        form.cell(navBase + NAV_NEXT_COL, hasNext ? tr("§b次へ", "§bNext") : tr("§8次へ", "§8Next"), [`§7${currentPage + 1}/${pageCount}`], "textures/ui/monitor/arrow_right");
+        form.cell(navBase + NAV_STATUS_COL, activeDef ? `§e${activeDef.label}` : tr("§7未選択", "§7None"), [
+            activeDef ? `§7${Math.floor(state.progress)}/${activeDef.cost}` : tr(`§7繰越${Math.floor(state.carry)}`, `§7Carry ${Math.floor(state.carry)}`),
         ], "minecraft:clock");
-        form.cell(navBase + NAV_SWITCH_COL, currentKind === "technology" ? "§d社会制度" : "§a研究", ["§7へ切替"],
+        form.cell(navBase + NAV_SWITCH_COL, currentKind === "technology" ? tr("§d社会制度", "§dCivics") : tr("§a研究", "§aTech"), [tr("§7へ切替", "§7Switch")],
             currentKind === "technology" ? TREE_DEFAULT_ICONS.civic : TREE_DEFAULT_ICONS.technology);
-        form.cell(navBase + NAV_LIST_COL, "§fリスト", ["§7表示"], "minecraft:book");
-        form.cell(navBase + NAV_HELP_COL, "§f凡例", ["§7見方"], "minecraft:paper");
-        form.cell(navBase + NAV_BACK_COL, "§c戻る", ["§7メニュー"], "minecraft:barrier");
+        form.cell(navBase + NAV_LIST_COL, tr("§fリスト", "§fList"), [tr("§7表示", "§7View")], "minecraft:book");
+        form.cell(navBase + NAV_HELP_COL, tr("§f凡例", "§fLegend"), [tr("§7見方", "§7Help")], "minecraft:paper");
+        form.cell(navBase + NAV_BACK_COL, tr("§c戻る", "§cBack"), [tr("§7メニュー", "§7Menu")], "minecraft:barrier");
 
         const result = await form.show(getRealPlayer(player));
         if (result.canceled || result.selection === undefined) return;
@@ -427,19 +429,19 @@ export async function openProgressTreeMenu(player, kind, page = 0) {
 async function openTreeHelp(player, kind) {
     const pointsLabel = getPointsLabel(kind);
     const body = [
-        `§f左の列ほど早く取得できる${getKindLabel(kind)}です。線は前提条件(左の項目→右の項目)を表します。`,
+        tr(`§f左の列ほど早く取得できる${getKindLabel(kind)}です。線は前提条件(左の項目→右の項目)を表します。`, `§fColumns further left are ${getKindLabel(kind)} items you can acquire earlier. Lines show prerequisites (left item -> right item).`),
         "",
-        "§a緑§f: 取得済み",
-        `§e黄§f: 進行中(いま${pointsLabel}が入っています)`,
-        "§f白§f: 前提条件を満たしていて、すぐ開始できる",
-        "§8灰§f: 前提条件がまだ足りない",
+        tr("§a緑§f: 取得済み", "§aGreen§f: Acquired"),
+        tr(`§e黄§f: 進行中(いま${pointsLabel}が入っています)`, `§eYellow§f: In progress (${pointsLabel} is going into it now)`),
+        tr("§f白§f: 前提条件を満たしていて、すぐ開始できる", "§fWhite§f: Prerequisites met, can start right away"),
+        tr("§8灰§f: 前提条件がまだ足りない", "§8Gray§f: Prerequisites not yet met"),
         "",
-        `§7・アイコンの下の数字は必要${pointsLabel}です。`,
-        "§7・緑色の線は、その前提条件を取得済みであることを表します。",
-        "§7・マスを押すと効果と前提条件が見られ、そこから開始できます。",
-        "§7・画面端で切れている線は、続きが前後のページにあります(前へ/次へ)。",
+        tr(`§7・アイコンの下の数字は必要${pointsLabel}です。`, `§7- The number under the icon is the required ${pointsLabel}.`),
+        tr("§7・緑色の線は、その前提条件を取得済みであることを表します。", "§7- A green line means that prerequisite has been acquired."),
+        tr("§7・マスを押すと効果と前提条件が見られ、そこから開始できます。", "§7- Press a cell to see its effect and prerequisites, and start it from there."),
+        tr("§7・画面端で切れている線は、続きが前後のページにあります(前へ/次へ)。", "§7- Lines cut off at the edge of the screen continue on the previous/next page (Prev/Next)."),
     ];
-    const form = new ActionFormData().title("ツリーの見方").body(body.join("\n")).button("戻る");
+    const form = new ActionFormData().title(tr("ツリーの見方", "How to Read the Tree")).body(body.join("\n")).button(tr("戻る", "Back"));
     await form.show(getRealPlayer(player));
 }
 
@@ -457,25 +459,25 @@ async function openNodeDetail(player, kind, id) {
 
     const body = [];
     switch (status) {
-        case "done": body.push("§a取得済みです。"); break;
-        case "active": body.push(`§e進行中: ${Math.floor(state.progress)}/${def.cost} ${pointsLabel}`); break;
-        case "available": body.push(`§f必要${pointsLabel}: ${def.cost} §7(繰越: ${Math.floor(state.carry)})`); break;
-        default: body.push(`§8前提条件が足りません。 必要${pointsLabel}: ${def.cost}`); break;
+        case "done": body.push(tr("§a取得済みです。", "§aAcquired.")); break;
+        case "active": body.push(tr(`§e進行中: ${Math.floor(state.progress)}/${def.cost} ${pointsLabel}`, `§eIn progress: ${Math.floor(state.progress)}/${def.cost} ${pointsLabel}`)); break;
+        case "available": body.push(tr(`§f必要${pointsLabel}: ${def.cost} §7(繰越: ${Math.floor(state.carry)})`, `§fRequired ${pointsLabel}: ${def.cost} §7(Carry: ${Math.floor(state.carry)})`)); break;
+        default: body.push(tr(`§8前提条件が足りません。 必要${pointsLabel}: ${def.cost}`, `§8Prerequisites not met. Required ${pointsLabel}: ${def.cost}`)); break;
     }
     const prerequisites = (def.prerequisites ?? []).map((prerequisite) => {
         const label = defs[prerequisite]?.label ?? prerequisite;
         return state.completed.includes(prerequisite) ? `§a${label}` : `§c${label}`;
     });
-    body.push(`§7前提条件: ${prerequisites.length > 0 ? prerequisites.join("§7・") : "なし"}`);
-    if (def.effect) body.push(`§7効果: ${def.effect}`);
+    body.push(tr(`§7前提条件: ${prerequisites.length > 0 ? prerequisites.join("§7・") : "なし"}`, `§7Prerequisites: ${prerequisites.length > 0 ? prerequisites.join("§7, ") : "None"}`));
+    if (def.effect) body.push(tr(`§7効果: ${def.effect}`, `§7Effect: ${def.effect}`));
     const unlocks = Object.keys(defs).filter(other => (defs[other].prerequisites ?? []).includes(id));
-    if (unlocks.length > 0) body.push(`§7この先: ${unlocks.map(other => defs[other].label).join("、")}`);
+    if (unlocks.length > 0) body.push(tr(`§7この先: ${unlocks.map(other => defs[other].label).join("、")}`, `§7Leads to: ${unlocks.map(other => defs[other].label).join(", ")}`));
 
     const canStart = status === "available" && !state.activeId;
     const form = new ActionFormData().title(def.label).body(body.join("\n"));
-    if (canStart) form.button(`§a${getKindLabel(kind)}を開始する`);
-    else if (status === "available") form.button("§8他の項目が進行中のため開始できません");
-    form.button("戻る");
+    if (canStart) form.button(tr(`§a${getKindLabel(kind)}を開始する`, `§aStart this ${getKindLabel(kind)}`));
+    else if (status === "available") form.button(tr("§8他の項目が進行中のため開始できません", "§8Cannot start because another item is in progress"));
+    form.button(tr("戻る", "Back"));
 
     const result = await form.show(getRealPlayer(player));
     if (result.canceled || result.selection === undefined) return false;

@@ -35,20 +35,32 @@ import { clearAllUnitModels, animateUnitModelMove } from "./unitModels.js";
 //    このファイルを import する(相互import)。実際の呼び出しは関数本体の中でのみ行われるため
 //    (モジュール評価順に依存しない)ESモジュールとして安全に解決される。詳細は bots.js を参照。
 import { startGameAuto, endTurnAuto, forceEndTurnAuto, addBot } from "./bots.js";
+import { tr, bilingual, localizeFor, sendLocalized, broadcastLocalized, setPlayerLang, getPlayerLang, LANGS } from "./i18n.js";
 
 // 💡 都市名の命名プール
 const CITY_NAMES_POOL = [
-    "ローマ", "カルタゴ", "アレクサンドリア", "アテネ", "バビロン", "スパルタ", 
-    "ペルセポリス", "テノチティトラン", "クスコ", "長安", "京都", "ロンドン", 
-    "パリ", "ベルリン", "モスクワ", "ワシントン", "イスタンブール", "カイロ",
-    "青森"
+    tr("ローマ", "Rome"), tr("カルタゴ", "Carthage"), tr("アレクサンドリア", "Alexandria"), tr("アテネ", "Athens"), tr("バビロン", "Babylon"), tr("スパルタ", "Sparta"), 
+    tr("ペルセポリス", "Persepolis"), tr("テノチティトラン", "Tenochtitlan"), tr("クスコ", "Cusco"), tr("長安", "Chang'an"), tr("京都", "Kyoto"), tr("ロンドン", "London"), 
+    tr("パリ", "Paris"), tr("ベルリン", "Berlin"), tr("モスクワ", "Moscow"), tr("ワシントン", "Washington"), tr("イスタンブール", "Istanbul"), tr("カイロ", "Cairo"),
+    tr("青森", "Aomori")
 ];
 
 function isOperator(player) {
     return player.playerPermissionLevel === PlayerPermissionLevel.Operator;
 }
 
-function reply(player, text) { player.sendMessage(text); }
+function reply(player, text) { sendLocalized(player, text); }
+
+/**
+ * `title @a ...` の言語対応版。受け手ごとの言語に解決し、各プレイヤー自身(@s)宛てに実行する。
+ * Botのダミー(runCommandが空実装)から呼ばれた場合は、従来通り演出を行わない。
+ */
+function runTitleForAll(player, command) {
+    if (player?.isBot) return;
+    for (const p of world.getAllPlayers()) {
+        p.runCommand(localizeFor(p, command).replace(/^title @a /, "title @s "));
+    }
+}
 
 /**
  * title/playsound(`@a`宛て、=全員に届く演出)は、world.sendMessage() と同じく
@@ -77,7 +89,7 @@ world.beforeEvents.chatSend.subscribe(async (ev) => {
         city.missiles = 999;
         const [cx, cz] = capitalKey.split(",");
         setTile(parseInt(cx, 10), parseInt(cz, 10), capitalTile);
-        player.sendMessage(`§c[Missile][Complete]【${city.name}】ミサイルチート発動！ (在庫: ${city.missiles}発)`);
+        reply(player, tr(`§c[Missile][Complete]【${city.name}】ミサイルチート発動！ (在庫: ${city.missiles}発)`, `§c[Missile][Complete] [${city.name}] Missile cheat activated! (Stock: ${city.missiles})`));
     }
     if (message === '.nuke') {
         ev.cancel = true;
@@ -89,65 +101,81 @@ world.beforeEvents.chatSend.subscribe(async (ev) => {
             }
             
         }
-        broadcast(`§cミサイルの嵐！`);
+        broadcast(tr(`§cミサイルの嵐！`, `§cMissile storm!`));
     }
 })
 
 function cmdHelp(player) {
     reply(player, [
-        "§6--- Civ Tactics コマンド一覧 ---",
-        "§7(スラッシュコマンド入力時、コマンド名・引数はタブ補完/候補表示が効きます)",
-        "§e/civ:generate <幅> <高さ> §f: マップ生成(OPのみ)",
-        "§e/civ:join §f: ゲームに参加",
-        "§d/civ:joinall §f: ワールドにいる全プレイヤーを一括で参加待機状態にする(OPのみ)",
-        "§e/civ:start §f: ゲーム開始(OPのみ)",
-        "§c/civ:end §f: ゲームをリセット(OPのみ)",
-        "§e/civ:endturn §f: 自分のターンを終了",
-        "§e/civ:forceendturn §f: (OP専用) 手番を強制的にスキップする(応答不能なプレイヤー対策)",
-        "§e/civ:claim §f: 周囲の土地を領有 (コスト: 人口1)",
-        "§e/civ:buyrights §f: 開拓権を獲得 (コスト: 首都人口2)",
-        "§e/civ:settle §f: 都市を建設 (コスト: 開拓権x1)",
-        "§e/civ:build <worker|warrior|spearman|pikeman|archer|battleship|horseman|knight|tank|swordsman|musketman|modernInfantry|catapult|cannon|artillery|crossbowman|machineGunner|cruiser|dreadnought|uoooo|airRecon|airDefense|fighter|bomber|missile|tradingPost|granary|obelisk|market|trainingGround|wall|antiAir|capital|reactorRestart> §f: 生産を開始(航空ユニットはマスではなく航空基地に配置される。§航空戦)",
-        "§c/civ:cancelbuild §f: 進行中の生産を中止(蓄積分は次に引き継ぎ)",
-        "§6/civ:rushbuy §f: 進行中の生産をゴールドで即時購入(必要ゴールド = 残り必要生産力×3)",
-        "§6/civ:giftgold <国家ID> <金額> §f: 他国家にゴールドを贈与する",
-        "§e/civ:chop §f: 森林を伐採して住宅上限+1",
-        "§e/civ:install <quarry|blacksmith|harbor|pasture|camp|plantation|meteorCraterMine|airstrip> §f: 足元の空き領有マスに施設を設置(労働者の行動回数を1消費)",
-        "§e/civ:district <sacredSite|industrialZone|campus> §f: 足元の空き領有マスに区域の建設を開始(帰属都市の生産力を使用)",
-        "§e/civ:districtbuilding <shrine|library|cathedral|workshop|factory|coalPowerPlant|oilPowerPlant|nuclearPowerPlant|airport> §f: 足元の区域に専用の建造物を建設開始(帰属都市の生産力を使用)",
-        "§e/civ:foundreligion §f: 宗教を創始する(国家全体の信仰力100以上、かつ聖地が必要)",
-        "§e/civ:renamereligion <名前> §f: 創始した宗教の名前を変更する",
-        "§e/civ:buyreligious <missionary|apostle|inquisitor> §f: 都市の信仰力を使って宗教ユニットを購入(社/大聖堂/審問の開始が必要。購入するたびにコスト+30)",
-        "§c/civ:launch <x> <z> §f: 指定マスへミサイルを発射",
-        "§e/civ:info §f: 現在の情報を表示",
-        "§e/civ:menu §f: メニューを開く",
-        "§d/civ:addciv [名前] §f: ソロテスト用の国家を追加(OPのみ)",
-        "§d/civ:addbot [名前] §f: Botを追加し、ゲーム開始前であれば即座に参加させる(OPのみ)",
-        "§d/civ:switchciv [番号] §f: 操作中の国家を切り替える",
-        "§d/civ:civs §f: 操作できる国家の一覧を表示",
+        tr("§6--- Civ Tactics コマンド一覧 ---", "§6--- Civ Tactics Commands ---"),
+        tr("§7(スラッシュコマンド入力時、コマンド名・引数はタブ補完/候補表示が効きます)", "§7(When typing slash commands, command names and arguments support tab completion/suggestions)"),
+        tr("§e/civ:generate <幅> <高さ> §f: マップ生成(OPのみ)", "§e/civ:generate <width> <height> §f: Generate the map (OP only)"),
+        tr("§e/civ:join §f: ゲームに参加", "§e/civ:join §f: Join the game"),
+        tr("§d/civ:joinall §f: ワールドにいる全プレイヤーを一括で参加待機状態にする(OPのみ)", "§d/civ:joinall §f: Put every player in the world on the waiting list at once (OP only)"),
+        tr("§e/civ:start §f: ゲーム開始(OPのみ)", "§e/civ:start §f: Start the game (OP only)"),
+        tr("§c/civ:end §f: ゲームをリセット(OPのみ)", "§c/civ:end §f: Reset the game (OP only)"),
+        tr("§e/civ:endturn §f: 自分のターンを終了", "§e/civ:endturn §f: End your turn"),
+        tr("§e/civ:forceendturn §f: (OP専用) 手番を強制的にスキップする(応答不能なプレイヤー対策)", "§e/civ:forceendturn §f: (OP only) Force-skip the current turn (for unresponsive players)"),
+        tr("§e/civ:claim §f: 周囲の土地を領有 (コスト: 人口1)", "§e/civ:claim §f: Claim nearby land (cost: 1 population)"),
+        tr("§e/civ:buyrights §f: 開拓権を獲得 (コスト: 首都人口2)", "§e/civ:buyrights §f: Acquire a settling right (cost: 2 capital population)"),
+        tr("§e/civ:settle §f: 都市を建設 (コスト: 開拓権x1)", "§e/civ:settle §f: Found a city (cost: 1 settling right)"),
+        tr("§e/civ:build <worker|warrior|spearman|pikeman|archer|battleship|horseman|knight|tank|swordsman|musketman|modernInfantry|catapult|cannon|artillery|crossbowman|machineGunner|cruiser|dreadnought|uoooo|airRecon|airDefense|fighter|bomber|missile|tradingPost|granary|obelisk|market|trainingGround|wall|antiAir|capital|reactorRestart> §f: 生産を開始(航空ユニットはマスではなく航空基地に配置される。§航空戦)", "§e/civ:build <worker|warrior|spearman|pikeman|archer|battleship|horseman|knight|tank|swordsman|musketman|modernInfantry|catapult|cannon|artillery|crossbowman|machineGunner|cruiser|dreadnought|uoooo|airRecon|airDefense|fighter|bomber|missile|tradingPost|granary|obelisk|market|trainingGround|wall|antiAir|capital|reactorRestart> §f: Start production (air units are placed in the airbase, not on a tile. See Air Combat)"),
+        tr("§c/civ:cancelbuild §f: 進行中の生産を中止(蓄積分は次に引き継ぎ)", "§c/civ:cancelbuild §f: Cancel current production (accumulated progress carries over)"),
+        tr("§6/civ:rushbuy §f: 進行中の生産をゴールドで即時購入(必要ゴールド = 残り必要生産力×3)", "§6/civ:rushbuy §f: Buy current production instantly with gold (gold needed = remaining production x3)"),
+        tr("§6/civ:giftgold <国家ID> <金額> §f: 他国家にゴールドを贈与する", "§6/civ:giftgold <civ ID> <amount> §f: Gift gold to another civ"),
+        tr("§e/civ:chop §f: 森林を伐採して住宅上限+1", "§e/civ:chop §f: Chop a forest for +1 housing"),
+        tr("§e/civ:install <quarry|blacksmith|harbor|pasture|camp|plantation|meteorCraterMine|airstrip> §f: 足元の空き領有マスに施設を設置(労働者の行動回数を1消費)", "§e/civ:install <quarry|blacksmith|harbor|pasture|camp|plantation|meteorCraterMine|airstrip> §f: Build a facility on the empty owned tile under you (uses 1 worker action)"),
+        tr("§e/civ:district <sacredSite|industrialZone|campus> §f: 足元の空き領有マスに区域の建設を開始(帰属都市の生産力を使用)", "§e/civ:district <sacredSite|industrialZone|campus> §f: Start building a district on the empty owned tile under you (uses the owning city's production)"),
+        tr("§e/civ:districtbuilding <shrine|library|cathedral|workshop|factory|coalPowerPlant|oilPowerPlant|nuclearPowerPlant|airport> §f: 足元の区域に専用の建造物を建設開始(帰属都市の生産力を使用)", "§e/civ:districtbuilding <shrine|library|cathedral|workshop|factory|coalPowerPlant|oilPowerPlant|nuclearPowerPlant|airport> §f: Start a district building in the district under you (uses the owning city's production)"),
+        tr("§e/civ:foundreligion §f: 宗教を創始する(国家全体の信仰力100以上、かつ聖地が必要)", "§e/civ:foundreligion §f: Found a religion (requires 100+ faith across your civ and a Holy Site)"),
+        tr("§e/civ:renamereligion <名前> §f: 創始した宗教の名前を変更する", "§e/civ:renamereligion <name> §f: Rename the religion you founded"),
+        tr("§e/civ:buyreligious <missionary|apostle|inquisitor> §f: 都市の信仰力を使って宗教ユニットを購入(社/大聖堂/審問の開始が必要。購入するたびにコスト+30)", "§e/civ:buyreligious <missionary|apostle|inquisitor> §f: Buy a religious unit with city faith (requires a Shrine/Cathedral/Inquisition. Cost +30 per purchase)"),
+        tr("§c/civ:launch <x> <z> §f: 指定マスへミサイルを発射", "§c/civ:launch <x> <z> §f: Launch a missile at a tile"),
+        tr("§e/civ:info §f: 現在の情報を表示", "§e/civ:info §f: Show current info"),
+        tr("§e/civ:menu §f: メニューを開く", "§e/civ:menu §f: Open the menu"),
+        tr("§d/civ:addciv [名前] §f: ソロテスト用の国家を追加(OPのみ)", "§d/civ:addciv [name] §f: Add a civ for solo testing (OP only)"),
+        tr("§d/civ:addbot [名前] §f: Botを追加し、ゲーム開始前であれば即座に参加させる(OPのみ)", "§d/civ:addbot [name] §f: Add a Bot and have it join right away if the game hasn't started (OP only)"),
+        tr("§d/civ:switchciv [番号] §f: 操作中の国家を切り替える", "§d/civ:switchciv [number] §f: Switch the civ you control"),
+        tr("§d/civ:civs §f: 操作できる国家の一覧を表示", "§d/civ:civs §f: List the civs you can control"),
+        tr("§b/civ:lang [ja|en] §f: 表示言語を切り替える(自分だけに反映)", "§b/civ:lang [ja|en] §f: Change your display language (only affects you)"),
     ].join("\n"));
 }
 
+/**
+ * 表示言語(i18n.js)の切り替え。プレイヤー本人の設定なので、操作中の仮想国家に関係なく実プレイヤーに保存する。
+ * 引数を省略した場合は日本語/英語を交互に切り替える。
+ */
+export function cmdSetLanguage(realPlayer, lang) {
+    const requested = typeof lang === "string" ? lang.trim().toLowerCase() : "";
+    const next = requested || (getPlayerLang(realPlayer) === "en" ? "ja" : "en");
+    if (!LANGS.includes(next)) {
+        reply(realPlayer, tr(`§c不明な言語です: ${requested} (ja または en を指定してください)`, `§cUnknown language: ${requested} (use ja or en)`));
+        return;
+    }
+    setPlayerLang(realPlayer, next);
+    reply(realPlayer, tr("§a表示言語を日本語に切り替えました。", "§aDisplay language set to English."));
+}
+
 function cmdEndGame(player) {
-    if (!isOperator(player)) { reply(player, "§cこのコマンドはOPのみ実行できます。"); return; }
+    if (!isOperator(player)) { reply(player, tr("§cこのコマンドはOPのみ実行できます。", "§cOnly OPs can run this command.")); return; }
     // 💡 ゲームリセットは勝利メッセージ同様、行動ログの表示設定(logsEnabled)に関わらず
-    //    常に表示する(broadcast()を使わずworld.sendMessage()を直接呼ぶ)。
-    world.sendMessage(endGame(getRealPlayer(player).name).message);
+    //    常に表示する(broadcast()を使わずbroadcastLocalized()を直接呼ぶ)。
+    broadcastLocalized(endGame(getRealPlayer(player).name).message);
 }
 
 /** ソロテスト用に、OPが自分で操作できる国家をもう一つ追加する。 */
 function cmdAddCiv(realPlayer, name) {
-    if (!isOperator(realPlayer)) { reply(realPlayer, "§cこのコマンドはOPのみ実行できます。"); return; }
+    if (!isOperator(realPlayer)) { reply(realPlayer, tr("§cこのコマンドはOPのみ実行できます。", "§cOnly OPs can run this command.")); return; }
     const turn = getTurnState();
-    if (turn.started) { reply(realPlayer, "§cゲーム開始後は国家を追加できません。ゲーム開始前に追加してください。"); return; }
+    if (turn.started) { reply(realPlayer, tr("§cゲーム開始後は国家を追加できません。ゲーム開始前に追加してください。", "§cCivs cannot be added after the game has started. Add them before starting.")); return; }
 
     const civ = addVirtualCiv(realPlayer, name);
-    reply(realPlayer, `§aテスト国家【${civ.name}】を追加しました。§e/civ:switchciv§aで操作を切り替え、§e/civ:join§aで参加させてください。`);
+    reply(realPlayer, tr(`§aテスト国家【${civ.name}】を追加しました。§e/civ:switchciv§aで操作を切り替え、§e/civ:join§aで参加させてください。`, `§aAdded test civ [${civ.name}]. Switch to it with §e/civ:switchciv§a and have it join with §e/civ:join§a.`));
 }
 
 /** 🛠 OP用: Botを追加し、ゲーム開始前であれば即座に参加させる。 */
 function cmdAddBot(realPlayer, name) {
-    if (!isOperator(realPlayer)) { reply(realPlayer, "§cこのコマンドはOPのみ実行できます。"); return; }
+    if (!isOperator(realPlayer)) { reply(realPlayer, tr("§cこのコマンドはOPのみ実行できます。", "§cOnly OPs can run this command.")); return; }
     const result = addBot(realPlayer, name);
     reply(realPlayer, result.message);
 }
@@ -155,7 +183,7 @@ function cmdAddBot(realPlayer, name) {
 /** 操作中の国家を切り替える(自分自身、または自分が追加したテスト国家のみ)。 */
 function cmdSwitchCiv(realPlayer, arg) {
     const civs = getControllableCivs(realPlayer);
-    if (civs.length <= 1) { reply(realPlayer, "§c切り替えられる国家がありません。§e/civ:addciv§cでテスト国家を追加してください。"); return; }
+    if (civs.length <= 1) { reply(realPlayer, tr("§c切り替えられる国家がありません。§e/civ:addciv§cでテスト国家を追加してください。", "§cThere are no civs to switch to. Add a test civ with §e/civ:addciv§c.")); return; }
 
     let target = null;
     if (arg) {
@@ -166,15 +194,15 @@ function cmdSwitchCiv(realPlayer, arg) {
     if (!target) {
         const activeId = getActiveCivId(realPlayer);
         reply(realPlayer, [
-            "§e操作中の国家を切り替えます。番号を指定してください(例: /civ:switchciv 2):",
-            ...civs.map((c, i) => `${i + 1}. ${c.name}${c.id === activeId ? " §a(操作中)" : ""}${c.isVirtual ? " §7(テスト国家)" : ""}`),
+            tr("§e操作中の国家を切り替えます。番号を指定してください(例: /civ:switchciv 2):", "§eSwitch the civ you control. Specify a number (e.g. /civ:switchciv 2):"),
+            ...civs.map((c, i) => tr(`${i + 1}. ${c.name}${c.id === activeId ? " §a(操作中)" : ""}${c.isVirtual ? " §7(テスト国家)" : ""}`, `${i + 1}. ${c.name}${c.id === activeId ? " §a(controlling)" : ""}${c.isVirtual ? " §7(test civ)" : ""}`)),
         ].join("\n"));
         return;
     }
 
     const result = setActiveCivId(realPlayer, target.id);
     if (!result.ok) { reply(realPlayer, result.message); return; }
-    reply(realPlayer, `§a操作中の国家を【${target.name}】に切り替えました。`);
+    reply(realPlayer, tr(`§a操作中の国家を【${target.name}】に切り替えました。`, `§aNow controlling [${target.name}].`));
 }
 
 /** 操作できる国家の一覧を表示する。 */
@@ -182,8 +210,8 @@ function cmdListCivs(realPlayer) {
     const civs = getControllableCivs(realPlayer);
     const activeId = getActiveCivId(realPlayer);
     reply(realPlayer, [
-        "§e--- 操作できる国家一覧 ---",
-        ...civs.map((c, i) => `${i + 1}. ${c.name}${c.id === activeId ? " §a(操作中)" : ""}${c.isVirtual ? " §7(テスト国家)" : ""}`),
+        tr("§e--- 操作できる国家一覧 ---", "§e--- Controllable Civs ---"),
+        ...civs.map((c, i) => tr(`${i + 1}. ${c.name}${c.id === activeId ? " §a(操作中)" : ""}${c.isVirtual ? " §7(テスト国家)" : ""}`, `${i + 1}. ${c.name}${c.id === activeId ? " §a(controlling)" : ""}${c.isVirtual ? " §7(test civ)" : ""}`)),
     ].join("\n"));
 }
 
@@ -194,7 +222,7 @@ export function cmdRenameCity(player, tx, tz, newName) {
 
     if (!tile || !tile.city) return;
     if (tile.ownerId !== player.id) {
-        player.sendMessage("§c[Fail] 自分の都市の名前しか変更できません。");
+        reply(player, tr("§c[Fail] 自分の都市の名前しか変更できません。", "§c[Fail] You can only rename your own cities."));
         return;
     }
 
@@ -202,7 +230,7 @@ export function cmdRenameCity(player, tx, tz, newName) {
     tile.city.name = newName;
     setTile(tx, tz, tile);
 
-    broadcast(`§e[Rename] 【都市改名】${player.name} が【${oldName}】の名前を【${newName}】に変更しました！`);
+    broadcast(tr(`§e[Rename] 【都市改名】${player.name} が【${oldName}】の名前を【${newName}】に変更しました！`, `§e[Rename] [City Renamed] ${player.name} renamed [${oldName}] to [${newName}]!`));
 }
 
 /**
@@ -257,7 +285,7 @@ function placePlayerBannerAtCenter(dimension, tx, tz, config, playerId, isCapita
 }
 
 function cmdGenerate(player, args) {
-    if (!isOperator(player)) { reply(player, "§cこのコマンドはOPのみ実行できます。"); return; }
+    if (!isOperator(player)) { reply(player, tr("§cこのコマンドはOPのみ実行できます。", "§cOnly OPs can run this command.")); return; }
     const width = Math.max(1, Math.min(100, parseInt(args[0] ?? "10", 10) || 10));
     const height = Math.max(1, Math.min(100, parseInt(args[1] ?? "10", 10) || 10));
 
@@ -285,7 +313,7 @@ function cmdGenerate(player, args) {
     );
     const useTickingArea = farthestBlocks > ASSUMED_SIMULATION_RANGE_BLOCKS;
 
-    reply(player, `§aマップ生成を開始します... (${width} x ${height} マス)${useTickingArea ? " §7(シミュレーション範囲外のため、生成中のみ一時的にtickingareaを使用します。安定性重視のため通常より時間がかかります)" : ""}`);
+    reply(player, tr(`§aマップ生成を開始します... (${width} x ${height} マス)${useTickingArea ? " §7(シミュレーション範囲外のため、生成中のみ一時的にtickingareaを使用します。安定性重視のため通常より時間がかかります)" : ""}`, `§aStarting map generation... (${width} x ${height} tiles)${useTickingArea ? " §7(Temporarily using tickingareas during generation because the map exceeds the simulation range. This takes longer than usual for stability)" : ""}`));
 
     const tiles = {};
     generateMap(dimension, { ...config, seed: Date.now(), useTickingArea, genSettings: getMapGenSettings() }, (tx, tz, type, resource, foodYield, productionYield) => {
@@ -295,15 +323,15 @@ function cmdGenerate(player, args) {
         const failedTiles = result?.failedTiles ?? [];
         if (failedTiles.length > 0) {
             const coordText = failedTiles.slice(0, 10).map(f => `(${f.tx},${f.tz})`).join(", ");
-            const moreText = failedTiles.length > 10 ? ` 他${failedTiles.length - 10}箇所` : "";
-            broadcast(`§eマップ生成が完了しました(ただし${failedTiles.length}箇所で地形ブロックの反映を確認できませんでした: ${coordText}${moreText})。データ上は登録済みなので、見た目が気になる場合は該当マスを手動で修正してください。`);
+            const moreText = failedTiles.length > 10 ? tr(` 他${failedTiles.length - 10}箇所`, ` and ${failedTiles.length - 10} more`) : "";
+            broadcast(tr(`§eマップ生成が完了しました(ただし${failedTiles.length}箇所で地形ブロックの反映を確認できませんでした: ${coordText}${moreText})。データ上は登録済みなので、見た目が気になる場合は該当マスを手動で修正してください。`, `§eMap generation finished (but terrain blocks could not be confirmed at ${failedTiles.length} locations: ${coordText}${moreText}). They are registered in the data, so fix those tiles manually if the visuals bother you.`));
         } else {
-            broadcast("§a=== マップ生成が完了しました! ===");
+            broadcast(tr("§a=== マップ生成が完了しました! ===", "§a=== Map generation complete! ==="));
         }
     }).catch((e) => {
         // 💡 生成中に想定外のエラーが起きても、それまでに出来ているタイルは保存しておく
         setTiles(tiles);
-        world.sendMessage(`§cマップ生成中にエラーが発生しました。生成済みの範囲まで保存しています: ${e}`);
+        broadcastLocalized(tr(`§cマップ生成中にエラーが発生しました。生成済みの範囲まで保存しています: ${e}`, `§cAn error occurred during map generation. Progress so far has been saved: ${e}`));
     });
 }
 
@@ -311,16 +339,16 @@ function cmdJoin(player) { reply(player, joinGame(player).message); }
 
 /** 🛠 OP用: ワールドに今いる全プレイヤーを一括で参加待機状態にする(各自が /civ:join する手間を省く)。 */
 export function cmdJoinAll(player) {
-    if (!isOperator(player)) { reply(player, "§cこのコマンドはOPのみ実行できます。"); return; }
+    if (!isOperator(player)) { reply(player, tr("§cこのコマンドはOPのみ実行できます。", "§cOnly OPs can run this command.")); return; }
     const turn = getTurnState();
-    if (turn.started) { reply(player, "§cゲーム進行中です。ゲームをリセットしてから実行してください。"); return; }
+    if (turn.started) { reply(player, tr("§cゲーム進行中です。ゲームをリセットしてから実行してください。", "§cThe game is in progress. Reset the game before running this.")); return; }
 
     let joined = 0, alreadyJoined = 0;
     for (const p of world.getAllPlayers()) {
         const result = joinGame(p);
         if (result.ok) joined++; else alreadyJoined++;
     }
-    broadcast(`§a[Civ Tactics] ワールドにいる${joined}人のプレイヤーを参加待機状態にしました。§7(既に参加済み: ${alreadyJoined}人)`);
+    broadcast(tr(`§a[Civ Tactics] ワールドにいる${joined}人のプレイヤーを参加待機状態にしました。§7(既に参加済み: ${alreadyJoined}人)`, `§a[Civ Tactics] Put ${joined} players in the world on the waiting list. §7(Already joined: ${alreadyJoined})`));
 }
 
 // 💡 ゲーム開始・ターン終了・強制ターン終了は、いずれもbots.jsのAuto版(startGameAuto等)を
@@ -331,21 +359,21 @@ function cmdEndTurn(player) { const result = endTurnAuto(player); if (!result.ok
 
 /** 🛠 OP用: 現在の手番を強制的にスキップする(手番のプレイヤーが応答不能な場合の保険)。 */
 function cmdForceEndTurn(player) {
-    if (!isOperator(player)) { reply(player, "§cこのコマンドはOPのみ実行できます。"); return; }
+    if (!isOperator(player)) { reply(player, tr("§cこのコマンドはOPのみ実行できます。", "§cOnly OPs can run this command.")); return; }
     const result = forceEndTurnAuto();
     if (!result.ok) reply(player, result.message);
 }
 
 export function cmdBuyRights(player) {
-    if (!isPlayersTurn(player)) { reply(player, "§cあなたのターンではありません。"); return; }
+    if (!isPlayersTurn(player)) { reply(player, tr("§cあなたのターンではありません。", "§cIt's not your turn.")); return; }
     const allTiles = getTiles();
     let capitalKey = null;
     for (const key in allTiles) {
         if (allTiles[key].ownerId === player.id && allTiles[key].city && allTiles[key].city.isCapital) { capitalKey = key; break; }
     }
-    if (!capitalKey) { reply(player, "§c首都が存在しません。"); return; }
+    if (!capitalKey) { reply(player, tr("§c首都が存在しません。", "§cYou have no capital.")); return; }
     const capitalTile = allTiles[capitalKey];
-    if (capitalTile.city.population < 3) { reply(player, "§c首都の人口が足りません(人口3以上必要)。"); return; }
+    if (capitalTile.city.population < 3) { reply(player, tr("§c首都の人口が足りません(人口3以上必要)。", "§cYour capital's population is too low (3+ required).")); return; }
 
     capitalTile.city.population -= 2;
     const [cx, cz] = capitalKey.split(",");
@@ -356,21 +384,21 @@ export function cmdBuyRights(player) {
     turn.playerRights[player.id] = (turn.playerRights[player.id] ?? 0) + 1;
     setTurnState(turn);
 
-    reply(player, `§a[Complete] 首都の人口を2消費し、開拓権を獲得しました！(ストック: ${turn.playerRights[player.id]}回)`);
+    reply(player, tr(`§a[Complete] 首都の人口を2消費し、開拓権を獲得しました！(ストック: ${turn.playerRights[player.id]}回)`, `§a[Complete] Spent 2 capital population and acquired a settling right! (Stock: ${turn.playerRights[player.id]})`));
 }
 
 export function cmdClaim(player) {
     const config = getMapConfig();
-    if (!config) { reply(player, "§cマップ未生成です。"); return; }
-    if (!isPlayersTurn(player)) { reply(player, "§c手番ではありません。"); return; }
+    if (!config) { reply(player, tr("§cマップ未生成です。", "§cThe map has not been generated.")); return; }
+    if (!isPlayersTurn(player)) { reply(player, tr("§c手番ではありません。", "§cIt's not your turn.")); return; }
     
     const { tx, tz } = worldToTile(config, Math.floor(player.location.x), Math.floor(player.location.z));
-    if (tx < 0 || tz < 0 || tx >= config.width || tz >= config.height) { reply(player, "§c範囲外です。"); return; }
+    if (tx < 0 || tz < 0 || tx >= config.width || tz >= config.height) { reply(player, tr("§c範囲外です。", "§cOut of range.")); return; }
     
     const tile = getTile(tx, tz);
-    if (!tile) { reply(player, "§cマス情報がありません。"); return; }
-    if (tile.ownerId) { reply(player, `§cこのマスは既に ${tile.ownerName} の領地です。`); return; }
-    if (tile.combatUnit && tile.combatUnit.ownerId !== player.id) { reply(player, "§cこのマスには他国の戦闘ユニットがいるため領有できません。"); return; }
+    if (!tile) { reply(player, tr("§cマス情報がありません。", "§cNo tile data.")); return; }
+    if (tile.ownerId) { reply(player, tr(`§cこのマスは既に ${tile.ownerName} の領地です。`, `§cThis tile is already territory of ${tile.ownerName}.`)); return; }
+    if (tile.combatUnit && tile.combatUnit.ownerId !== player.id) { reply(player, tr("§cこのマスには他国の戦闘ユニットがいるため領有できません。", "§cThis tile cannot be claimed because a foreign combat unit is on it.")); return; }
 
     const allTiles = getTiles();
     let hasNeighbor = false;
@@ -383,7 +411,7 @@ export function cmdClaim(player) {
         if (hasNeighbor) break;
     }
 
-    if (!hasNeighbor) { reply(player, "§c領有エラー: 自分の都市または領地の周囲8マス以内しか領有できません。"); return; }
+    if (!hasNeighbor) { reply(player, tr("§c領有エラー: 自分の都市または領地の周囲8マス以内しか領有できません。", "§cClaim error: You can only claim within 8 tiles around your own cities or territory.")); return; }
 
     let minDist = Infinity;
     let nearestCityKeys = [];
@@ -397,7 +425,7 @@ export function cmdClaim(player) {
         }
     }
 
-    if (nearestCityKeys.length === 0) { reply(player, "§cコストを支払うための都市が存在しません。"); return; }
+    if (nearestCityKeys.length === 0) { reply(player, tr("§cコストを支払うための都市が存在しません。", "§cThere is no city to pay the cost.")); return; }
 
     let targetCityKey = nearestCityKeys[0];
     if (nearestCityKeys.length > 1) {
@@ -424,7 +452,7 @@ export function cmdClaim(player) {
 
     const sourceCityTile = allTiles[targetCityKey];
     if (sourceCityTile.city.population < 2) {
-        reply(player, `§c領有コスト不足: 最寄り都市 の人口が足りません(人口2以上必要)。`);
+        reply(player, tr(`§c領有コスト不足: 最寄り都市 の人口が足りません(人口2以上必要)。`, `§cNot enough to claim: the nearest city's population is too low (2+ required).`));
         return;
     }
 
@@ -436,7 +464,7 @@ export function cmdClaim(player) {
 
     broadcastEffect(() => {
         player.runCommand(`title @a title §a${player.name}`);
-        player.runCommand(`title @a subtitle §fマス (${tx}, ${tz}) を領有！`);
+        runTitleForAll(player, tr(`title @a subtitle §fマス (${tx}, ${tz}) を領有！`, `title @a subtitle §fClaimed tile (${tx}, ${tz})!`));
     });
 
     const dimension = player.dimension;
@@ -451,7 +479,7 @@ export function cmdClaim(player) {
     placePlayerBannerAtCenter(dimension, tx, tz, config, player.id);
 
     broadcastEffect(() => player.runCommand(`playsound random.levelup @a ${player.location.x} ${player.location.y} ${player.location.z}`));
-    broadcast(`§a${player.name} が (${tx}, ${tz}) を領有！ [最寄り都市(${sourceCityTile.city.name})の人口を1消費]`);
+    broadcast(tr(`§a${player.name} が (${tx}, ${tz}) を領有！ [最寄り都市(${sourceCityTile.city.name})の人口を1消費]`, `§a${player.name} claimed (${tx}, ${tz})! [Spent 1 population of the nearest city (${sourceCityTile.city.name})]`));
 }
 
 /**
@@ -464,16 +492,16 @@ export function cmdClaim(player) {
  */
 export function cmdStartProduction(player, productionId) {
     const config = getMapConfig();
-    if (!config) { reply(player, "§cマップ未生成です。"); return { ok: false }; }
-    if (!isPlayersTurn(player)) { reply(player, "§cあなたのターンではありません。"); return { ok: false }; }
+    if (!config) { reply(player, tr("§cマップ未生成です。", "§cThe map has not been generated.")); return { ok: false }; }
+    if (!isPlayersTurn(player)) { reply(player, tr("§cあなたのターンではありません。", "§cIt's not your turn.")); return { ok: false }; }
 
     const def = PRODUCTION_DEFS[productionId];
-    if (!def) { reply(player, "§c不明な生産物です。"); return { ok: false }; }
+    if (!def) { reply(player, tr("§c不明な生産物です。", "§cUnknown production item.")); return { ok: false }; }
 
     const { tx, tz } = worldToTile(config, Math.floor(player.location.x), Math.floor(player.location.z));
     const tile = getTile(tx, tz);
-    if (!tile || !tile.city) { reply(player, "§cここにあなたの都市はありません。"); return { ok: false }; }
-    if (tile.ownerId !== player.id) { reply(player, "§cこの都市の所有権がありません。"); return { ok: false }; }
+    if (!tile || !tile.city) { reply(player, tr("§cここにあなたの都市はありません。", "§cYou have no city here.")); return { ok: false }; }
+    if (tile.ownerId !== player.id) { reply(player, tr("§cこの都市の所有権がありません。", "§cYou don't own this city.")); return { ok: false }; }
 
     const check = canStartProduction(tile.city, productionId, tile, player, `${tx},${tz}`, getTiles());
     if (!check.ok) { reply(player, check.message); return { ok: false }; }
@@ -489,8 +517,8 @@ export function cmdStartProduction(player, productionId) {
     const estTurns = production > 0 ? Math.ceil(remaining / production) : "--";
 
     broadcast(
-        `§e${def.icon} ${player.name} が都市【${tile.city.name}】で【${def.label}】の生産を開始しました！` +
-        ` (必要生産力: ${tile.city.production.cost}、現在の生産力: [Prod]x${production}、予測: 約${estTurns}ターン)`
+        tr(`§e${def.icon} ${player.name} が都市【${tile.city.name}】で【${def.label}】の生産を開始しました！`, `§e${def.icon} ${player.name} started producing [${def.label}] in the city [${tile.city.name}]!`) +
+        tr(` (必要生産力: ${tile.city.production.cost}、現在の生産力: [Prod]x${production}、予測: 約${estTurns}ターン)`, ` (Production needed: ${tile.city.production.cost}, current production: [Prod]x${production}, estimate: about ${estTurns} turns)`)
     );
     return { ok: true };
 }
@@ -500,16 +528,16 @@ export function cmdStartProduction(player, productionId) {
  */
 export function cmdCancelProduction(player) {
     const config = getMapConfig();
-    if (!config) { reply(player, "§cマップ未生成です。"); return { ok: false }; }
-    if (!isPlayersTurn(player)) { reply(player, "§cあなたのターンではありません。"); return { ok: false }; }
+    if (!config) { reply(player, tr("§cマップ未生成です。", "§cThe map has not been generated.")); return { ok: false }; }
+    if (!isPlayersTurn(player)) { reply(player, tr("§cあなたのターンではありません。", "§cIt's not your turn.")); return { ok: false }; }
 
     const { tx, tz } = worldToTile(config, Math.floor(player.location.x), Math.floor(player.location.z));
     const tile = getTile(tx, tz);
-    if (!tile || !tile.city) { reply(player, "§cここにあなたの都市はありません。"); return { ok: false }; }
-    if (tile.ownerId !== player.id) { reply(player, "§cこの都市の所有権がありません。"); return { ok: false }; }
+    if (!tile || !tile.city) { reply(player, tr("§cここにあなたの都市はありません。", "§cYou have no city here.")); return { ok: false }; }
+    if (tile.ownerId !== player.id) { reply(player, tr("§cこの都市の所有権がありません。", "§cYou don't own this city.")); return { ok: false }; }
 
     const cancelled = cancelProduction(tile.city);
-    if (!cancelled) { reply(player, "§c現在、生産中の物がありません。"); return { ok: false }; }
+    if (!cancelled) { reply(player, tr("§c現在、生産中の物がありません。", "§cNothing is being produced right now.")); return { ok: false }; }
 
     setTile(tx, tz, tile);
 
@@ -518,7 +546,7 @@ export function cmdCancelProduction(player) {
     //    ようにする(civIdが一致する場合のみ解放。念のための整合性チェック)。
     if (def?.isWonder) releaseWonder(cancelled.id, player.id);
     const label = def?.label ?? cancelled.id;
-    broadcast(`§7[Stop] ${player.name} が都市【${tile.city.name}】の【${label}】の生産を中止しました。(蓄積生産力 ${cancelled.progress} は次の生産へ引き継がれます)`);
+    broadcast(tr(`§7[Stop] ${player.name} が都市【${tile.city.name}】の【${label}】の生産を中止しました。(蓄積生産力 ${cancelled.progress} は次の生産へ引き継がれます)`, `§7[Stop] ${player.name} cancelled production of [${label}] in the city [${tile.city.name}]. (Accumulated production ${cancelled.progress} carries over to the next item)`));
     return { ok: true };
 }
 
@@ -530,24 +558,24 @@ export function cmdCancelProduction(player) {
  */
 export function cmdRushBuyProduction(player) {
     const config = getMapConfig();
-    if (!config) { reply(player, "§cマップ未生成です。"); return { ok: false }; }
-    if (!isPlayersTurn(player)) { reply(player, "§cあなたのターンではありません。"); return { ok: false }; }
+    if (!config) { reply(player, tr("§cマップ未生成です。", "§cThe map has not been generated.")); return { ok: false }; }
+    if (!isPlayersTurn(player)) { reply(player, tr("§cあなたのターンではありません。", "§cIt's not your turn.")); return { ok: false }; }
 
     const { tx, tz } = worldToTile(config, Math.floor(player.location.x), Math.floor(player.location.z));
     const tile = getTile(tx, tz);
-    if (!tile || !tile.city) { reply(player, "§cここにあなたの都市はありません。"); return { ok: false }; }
-    if (tile.ownerId !== player.id) { reply(player, "§cこの都市の所有権がありません。"); return { ok: false }; }
-    if (!tile.city.production) { reply(player, "§c現在、生産中の物がありません。"); return { ok: false }; }
+    if (!tile || !tile.city) { reply(player, tr("§cここにあなたの都市はありません。", "§cYou have no city here.")); return { ok: false }; }
+    if (tile.ownerId !== player.id) { reply(player, tr("§cこの都市の所有権がありません。", "§cYou don't own this city.")); return { ok: false }; }
+    if (!tile.city.production) { reply(player, tr("§c現在、生産中の物がありません。", "§cNothing is being produced right now.")); return { ok: false }; }
 
     const remaining = Math.max(0, tile.city.production.cost - tile.city.production.progress);
     // 💡 (バグ修正) 蓄積済みの生産力が既にコスト以上(remaining=0)の場合、goldCostも0になり
     //    「無料で即時購入できてしまう」うえ、実際には自然完了を待つだけなのに「購入した」と
     //    誤った放送が流れていた。既に完了間近ならそもそも購入の必要が無いとして弾く。
-    if (remaining <= 0) { reply(player, "§cこの生産は既に完了間近のため、購入の必要はありません。"); return { ok: false }; }
+    if (remaining <= 0) { reply(player, tr("§cこの生産は既に完了間近のため、購入の必要はありません。", "§cThis production is almost complete, so there is no need to buy it.")); return { ok: false }; }
     const goldCost = Math.ceil(remaining * RUSH_BUY_GOLD_PER_PRODUCTION);
     const gold = player.getDynamicProperty("strategic_gold") ?? 0;
     if (gold < goldCost) {
-        reply(player, `§cゴールドが足りません。(必要: ${goldCost}、保有: ${gold})`);
+        reply(player, tr(`§cゴールドが足りません。(必要: ${goldCost}、保有: ${gold})`, `§cNot enough gold. (Needed: ${goldCost}, have: ${gold})`));
         return { ok: false };
     }
 
@@ -555,7 +583,7 @@ export function cmdRushBuyProduction(player) {
     const def = PRODUCTION_DEFS[tile.city.production.id];
     const result = tickProduction(tile.city, remaining, { cityKey: `${tx},${tz}`, tiles: allTiles, connectTradeRoutes, isAllied: isAlliedOrSameCiv, player });
     setTiles(allTiles);
-    if (!result) { reply(player, "§c購入に失敗しました。"); return { ok: false }; }
+    if (!result) { reply(player, tr("§c購入に失敗しました。", "§cPurchase failed.")); return { ok: false }; }
     // 💡 (バグ修正) 資源不足・配置先の空きマス無しなどでtickProductionが完成を中止した場合
     //    (result.cancelled)、ゴールドを消費せず「購入成功」の一斉放送も行わない
     //    (以前は中止時もゴールドが減り、実際には配置されていないのに購入成功のメッセージが
@@ -564,7 +592,7 @@ export function cmdRushBuyProduction(player) {
     if (result.cancelled) { reply(player, result.message); return { ok: false }; }
 
     player.setDynamicProperty("strategic_gold", gold - goldCost);
-    broadcast(`§6[Gold] ${player.name} が都市【${tile.city.name}】の【${def?.label ?? tile.city.production?.id}】をゴールド${goldCost}で即時購入しました！ (残高: ${gold - goldCost})`);
+    broadcast(tr(`§6[Gold] ${player.name} が都市【${tile.city.name}】の【${def?.label ?? tile.city.production?.id}】をゴールド${goldCost}で即時購入しました！ (残高: ${gold - goldCost})`, `§6[Gold] ${player.name} instantly bought [${def?.label ?? tile.city.production?.id}] in the city [${tile.city.name}] for ${goldCost} gold! (Balance: ${gold - goldCost})`));
     reply(player, result.message);
     return { ok: true };
 }
@@ -573,29 +601,29 @@ export function cmdRushBuyProduction(player) {
  * 💡 他国家へのゴールドの贈与(§23)。相手の承諾は不要な一方的な取引として最小実装する。
  */
 export function cmdGiftGold(player, targetCivId, amount) {
-    if (!isPlayersTurn(player)) { reply(player, "§cあなたのターンではありません。"); return { ok: false }; }
+    if (!isPlayersTurn(player)) { reply(player, tr("§cあなたのターンではありません。", "§cIt's not your turn.")); return { ok: false }; }
     const goldAmount = Math.floor(Number(amount));
-    if (!Number.isFinite(goldAmount) || goldAmount <= 0) { reply(player, "§c金額は1以上の整数で指定してください。"); return { ok: false }; }
-    if (targetCivId === player.id) { reply(player, "§c自国には贈与できません。"); return { ok: false }; }
+    if (!Number.isFinite(goldAmount) || goldAmount <= 0) { reply(player, tr("§c金額は1以上の整数で指定してください。", "§cThe amount must be an integer of 1 or more.")); return { ok: false }; }
+    if (targetCivId === player.id) { reply(player, tr("§c自国には贈与できません。", "§cYou cannot gift to yourself.")); return { ok: false }; }
 
     const targetHandle = getCivStorageHandle(targetCivId);
-    if (!targetHandle) { reply(player, "§c対象の国家が見つかりません(オフラインの可能性があります)。"); return { ok: false }; }
+    if (!targetHandle) { reply(player, tr("§c対象の国家が見つかりません(オフラインの可能性があります)。", "§cTarget civ not found (they may be offline).")); return { ok: false }; }
 
     const gold = player.getDynamicProperty("strategic_gold") ?? 0;
-    if (gold < goldAmount) { reply(player, `§cゴールドが足りません。(必要: ${goldAmount}、保有: ${gold})`); return { ok: false }; }
+    if (gold < goldAmount) { reply(player, tr(`§cゴールドが足りません。(必要: ${goldAmount}、保有: ${gold})`, `§cNot enough gold. (Needed: ${goldAmount}, have: ${gold})`)); return { ok: false }; }
 
     player.setDynamicProperty("strategic_gold", gold - goldAmount);
     targetHandle.setDynamicProperty("strategic_gold", (targetHandle.getDynamicProperty("strategic_gold") ?? 0) + goldAmount);
 
     const targetName = resolveCivName(targetCivId) ?? targetCivId;
-    broadcast(`§6[Gold] ${player.name} が【${targetName}】にゴールド${goldAmount}を贈与しました！`);
+    broadcast(tr(`§6[Gold] ${player.name} が【${targetName}】にゴールド${goldAmount}を贈与しました！`, `§6[Gold] ${player.name} gifted ${goldAmount} gold to [${targetName}]!`));
     return { ok: true };
 }
 
 const GREAT_PERSON_BONUS_POINTS = 250; // 大科学者/大文人が即時付与する技術/社会制度ポイント
 const GREAT_PERSON_FAITH_BONUS = 50; // 大預言者が自国の都市1つあたりに加算する信仰力備蓄
-export const GREAT_PERSON_LABELS = { science: "大科学者", civic: "大文人", faith: "大預言者" };
-const PROGRESS_KIND_LABELS = { technology: "技術ポイント", civic: "社会制度ポイント" };
+export const GREAT_PERSON_LABELS = { science: tr("大科学者", "Great Scientist"), civic: tr("大文人", "Great Writer"), faith: tr("大預言者", "Great Prophet") };
+const PROGRESS_KIND_LABELS = { technology: tr("技術ポイント", "Tech points"), civic: tr("社会制度ポイント", "Civic points") };
 // 💡 (簡素化) science/civicは即時付与する研究種別が違うだけの同じ操作(grantProgressPoints)、
 //    faithだけ自国の全都市に信仰力備蓄を加算する別種の操作のため、種別ごとに1エントリの
 //    テーブルとしてまとめる(4種目以降を足すときもここに1行足すだけでよい)。ボーナス量は
@@ -611,17 +639,17 @@ export const GREAT_PERSON_EFFECTS = {
  * (progression.jsのGREAT_PERSON_THRESHOLD分)を使って即時ボーナスを得る。
  */
 export function cmdRecruitGreatPerson(player, type) {
-    if (!isPlayersTurn(player)) { reply(player, "§cあなたのターンではありません。"); return { ok: false }; }
+    if (!isPlayersTurn(player)) { reply(player, tr("§cあなたのターンではありません。", "§cIt's not your turn.")); return { ok: false }; }
     const effect = GREAT_PERSON_EFFECTS[type];
-    if (!effect) { reply(player, "§c不明な偉人種別です。"); return { ok: false }; }
+    if (!effect) { reply(player, tr("§c不明な偉人種別です。", "§cUnknown great person type.")); return { ok: false }; }
 
     const result = recruitGreatPerson(player, type);
-    if (!result.ok) { reply(player, `§c偉人ポイントが不足しています。(必要: ${GREAT_PERSON_THRESHOLD})`); return { ok: false }; }
+    if (!result.ok) { reply(player, tr(`§c偉人ポイントが不足しています。(必要: ${GREAT_PERSON_THRESHOLD})`, `§cNot enough great person points. (Needed: ${GREAT_PERSON_THRESHOLD})`)); return { ok: false }; }
 
     const label = GREAT_PERSON_LABELS[type];
     if (effect.progressKind) {
         const msg = grantProgressPoints(player, effect.progressKind, effect.points);
-        broadcast(`§b*** [Great] ${player.name} が【${label}】を招聘しました！ (${PROGRESS_KIND_LABELS[effect.progressKind]}+${effect.points}) ***`);
+        broadcast(tr(`§b*** [Great] ${player.name} が【${label}】を招聘しました！ (${PROGRESS_KIND_LABELS[effect.progressKind]}+${effect.points}) ***`, `§b*** [Great] ${player.name} recruited a [${label}]! (${PROGRESS_KIND_LABELS[effect.progressKind]} +${effect.points}) ***`));
         if (msg) broadcast(msg);
     } else {
         const tiles = getTiles();
@@ -631,7 +659,7 @@ export function cmdRecruitGreatPerson(player, type) {
             if (t.ownerId === player.id && t.city) { t.city.faithStorage = (t.city.faithStorage ?? 0) + effect.faithBonus; count++; }
         }
         if (count) setTiles(tiles);
-        broadcast(`§b*** [Great] ${player.name} が【${label}】を招聘しました！ (自国の全都市の信仰力備蓄+${effect.faithBonus}) ***`);
+        broadcast(tr(`§b*** [Great] ${player.name} が【${label}】を招聘しました！ (自国の全都市の信仰力備蓄+${effect.faithBonus}) ***`, `§b*** [Great] ${player.name} recruited a [${label}]! (Faith stored in all your cities +${effect.faithBonus}) ***`));
     }
     return { ok: true };
 }
@@ -639,20 +667,20 @@ export function cmdRecruitGreatPerson(player, type) {
 // 💡 新機能: ミサイル発射コマンド。targetTx/targetTzはマス座標(tx, tz)を指定する。
 export function cmdLaunchMissile(player, targetTx, targetTz) {
     const config = getMapConfig();
-    if (!config) { reply(player, "§cマップ未生成です。"); return { ok: false }; }
-    if (!isPlayersTurn(player)) { reply(player, "§cあなたのターンではありません。"); return { ok: false }; }
+    if (!config) { reply(player, tr("§cマップ未生成です。", "§cThe map has not been generated.")); return { ok: false }; }
+    if (!isPlayersTurn(player)) { reply(player, tr("§cあなたのターンではありません。", "§cIt's not your turn.")); return { ok: false }; }
 
     const { tx, tz } = worldToTile(config, Math.floor(player.location.x), Math.floor(player.location.z));
     const tile = getTile(tx, tz);
-    if (!tile || !tile.city) { reply(player, "§cここにあなたの都市はありません。"); return { ok: false }; }
-    if (tile.ownerId !== player.id) { reply(player, "§cこの都市の所有権がありません。"); return { ok: false }; }
-    if (!tile.city.missiles || tile.city.missiles <= 0) { reply(player, "§c[Missile] 発射可能なミサイルがありません。"); return { ok: false }; }
-    if (tile.city.missileLaunchedThisTurn) { reply(player, "§c[Missile] この都市からは、このターンすでにミサイルを発射済みです。(1ターンに1発まで)"); return { ok: false }; }
+    if (!tile || !tile.city) { reply(player, tr("§cここにあなたの都市はありません。", "§cYou have no city here.")); return { ok: false }; }
+    if (tile.ownerId !== player.id) { reply(player, tr("§cこの都市の所有権がありません。", "§cYou don't own this city.")); return { ok: false }; }
+    if (!tile.city.missiles || tile.city.missiles <= 0) { reply(player, tr("§c[Missile] 発射可能なミサイルがありません。", "§c[Missile] No missiles available to launch.")); return { ok: false }; }
+    if (tile.city.missileLaunchedThisTurn) { reply(player, tr("§c[Missile] この都市からは、このターンすでにミサイルを発射済みです。(1ターンに1発まで)", "§c[Missile] This city has already launched a missile this turn. (Up to 1 per turn)")); return { ok: false }; }
 
     const ttx = Math.floor(targetTx);
     const ttz = Math.floor(targetTz);
     if (isNaN(ttx) || isNaN(ttz) || ttx < 0 || ttz < 0 || ttx >= config.width || ttz >= config.height) {
-        reply(player, "§c座標がマップ範囲外、または不正な値です。");
+        reply(player, tr("§c座標がマップ範囲外、または不正な値です。", "§cThe coordinates are outside the map or invalid."));
         return { ok: false };
     }
 
@@ -660,7 +688,7 @@ export function cmdLaunchMissile(player, targetTx, targetTz) {
     //    (攻撃・都市占領と同じ制約。無所属マス・空きマスへの発射は制限しない)。
     const targetTile = getTile(ttx, ttz);
     if (targetTile?.city && targetTile.ownerId && targetTile.ownerId !== player.id && !isAtWar(player.id, targetTile.ownerId)) {
-        reply(player, "§c宣戦布告していない相手の都市にはミサイルを発射できません。外交メニューから宣戦布告してください。");
+        reply(player, tr("§c宣戦布告していない相手の都市にはミサイルを発射できません。外交メニューから宣戦布告してください。", "§cYou cannot launch missiles at the cities of civs you haven't declared war on. Declare war from the diplomacy menu."));
         return { ok: false };
     }
 
@@ -668,7 +696,7 @@ export function cmdLaunchMissile(player, targetTx, targetTz) {
     tile.city.missileLaunchedThisTurn = true;
     setTile(tx, tz, tile);
 
-    broadcast(`§c[Missile] ${player.name} の都市【${tile.city.name}】から (${ttx}, ${ttz}) へミサイルが発射されました！`);
+    broadcast(tr(`§c[Missile] ${player.name} の都市【${tile.city.name}】から (${ttx}, ${ttz}) へミサイルが発射されました！`, `§c[Missile] A missile was launched from ${player.name}'s city [${tile.city.name}] toward (${ttx}, ${ttz})!`));
     broadcastEffect(() => player.runCommand(`playsound random.bow @a ${player.location.x} ${player.location.y} ${player.location.z}`));
 
     // 💡 演出用に少し間を置いてから着弾させる（2秒後）
@@ -682,19 +710,19 @@ export function cmdLaunchMissile(player, targetTx, targetTz) {
 
 export function cmdSettle(player) {
     const config = getMapConfig();
-    if (!config) { reply(player, "§cマップ未生成です。"); return; }
-    if (!isPlayersTurn(player)) { reply(player, "§c手番ではありません。"); return; }
+    if (!config) { reply(player, tr("§cマップ未生成です。", "§cThe map has not been generated.")); return; }
+    if (!isPlayersTurn(player)) { reply(player, tr("§c手番ではありません。", "§cIt's not your turn.")); return; }
 
     const { tx, tz } = worldToTile(config, Math.floor(player.location.x), Math.floor(player.location.z));
-    if (tx < 0 || tz < 0 || tx >= config.width || tz >= config.height) { reply(player, "§c範囲外です。"); return; }
+    if (tx < 0 || tz < 0 || tx >= config.width || tz >= config.height) { reply(player, tr("§c範囲外です。", "§cOut of range.")); return; }
 
     const tile = getTile(tx, tz);
-    if (!tile) { reply(player, "§cマス情報がありません。"); return; }
-    if (tile.ownerId && tile.ownerId !== player.id) { reply(player, "§c他領地には建設できません。"); return; }
-    if (tile.city) { reply(player, "§c既に都市が存在します。"); return; }
-    if (isImpassableTerrain(tile.type)) { reply(player, "§c山脈マスには都市を建設できません。"); return; }
-    if (isWaterTerrain(tile.type)) { reply(player, "§c水上マスには都市を建設できません。"); return; }
-    if (tile.combatUnit && tile.combatUnit.ownerId !== player.id) { reply(player, "§cこのマスには他国の戦闘ユニットがいるため都市を建設できません。"); return; }
+    if (!tile) { reply(player, tr("§cマス情報がありません。", "§cNo tile data.")); return; }
+    if (tile.ownerId && tile.ownerId !== player.id) { reply(player, tr("§c他領地には建設できません。", "§cYou cannot build in another civ's territory.")); return; }
+    if (tile.city) { reply(player, tr("§c既に都市が存在します。", "§cThere is already a city here.")); return; }
+    if (isImpassableTerrain(tile.type)) { reply(player, tr("§c山脈マスには都市を建設できません。", "§cCities cannot be founded on Mountain Range tiles.")); return; }
+    if (isWaterTerrain(tile.type)) { reply(player, tr("§c水上マスには都市を建設できません。", "§cCities cannot be founded on water tiles.")); return; }
+    if (tile.combatUnit && tile.combatUnit.ownerId !== player.id) { reply(player, tr("§cこのマスには他国の戦闘ユニットがいるため都市を建設できません。", "§cA city cannot be founded here because a foreign combat unit is on this tile.")); return; }
 
     const allTiles = getTiles();
     let hasAnyCity = false;
@@ -717,7 +745,7 @@ export function cmdSettle(player) {
     //    既に一度首都を持っていた(=isCapitalがfalseになる)場合は、通常の都市と同様に
     //    開拓の権利を消費する(無料で無制限に再入植できてしまう抜け穴の修正)。
     if (!isCapital && rights <= 0) {
-        reply(player, "§c開拓する権利がありません。首都で /civ:buyrights を実行してください。");
+        reply(player, tr("§c開拓する権利がありません。首都で /civ:buyrights を実行してください。", "§cYou don't have a settling right. Run /civ:buyrights in your capital."));
         return;
     }
 
@@ -736,9 +764,9 @@ export function cmdSettle(player) {
     }
 
     let housing = 2;
-    let waterText = "淡水なし";
-    if (hasRiver) { housing = 5; waterText = "淡水隣接"; }
-    else if (hasSea) { housing = 3; waterText = "海水隣接"; }
+    let waterText = tr("淡水なし", "no fresh water");
+    if (hasRiver) { housing = 5; waterText = tr("淡水隣接", "next to fresh water"); }
+    else if (hasSea) { housing = 3; waterText = tr("海水隣接", "next to sea water"); }
 
     let hasEnemyNeighbor = false;
     for (let dx = -1; dx <= 1; dx++) {
@@ -755,7 +783,7 @@ export function cmdSettle(player) {
 
     if (hasEnemyNeighbor) {
         housing = Math.max(0, housing - 1);
-        waterText += " ＆ §c国境隣接ペナルティ住宅-1";
+        waterText += tr(" ＆ §c国境隣接ペナルティ住宅-1", " & §cborder penalty: housing -1");
     }
 
     // 💡 首都は必ず一定水準以上のマス産出量を持つようにする。ランダム生成の結果、
@@ -768,7 +796,7 @@ export function cmdSettle(player) {
 
     // 💡 新機能: ランダムに選んだ都市名に座標を添えてユニーク命名
     const pickedBaseName = CITY_NAMES_POOL[Math.floor(Math.random() * CITY_NAMES_POOL.length)];
-    const cityUniqueName = `${pickedBaseName}・市`;
+    const cityUniqueName = tr(`${pickedBaseName}・市`, `${pickedBaseName} City`);
 
     tile.city = {
         name: cityUniqueName, // 👈 名前をセット
@@ -811,10 +839,10 @@ export function cmdSettle(player) {
     const blockId = isCapital ? "minecraft:redstone_block" : "minecraft:iron_block";
     dimension.getBlock({ x: cx, y: y + 1, z: cz })?.setPermutation(BlockPermutation.resolve(blockId));
 
-    const labelName = isCapital ? "首都" : "都市";
+    const labelName = isCapital ? tr("首都", "Capital") : tr("都市", "City");
     placePlayerBannerAtCenter(dimension, tx, tz, config, player.id, isCapital);
-    broadcastEffect(() => player.runCommand(`title @a title §6${labelName}【${cityUniqueName}】建設！`));
-    broadcast(`§6[New City] ${player.name} が (${tx}, ${tz}) に${labelName}【${cityUniqueName}】を創設！ (${waterText}, 住宅上限: ${housing})`);
+    broadcastEffect(() => runTitleForAll(player, tr(`title @a title §6${labelName}【${cityUniqueName}】建設！`, `title @a title §6${labelName} [${cityUniqueName}] founded!`)));
+    broadcast(tr(`§6[New City] ${player.name} が (${tx}, ${tz}) に${labelName}【${cityUniqueName}】を創設！ (${waterText}, 住宅上限: ${housing})`, `§6[New City] ${player.name} founded the ${labelName} [${cityUniqueName}] at (${tx}, ${tz})! (${waterText}, housing limit: ${housing})`));
 }
 
 // 💡 交易所の建設も、労働者・ミサイルと同じ汎用生産コマンド cmdStartProduction("tradingPost") で行う。
@@ -822,16 +850,16 @@ export function cmdSettle(player) {
 
 export function cmdChop(player) {
     const config = getMapConfig();
-    if (!config) { reply(player, "§cマップ未生成です。"); return { ok: false }; }
-    if (!isPlayersTurn(player)) { reply(player, "§cあなたのターンではありません。"); return { ok: false }; }
+    if (!config) { reply(player, tr("§cマップ未生成です。", "§cThe map has not been generated.")); return { ok: false }; }
+    if (!isPlayersTurn(player)) { reply(player, tr("§cあなたのターンではありません。", "§cIt's not your turn.")); return { ok: false }; }
 
     const { tx, tz } = worldToTile(config, Math.floor(player.location.x), Math.floor(player.location.z));
-    if (tx < 0 || tz < 0 || tx >= config.width || tz >= config.height) { reply(player, "§c範囲外です。"); return { ok: false }; }
+    if (tx < 0 || tz < 0 || tx >= config.width || tz >= config.height) { reply(player, tr("§c範囲外です。", "§cOut of range.")); return { ok: false }; }
 
     const tile = getTile(tx, tz);
-    if (!tile || tile.ownerId !== player.id) { reply(player, "§cあなたの領地ではありません。"); return { ok: false }; }
-    if (tile.type !== "forest" && tile.type !== "rainforest") { reply(player, "§c森林マスではありません。"); return { ok: false }; }
-    if (tile.isChopped) { reply(player, "§c既に伐採済みです。"); return { ok: false }; }
+    if (!tile || tile.ownerId !== player.id) { reply(player, tr("§cあなたの領地ではありません。", "§cThis is not your territory.")); return { ok: false }; }
+    if (tile.type !== "forest" && tile.type !== "rainforest") { reply(player, tr("§c森林マスではありません。", "§cThis is not a forest tile.")); return { ok: false }; }
+    if (tile.isChopped) { reply(player, tr("§c既に伐採済みです。", "§cAlready chopped.")); return { ok: false }; }
 
     // 💡 労働者の所属・帰属先都市を決定する
     let cityKey = tile.city ? `${tx},${tz}` : tile.belongsToCityKey;
@@ -851,15 +879,15 @@ export function cmdChop(player) {
         if (cityKey) { tile.belongsToCityKey = cityKey; setTile(tx, tz, tile); }
     }
 
-    if (!cityKey) { reply(player, "§c作業エラー: このマスが帰属する都市が存在しません。"); return { ok: false }; }
+    if (!cityKey) { reply(player, tr("§c作業エラー: このマスが帰属する都市が存在しません。", "§cWork error: No city owns this tile.")); return { ok: false }; }
 
     const allTiles = getTiles();
     const cityTile = allTiles[cityKey];
-    if (!cityTile || !cityTile.city) { reply(player, "§c帰属先の都市が見つかりません。"); return { ok: false }; }
+    if (!cityTile || !cityTile.city) { reply(player, tr("§c帰属先の都市が見つかりません。", "§cThe owning city was not found.")); return { ok: false }; }
 
     // 💡 労働者の行動回数チェック(労働者1人あたり行動回数WORKER_ACTIONS_PER_UNIT。1消費するごとに-1)
     if (!hasAvailableWorkerAction(cityTile.city)) {
-        reply(player, `§c[Fail] 労働者が足りません！この作業には帰属都市【${cityTile.city.name}】の労働者が必要です。`);
+        reply(player, tr(`§c[Fail] 労働者が足りません！この作業には帰属都市【${cityTile.city.name}】の労働者が必要です。`, `§c[Fail] Not enough workers! This job needs a worker from the owning city [${cityTile.city.name}].`));
         return { ok: false };
     }
 
@@ -890,7 +918,7 @@ export function cmdChop(player) {
     }
 
     broadcastEffect(() => player.runCommand(`playsound dig.wood @a ${player.location.x} ${player.location.y} ${player.location.z}`));
-    broadcast(`§d[Chop] ${player.name} が (${tx}, ${tz}) の森を伐採！【${cityTile.city.name}】の労働者の行動回数を1消費し、同都市の住宅上限が +1！`);
+    broadcast(tr(`§d[Chop] ${player.name} が (${tx}, ${tz}) の森を伐採！【${cityTile.city.name}】の労働者の行動回数を1消費し、同都市の住宅上限が +1！`, `§d[Chop] ${player.name} chopped the forest at (${tx}, ${tz})! Used 1 worker action of [${cityTile.city.name}], and that city's housing limit is +1!`));
     return { ok: true };
 }
 
@@ -901,11 +929,11 @@ export function cmdChop(player) {
  */
 export function cmdInstallFacility(player, facilityId) {
     const config = getMapConfig();
-    if (!config) { reply(player, "§cマップ未生成です。"); return { ok: false }; }
-    if (!isPlayersTurn(player)) { reply(player, "§cあなたのターンではありません。"); return { ok: false }; }
+    if (!config) { reply(player, tr("§cマップ未生成です。", "§cThe map has not been generated.")); return { ok: false }; }
+    if (!isPlayersTurn(player)) { reply(player, tr("§cあなたのターンではありません。", "§cIt's not your turn.")); return { ok: false }; }
 
     const { tx, tz } = worldToTile(config, Math.floor(player.location.x), Math.floor(player.location.z));
-    if (tx < 0 || tz < 0 || tx >= config.width || tz >= config.height) { reply(player, "§c範囲外です。"); return { ok: false }; }
+    if (tx < 0 || tz < 0 || tx >= config.width || tz >= config.height) { reply(player, tr("§c範囲外です。", "§cOut of range.")); return { ok: false }; }
 
     const tile = getTile(tx, tz);
     const check = canInstallFacility(tile, facilityId, player.id, player);
@@ -914,15 +942,15 @@ export function cmdInstallFacility(player, facilityId) {
     // 💡 労働者の所属・帰属先都市を決定する(cmdChopと同じロジック)
     const allTiles = getTiles();
     const cityKey = resolveOwningCityKey(tx, tz, tile, player.id, allTiles);
-    if (!cityKey) { reply(player, "§c作業エラー: このマスが帰属する都市が存在しません。"); return { ok: false }; }
+    if (!cityKey) { reply(player, tr("§c作業エラー: このマスが帰属する都市が存在しません。", "§cWork error: No city owns this tile.")); return { ok: false }; }
     if (!tile.belongsToCityKey) tile.belongsToCityKey = cityKey;
 
     const cityTile = allTiles[cityKey];
-    if (!cityTile || !cityTile.city) { reply(player, "§c帰属先の都市が見つかりません。"); return { ok: false }; }
+    if (!cityTile || !cityTile.city) { reply(player, tr("§c帰属先の都市が見つかりません。", "§cThe owning city was not found.")); return { ok: false }; }
 
     // 💡 労働者の行動回数チェック(伐採と同じ、労働者1人あたり行動回数WORKER_ACTIONS_PER_UNIT)
     if (!hasAvailableWorkerAction(cityTile.city)) {
-        reply(player, `§c[Fail] 労働者が足りません！この作業には帰属都市【${cityTile.city.name}】の労働者が必要です。`);
+        reply(player, tr(`§c[Fail] 労働者が足りません！この作業には帰属都市【${cityTile.city.name}】の労働者が必要です。`, `§c[Fail] Not enough workers! This job needs a worker from the owning city [${cityTile.city.name}].`));
         return { ok: false };
     }
 
@@ -935,7 +963,7 @@ export function cmdInstallFacility(player, facilityId) {
     setTile(tx, tz, tile);
 
     const def = getFacilityDef(facilityId);
-    const message = def?.installMessage?.(tile, tx, tz) ?? `§e[Complete] ${player.name} が (${tx}, ${tz}) に${def?.label ?? facilityId}を設置しました！`;
+    const message = def?.installMessage?.(tile, tx, tz) ?? tr(`§e[Complete] ${player.name} が (${tx}, ${tz}) に${def?.label ?? facilityId}を設置しました！`, `§e[Complete] ${player.name} built ${def?.label ?? facilityId} at (${tx}, ${tz})!`);
     broadcast(message);
     return { ok: true };
 }
@@ -948,11 +976,11 @@ export function cmdInstallFacility(player, facilityId) {
  */
 export function cmdStartDistrict(player, districtId) {
     const config = getMapConfig();
-    if (!config) { reply(player, "§cマップ未生成です。"); return { ok: false }; }
-    if (!isPlayersTurn(player)) { reply(player, "§cあなたのターンではありません。"); return { ok: false }; }
+    if (!config) { reply(player, tr("§cマップ未生成です。", "§cThe map has not been generated.")); return { ok: false }; }
+    if (!isPlayersTurn(player)) { reply(player, tr("§cあなたのターンではありません。", "§cIt's not your turn.")); return { ok: false }; }
 
     const { tx, tz } = worldToTile(config, Math.floor(player.location.x), Math.floor(player.location.z));
-    if (tx < 0 || tz < 0 || tx >= config.width || tz >= config.height) { reply(player, "§c範囲外です。"); return { ok: false }; }
+    if (tx < 0 || tz < 0 || tx >= config.width || tz >= config.height) { reply(player, tr("§c範囲外です。", "§cOut of range.")); return { ok: false }; }
 
     const tileKey = `${tx},${tz}`;
     const tile = getTile(tx, tz);
@@ -960,10 +988,10 @@ export function cmdStartDistrict(player, districtId) {
     // 💡 帰属先都市を決定する(cmdChop/cmdInstallFacilityと同じロジック)
     const allTiles = getTiles();
     const cityKey = resolveOwningCityKey(tx, tz, tile, player.id, allTiles);
-    if (!cityKey) { reply(player, "§c作業エラー: このマスが帰属する都市が存在しません。"); return { ok: false }; }
+    if (!cityKey) { reply(player, tr("§c作業エラー: このマスが帰属する都市が存在しません。", "§cWork error: No city owns this tile.")); return { ok: false }; }
 
     const cityTile = allTiles[cityKey];
-    if (!cityTile || !cityTile.city) { reply(player, "§c帰属先の都市が見つかりません。"); return { ok: false }; }
+    if (!cityTile || !cityTile.city) { reply(player, tr("§c帰属先の都市が見つかりません。", "§cThe owning city was not found.")); return { ok: false }; }
 
     const check = canStartDistrict(tile, districtId, player.id, cityTile.city, player, allTiles, cityKey);
     if (!check.ok) { reply(player, check.message); return { ok: false }; }
@@ -975,7 +1003,7 @@ export function cmdStartDistrict(player, districtId) {
     setTile(parseInt(cxStr, 10), parseInt(czStr, 10), cityTile);
 
     const def = getDistrictDef(districtId);
-    broadcast(`§e[District] ${player.name} が (${tx}, ${tz}) に、【${cityTile.city.name}】の生産力を使って${def?.label ?? districtId}の建設を開始しました！ (コスト: ${def?.cost ?? "?"})`);
+    broadcast(tr(`§e[District] ${player.name} が (${tx}, ${tz}) に、【${cityTile.city.name}】の生産力を使って${def?.label ?? districtId}の建設を開始しました！ (コスト: ${def?.cost ?? "?"})`, `§e[District] ${player.name} started building ${def?.label ?? districtId} at (${tx}, ${tz}) using the production of [${cityTile.city.name}]! (Cost: ${def?.cost ?? "?"})`));
     return { ok: true };
 }
 
@@ -985,21 +1013,21 @@ export function cmdStartDistrict(player, districtId) {
  */
 export function cmdStartDistrictBuilding(player, buildingId) {
     const config = getMapConfig();
-    if (!config) { reply(player, "§cマップ未生成です。"); return { ok: false }; }
-    if (!isPlayersTurn(player)) { reply(player, "§cあなたのターンではありません。"); return { ok: false }; }
+    if (!config) { reply(player, tr("§cマップ未生成です。", "§cThe map has not been generated.")); return { ok: false }; }
+    if (!isPlayersTurn(player)) { reply(player, tr("§cあなたのターンではありません。", "§cIt's not your turn.")); return { ok: false }; }
 
     const { tx, tz } = worldToTile(config, Math.floor(player.location.x), Math.floor(player.location.z));
-    if (tx < 0 || tz < 0 || tx >= config.width || tz >= config.height) { reply(player, "§c範囲外です。"); return { ok: false }; }
+    if (tx < 0 || tz < 0 || tx >= config.width || tz >= config.height) { reply(player, tr("§c範囲外です。", "§cOut of range.")); return { ok: false }; }
 
     const tileKey = `${tx},${tz}`;
     const tile = getTile(tx, tz);
 
     const allTiles = getTiles();
     const cityKey = resolveOwningCityKey(tx, tz, tile, player.id, allTiles);
-    if (!cityKey) { reply(player, "§c作業エラー: このマスが帰属する都市が存在しません。"); return { ok: false }; }
+    if (!cityKey) { reply(player, tr("§c作業エラー: このマスが帰属する都市が存在しません。", "§cWork error: No city owns this tile.")); return { ok: false }; }
 
     const cityTile = allTiles[cityKey];
-    if (!cityTile || !cityTile.city) { reply(player, "§c帰属先の都市が見つかりません。"); return { ok: false }; }
+    if (!cityTile || !cityTile.city) { reply(player, tr("§c帰属先の都市が見つかりません。", "§cThe owning city was not found.")); return { ok: false }; }
 
     const check = canStartDistrictBuilding(tile, buildingId, player.id, cityTile.city, player);
     if (!check.ok) { reply(player, check.message); return { ok: false }; }
@@ -1010,13 +1038,13 @@ export function cmdStartDistrictBuilding(player, buildingId) {
     setTile(parseInt(cxStr, 10), parseInt(czStr, 10), cityTile);
 
     const def = getDistrictBuildingDef(buildingId);
-    broadcast(`§e[District] ${player.name} が (${tx}, ${tz}) に、【${cityTile.city.name}】の生産力を使って${def?.label ?? buildingId}の建設を開始しました！ (コスト: ${def?.cost ?? "?"})`);
+    broadcast(tr(`§e[District] ${player.name} が (${tx}, ${tz}) に、【${cityTile.city.name}】の生産力を使って${def?.label ?? buildingId}の建設を開始しました！ (コスト: ${def?.cost ?? "?"})`, `§e[District] ${player.name} started building ${def?.label ?? buildingId} at (${tx}, ${tz}) using the production of [${cityTile.city.name}]! (Cost: ${def?.cost ?? "?"})`));
     return { ok: true };
 }
 
 /** 宗教を創始する(国家全体の信仰力が100に達し、聖地を持っている場合のみ)。 */
 export function cmdFoundReligion(player) {
-    if (!isPlayersTurn(player)) { reply(player, "§cあなたのターンではありません。"); return { ok: false }; }
+    if (!isPlayersTurn(player)) { reply(player, tr("§cあなたのターンではありません。", "§cIt's not your turn.")); return { ok: false }; }
 
     const allTiles = getTiles();
     const playerCities = [];
@@ -1030,7 +1058,7 @@ export function cmdFoundReligion(player) {
     if (!check.ok) { reply(player, check.message); return { ok: false }; }
 
     const { name } = foundReligion(player);
-    broadcast(`§d[Religion] ${player.name} の国家が宗教【${name}】を創始しました！`);
+    broadcast(tr(`§d[Religion] ${player.name} の国家が宗教【${name}】を創始しました！`, `§d[Religion] ${player.name}'s civ founded the religion [${name}]!`));
     return { ok: true };
 }
 
@@ -1047,29 +1075,29 @@ export function cmdRenameReligion(player, newName) {
  */
 export function cmdBuyReligiousUnit(player, unitId) {
     const config = getMapConfig();
-    if (!config) { reply(player, "§cマップ未生成です。"); return { ok: false }; }
-    if (!isPlayersTurn(player)) { reply(player, "§cあなたのターンではありません。"); return { ok: false }; }
-    if (!hasFoundedReligion(player)) { reply(player, "§c宗教を創始していないと宗教ユニットは購入できません。"); return { ok: false }; }
+    if (!config) { reply(player, tr("§cマップ未生成です。", "§cThe map has not been generated.")); return { ok: false }; }
+    if (!isPlayersTurn(player)) { reply(player, tr("§cあなたのターンではありません。", "§cIt's not your turn.")); return { ok: false }; }
+    if (!hasFoundedReligion(player)) { reply(player, tr("§c宗教を創始していないと宗教ユニットは購入できません。", "§cYou cannot buy religious units without founding a religion.")); return { ok: false }; }
 
     const def = getReligiousUnitDef(unitId);
-    if (!def) { reply(player, "§c不明な宗教ユニットです。"); return { ok: false }; }
+    if (!def) { reply(player, tr("§c不明な宗教ユニットです。", "§cUnknown religious unit.")); return { ok: false }; }
 
     const { tx, tz } = worldToTile(config, Math.floor(player.location.x), Math.floor(player.location.z));
     const tile = getTile(tx, tz);
-    if (!tile?.city || tile.ownerId !== player.id) { reply(player, "§cあなたの都市の上でのみ購入できます。"); return { ok: false }; }
+    if (!tile?.city || tile.ownerId !== player.id) { reply(player, tr("§cあなたの都市の上でのみ購入できます。", "§cYou can only buy this while standing on your own city.")); return { ok: false }; }
     if (def.requiresBuilding && !tile.city[def.requiresBuilding]) {
-        reply(player, `§cこの都市には【${def.label}】の購入に必要な建造物がありません。`);
+        reply(player, tr(`§cこの都市には【${def.label}】の購入に必要な建造物がありません。`, `§cThis city lacks the building needed to buy [${def.label}].`));
         return { ok: false };
     }
     if (def.requiresInquisitionStarted && !hasStartedInquisition(player)) {
-        reply(player, `§c【${def.label}】の購入には審問の開始が必要です。`);
+        reply(player, tr(`§c【${def.label}】の購入には審問の開始が必要です。`, `§cBuying [${def.label}] requires starting the Inquisition.`));
         return { ok: false };
     }
-    if (tile.religiousUnit) { reply(player, "§cこのマスには既に宗教ユニットが存在します。"); return { ok: false }; }
+    if (tile.religiousUnit) { reply(player, tr("§cこのマスには既に宗教ユニットが存在します。", "§cThere is already a religious unit on this tile.")); return { ok: false }; }
 
     const cost = getReligiousUnitCost(player, def);
     if ((tile.city.faithStorage ?? 0) < cost) {
-        reply(player, `§c信仰力が足りません。(必要: ${cost}、現在: ${Math.floor(tile.city.faithStorage ?? 0)})`);
+        reply(player, tr(`§c信仰力が足りません。(必要: ${cost}、現在: ${Math.floor(tile.city.faithStorage ?? 0)})`, `§cNot enough faith. (Needed: ${cost}, current: ${Math.floor(tile.city.faithStorage ?? 0)})`));
         return { ok: false };
     }
 
@@ -1084,69 +1112,69 @@ export function cmdBuyReligiousUnit(player, unitId) {
     // 💡 種別を問わず、宗教ユニットを購入するたびに次回以降の購入コストが上昇する(§11参照)。
     incrementReligiousUnitPurchaseCount(player);
 
-    broadcast(`§d[Faith] ${player.name} が【${tile.city.name}】の信仰力${cost}を使って${def.label}を購入しました！ (次回以降の購入コストは+30されます)`);
+    broadcast(tr(`§d[Faith] ${player.name} が【${tile.city.name}】の信仰力${cost}を使って${def.label}を購入しました！ (次回以降の購入コストは+30されます)`, `§d[Faith] ${player.name} bought a ${def.label} with ${cost} faith from [${tile.city.name}]! (Future purchases cost +30)`));
     return { ok: true };
 }
 
 /** 宗教ユニットを移動する(戦闘ユニットとは別レイヤー。移動先に他の制約はない)。 */
 export function cmdMoveReligiousUnit(player, fromTx, fromTz, toTx, toTz) {
     const config = getMapConfig();
-    if (!config) { reply(player, "§cマップ未生成です。"); return { ok: false }; }
-    if (!isPlayersTurn(player)) { reply(player, "§cあなたのターンではありません。"); return { ok: false }; }
+    if (!config) { reply(player, tr("§cマップ未生成です。", "§cThe map has not been generated.")); return { ok: false }; }
+    if (!isPlayersTurn(player)) { reply(player, tr("§cあなたのターンではありません。", "§cIt's not your turn.")); return { ok: false }; }
 
     const source = getTile(fromTx, fromTz);
     const target = getTile(toTx, toTz);
     const unit = source?.religiousUnit;
-    if (!unit || unit.ownerId !== player.id) { reply(player, "§cこのマスに移動可能なあなたの宗教ユニットはいません。"); return { ok: false }; }
-    if (!target) { reply(player, "§c移動先がマップ外です。"); return { ok: false }; }
-    if (target.religiousUnit) { reply(player, "§c移動先には既に宗教ユニットが存在します。"); return { ok: false }; }
+    if (!unit || unit.ownerId !== player.id) { reply(player, tr("§cこのマスに移動可能なあなたの宗教ユニットはいません。", "§cYou have no movable religious unit on this tile.")); return { ok: false }; }
+    if (!target) { reply(player, tr("§c移動先がマップ外です。", "§cThe destination is outside the map.")); return { ok: false }; }
+    if (target.religiousUnit) { reply(player, tr("§c移動先には既に宗教ユニットが存在します。", "§cThere is already a religious unit at the destination.")); return { ok: false }; }
 
     const distance = Math.max(Math.abs(toTx - fromTx), Math.abs(toTz - fromTz));
     const remaining = unit.movementRemaining ?? unit.movement ?? 0;
-    if (distance < 1 || distance > remaining) { reply(player, "§cそのマスへ移動するには移動力が足りません。"); return { ok: false }; }
+    if (distance < 1 || distance > remaining) { reply(player, tr("§cそのマスへ移動するには移動力が足りません。", "§cNot enough movement to reach that tile.")); return { ok: false }; }
 
     source.religiousUnit = null;
     unit.movementRemaining = remaining - distance;
     target.religiousUnit = unit;
     setTile(fromTx, fromTz, source);
     setTile(toTx, toTz, target);
-    broadcast(`§d[Missionary] ${player.name} の${unit.label ?? "宗教ユニット"}が (${fromTx}, ${fromTz}) から (${toTx}, ${toTz}) へ移動しました。 (残り移動力: ${unit.movementRemaining})`);
+    broadcast(tr(`§d[Missionary] ${player.name} の${unit.label ?? "宗教ユニット"}が (${fromTx}, ${fromTz}) から (${toTx}, ${toTz}) へ移動しました。 (残り移動力: ${unit.movementRemaining})`, `§d[Missionary] ${player.name}'s ${unit.label ?? "religious unit"} moved from (${fromTx}, ${fromTz}) to (${toTx}, ${toTz}). (Movement left: ${unit.movementRemaining})`));
     return { ok: true };
 }
 
 /** 隣接する都市に布教する(布教力を1消費し、宗教的圧力を加える。布教力が0になると消滅する)。 */
 export function cmdProselytize(player, fromTx, fromTz, targetTx, targetTz) {
     const config = getMapConfig();
-    if (!config) { reply(player, "§cマップ未生成です。"); return { ok: false }; }
-    if (!isPlayersTurn(player)) { reply(player, "§cあなたのターンではありません。"); return { ok: false }; }
+    if (!config) { reply(player, tr("§cマップ未生成です。", "§cThe map has not been generated.")); return { ok: false }; }
+    if (!isPlayersTurn(player)) { reply(player, tr("§cあなたのターンではありません。", "§cIt's not your turn.")); return { ok: false }; }
 
     const source = getTile(fromTx, fromTz);
     const unit = source?.religiousUnit;
-    if (!unit || unit.ownerId !== player.id) { reply(player, "§cこのマスにあなたの宗教ユニットはいません。"); return { ok: false }; }
+    if (!unit || unit.ownerId !== player.id) { reply(player, tr("§cこのマスにあなたの宗教ユニットはいません。", "§cYou have no religious unit on this tile.")); return { ok: false }; }
     if (getReligiousUnitDef(unit.id)?.canProselytize === false) {
-        reply(player, `§c【${unit.label ?? "この宗教ユニット"}】は布教できません。`);
+        reply(player, tr(`§c【${unit.label ?? "この宗教ユニット"}】は布教できません。`, `§c[${unit.label ?? "This religious unit"}] cannot spread religion.`));
         return { ok: false };
     }
-    if (unit.hasProselytizedThisTurn) { reply(player, "§cこの宗教ユニットは今ターン既に布教しました。(1ターン1回まで)"); return { ok: false }; }
+    if (unit.hasProselytizedThisTurn) { reply(player, tr("§cこの宗教ユニットは今ターン既に布教しました。(1ターン1回まで)", "§cThis religious unit has already spread religion this turn. (Once per turn)")); return { ok: false }; }
 
     const distance = Math.max(Math.abs(targetTx - fromTx), Math.abs(targetTz - fromTz));
-    if (distance !== 1) { reply(player, "§c布教は隣接する都市に対してのみ行えます。"); return { ok: false }; }
+    if (distance !== 1) { reply(player, tr("§c布教は隣接する都市に対してのみ行えます。", "§cReligion can only be spread to an adjacent city.")); return { ok: false }; }
 
     const targetTile = getTile(targetTx, targetTz);
-    if (!targetTile?.city) { reply(player, "§cそのマスには都市がありません。"); return { ok: false }; }
-    if ((unit.evangelismPower ?? 0) <= 0) { reply(player, "§c布教力が残っていません。"); return { ok: false }; }
+    if (!targetTile?.city) { reply(player, tr("§cそのマスには都市がありません。", "§cThere is no city on that tile.")); return { ok: false }; }
+    if ((unit.evangelismPower ?? 0) <= 0) { reply(player, tr("§c布教力が残っていません。", "§cNo spread charges left.")); return { ok: false }; }
 
     const pressure = calculateProselytizePressure(unit);
     addReligiousPressure(targetTile.city, player.id, pressure);
     unit.evangelismPower -= 1;
     unit.hasProselytizedThisTurn = true;
 
-    const religionName = getReligionName(player) ?? "自国の宗教";
-    let message = `§d[Faith] ${player.name} の${unit.label ?? "宗教ユニット"}が【${targetTile.city.name}】で布教し、【${religionName}】の宗教的圧力+${Math.floor(pressure)}！ (残り布教力: ${unit.evangelismPower})`;
+    const religionName = getReligionName(player) ?? tr("自国の宗教", "your religion");
+    let message = tr(`§d[Faith] ${player.name} の${unit.label ?? "宗教ユニット"}が【${targetTile.city.name}】で布教し、【${religionName}】の宗教的圧力+${Math.floor(pressure)}！ (残り布教力: ${unit.evangelismPower})`, `§d[Faith] ${player.name}'s ${unit.label ?? "religious unit"} spread religion in [${targetTile.city.name}], +${Math.floor(pressure)} pressure for [${religionName}]! (Spread charges left: ${unit.evangelismPower})`);
 
     if (unit.evangelismPower <= 0) {
         source.religiousUnit = null;
-        message += ` §7(布教力を使い果たし、${unit.label ?? "宗教ユニット"}は解散しました)`;
+        message += tr(` §7(布教力を使い果たし、${unit.label ?? "宗教ユニット"}は解散しました)`, ` §7(Out of spread charges, the ${unit.label ?? "religious unit"} disbanded)`);
         setTile(fromTx, fromTz, source);
         refreshUnitLabelAt(fromTx, fromTz);
     } else {
@@ -1165,26 +1193,26 @@ export function cmdProselytize(player, fromTx, fromTz, targetTx, targetTz) {
  */
 export function cmdPurgeHeretic(player, tx, tz) {
     const config = getMapConfig();
-    if (!config) { reply(player, "§cマップ未生成です。"); return { ok: false }; }
-    if (!isPlayersTurn(player)) { reply(player, "§cあなたのターンではありません。"); return { ok: false }; }
+    if (!config) { reply(player, tr("§cマップ未生成です。", "§cThe map has not been generated.")); return { ok: false }; }
+    if (!isPlayersTurn(player)) { reply(player, tr("§cあなたのターンではありません。", "§cIt's not your turn.")); return { ok: false }; }
 
     const tile = getTile(tx, tz);
     const combatUnit = tile?.combatUnit;
     const religiousUnit = tile?.religiousUnit;
-    if (!combatUnit || combatUnit.ownerId !== player.id) { reply(player, "§cこのマスにあなたの戦闘ユニットはいません。"); return { ok: false }; }
-    if (!religiousUnit) { reply(player, "§cこのマスに宗教ユニットはいません。"); return { ok: false }; }
-    if (religiousUnit.ownerId === player.id) { reply(player, "§c自分の宗教ユニットは排除できません。"); return { ok: false }; }
+    if (!combatUnit || combatUnit.ownerId !== player.id) { reply(player, tr("§cこのマスにあなたの戦闘ユニットはいません。", "§cYou have no combat unit on this tile.")); return { ok: false }; }
+    if (!religiousUnit) { reply(player, tr("§cこのマスに宗教ユニットはいません。", "§cThere is no religious unit on this tile.")); return { ok: false }; }
+    if (religiousUnit.ownerId === player.id) { reply(player, tr("§c自分の宗教ユニットは排除できません。", "§cYou cannot remove your own religious unit.")); return { ok: false }; }
     if (hasDiplomaticAgreement(player.id, religiousUnit.ownerId)) {
-        reply(player, "§c不可侵条約・同盟を結んでいる国家の宗教ユニットは排除できません。");
+        reply(player, tr("§c不可侵条約・同盟を結んでいる国家の宗教ユニットは排除できません。", "§cYou cannot remove religious units of civs you have a non-aggression pact or alliance with."));
         return { ok: false };
     }
 
     const remaining = combatUnit.movementRemaining ?? combatUnit.movement ?? 0;
     const full = combatUnit.movement ?? 0;
-    if (remaining < full) { reply(player, "§c移動力が満タンでないと異教徒を排除できません。(今ターンは既に行動済みです)"); return { ok: false }; }
+    if (remaining < full) { reply(player, tr("§c移動力が満タンでないと異教徒を排除できません。(今ターンは既に行動済みです)", "§cYou need full movement to remove heretics. (This unit has already acted this turn)")); return { ok: false }; }
 
-    const removedLabel = religiousUnit.label ?? "宗教ユニット";
-    const removedOwnerName = religiousUnit.ownerName ?? "不明な国家";
+    const removedLabel = religiousUnit.label ?? tr("宗教ユニット", "religious unit");
+    const removedOwnerName = religiousUnit.ownerName ?? tr("不明な国家", "Unknown civ");
     const defeatedOwnerId = religiousUnit.ownerId;
     tile.religiousUnit = null;
     combatUnit.movementRemaining = 0;
@@ -1198,10 +1226,10 @@ export function cmdPurgeHeretic(player, tx, tz) {
     if (shiftedKey) {
         const [skx, skz] = shiftedKey.split(",").map(Number);
         setTile(skx, skz, getTiles()[shiftedKey]);
-        pressureNote = ` §7(最寄りの都市の宗教的圧力: 自国+1000/${removedOwnerName}-1000)`;
+        pressureNote = tr(` §7(最寄りの都市の宗教的圧力: 自国+1000/${removedOwnerName}-1000)`, ` §7(Religious pressure in the nearest city: yours +1000 / ${removedOwnerName} -1000)`);
     }
 
-    broadcast(`§c[Combat] ${player.name} の${combatUnit.label ?? "戦闘ユニット"}が、(${tx}, ${tz}) にいた${removedOwnerName}の${removedLabel}を排除しました！(異教徒の排除)${pressureNote}`);
+    broadcast(tr(`§c[Combat] ${player.name} の${combatUnit.label ?? "戦闘ユニット"}が、(${tx}, ${tz}) にいた${removedOwnerName}の${removedLabel}を排除しました！(異教徒の排除)${pressureNote}`, `§c[Combat] ${player.name}'s ${combatUnit.label ?? "combat unit"} removed ${removedOwnerName}'s ${removedLabel} at (${tx}, ${tz})! (Heretics removed)${pressureNote}`));
     return { ok: true };
 }
 
@@ -1214,26 +1242,26 @@ export function cmdPurgeHeretic(player, tx, tz) {
  */
 export function cmdAttackReligiousUnit(player, fromTx, fromTz, targetTx, targetTz) {
     const config = getMapConfig();
-    if (!config) { reply(player, "§cマップ未生成です。"); return { ok: false }; }
-    if (!isPlayersTurn(player)) { reply(player, "§cあなたのターンではありません。"); return { ok: false }; }
+    if (!config) { reply(player, tr("§cマップ未生成です。", "§cThe map has not been generated.")); return { ok: false }; }
+    if (!isPlayersTurn(player)) { reply(player, tr("§cあなたのターンではありません。", "§cIt's not your turn.")); return { ok: false }; }
 
     const allTiles = getTiles();
     const source = allTiles[`${fromTx},${fromTz}`];
     const unit = source?.religiousUnit;
-    if (!unit || unit.ownerId !== player.id) { reply(player, "§cこのマスにあなたの宗教ユニットはいません。"); return { ok: false }; }
+    if (!unit || unit.ownerId !== player.id) { reply(player, tr("§cこのマスにあなたの宗教ユニットはいません。", "§cYou have no religious unit on this tile.")); return { ok: false }; }
     const def = getReligiousUnitDef(unit.id);
-    if (!def?.canAttack) { reply(player, `§c【${unit.label ?? "この宗教ユニット"}】は敵の宗教ユニットを攻撃できません。`); return { ok: false }; }
-    if (unit.hasAttackedThisTurn) { reply(player, "§cこの宗教ユニットは今ターン既に攻撃しました。(1ターン1回まで)"); return { ok: false }; }
+    if (!def?.canAttack) { reply(player, tr(`§c【${unit.label ?? "この宗教ユニット"}】は敵の宗教ユニットを攻撃できません。`, `§c[${unit.label ?? "This religious unit"}] cannot attack enemy religious units.`)); return { ok: false }; }
+    if (unit.hasAttackedThisTurn) { reply(player, tr("§cこの宗教ユニットは今ターン既に攻撃しました。(1ターン1回まで)", "§cThis religious unit has already attacked this turn. (Once per turn)")); return { ok: false }; }
 
     const distance = Math.max(Math.abs(targetTx - fromTx), Math.abs(targetTz - fromTz));
-    if (distance !== 1) { reply(player, "§c宗教ユニットへの攻撃は隣接するマスに対してのみ行えます。"); return { ok: false }; }
+    if (distance !== 1) { reply(player, tr("§c宗教ユニットへの攻撃は隣接するマスに対してのみ行えます。", "§cReligious units can only attack adjacent tiles.")); return { ok: false }; }
 
     const targetTile = allTiles[`${targetTx},${targetTz}`];
     const targetUnit = targetTile?.religiousUnit;
-    if (!targetUnit) { reply(player, "§cそのマスに宗教ユニットはいません。"); return { ok: false }; }
-    if (targetUnit.ownerId === player.id) { reply(player, "§c自分の宗教ユニットは攻撃できません。"); return { ok: false }; }
+    if (!targetUnit) { reply(player, tr("§cそのマスに宗教ユニットはいません。", "§cThere is no religious unit on that tile.")); return { ok: false }; }
+    if (targetUnit.ownerId === player.id) { reply(player, tr("§c自分の宗教ユニットは攻撃できません。", "§cYou cannot attack your own religious unit.")); return { ok: false }; }
     if (hasDiplomaticAgreement(player.id, targetUnit.ownerId)) {
-        reply(player, "§c不可侵条約・同盟を結んでいる国家の宗教ユニットは攻撃できません。");
+        reply(player, tr("§c不可侵条約・同盟を結んでいる国家の宗教ユニットは攻撃できません。", "§cYou cannot attack religious units of civs you have a non-aggression pact or alliance with."));
         return { ok: false };
     }
 
@@ -1247,21 +1275,21 @@ export function cmdAttackReligiousUnit(player, fromTx, fromTz, targetTx, targetT
     targetUnit.hp = (targetUnit.hp ?? 0) - damage;
     unit.hasAttackedThisTurn = true;
 
-    let message = `§4[Faith][Combat] ${player.name} の${unit.label ?? "宗教ユニット"}が (${targetTx}, ${targetTz}) の${targetUnit.ownerName ?? "不明な国家"}の${targetUnit.label ?? "宗教ユニット"}に${damage}ダメージ！`;
+    let message = tr(`§4[Faith][Combat] ${player.name} の${unit.label ?? "宗教ユニット"}が (${targetTx}, ${targetTz}) の${targetUnit.ownerName ?? "不明な国家"}の${targetUnit.label ?? "宗教ユニット"}に${damage}ダメージ！`, `§4[Faith][Combat] ${player.name}'s ${unit.label ?? "religious unit"} dealt ${damage} damage to ${targetUnit.ownerName ?? "Unknown civ"}'s ${targetUnit.label ?? "religious unit"} at (${targetTx}, ${targetTz})!`);
 
     if (targetUnit.hp <= 0) {
         const defeatedOwnerId = targetUnit.ownerId;
-        const defeatedLabel = targetUnit.label ?? "宗教ユニット";
+        const defeatedLabel = targetUnit.label ?? tr("宗教ユニット", "religious unit");
         targetTile.religiousUnit = null;
-        message += ` §c撃破した！`;
+        message += tr(` §c撃破した！`, ` §cDefeated it!`);
         const shiftedKey = applyReligiousKillPressureShift(allTiles, targetTx, targetTz, player.id, defeatedOwnerId);
         if (shiftedKey) {
             const [skx, skz] = shiftedKey.split(",").map(Number);
             setTile(skx, skz, allTiles[shiftedKey]);
-            message += ` §7(最寄りの都市の宗教的圧力: 自国+1000/${defeatedLabel}の宗教-1000)`;
+            message += tr(` §7(最寄りの都市の宗教的圧力: 自国+1000/${defeatedLabel}の宗教-1000)`, ` §7(Religious pressure in the nearest city: yours +1000 / ${defeatedLabel}'s religion -1000)`);
         }
     } else {
-        message += ` §7(残りHP: ${Math.max(0, targetUnit.hp)}/${targetUnit.maxHp ?? 100})`;
+        message += tr(` §7(残りHP: ${Math.max(0, targetUnit.hp)}/${targetUnit.maxHp ?? 100})`, ` §7(HP left: ${Math.max(0, targetUnit.hp)}/${targetUnit.maxHp ?? 100})`);
     }
 
     setTile(fromTx, fromTz, source);
@@ -1279,27 +1307,27 @@ export function cmdAttackReligiousUnit(player, fromTx, fromTz, targetTx, targetT
  */
 export function cmdStartInquisition(player, tx, tz) {
     const config = getMapConfig();
-    if (!config) { reply(player, "§cマップ未生成です。"); return { ok: false }; }
-    if (!isPlayersTurn(player)) { reply(player, "§cあなたのターンではありません。"); return { ok: false }; }
+    if (!config) { reply(player, tr("§cマップ未生成です。", "§cThe map has not been generated.")); return { ok: false }; }
+    if (!isPlayersTurn(player)) { reply(player, tr("§cあなたのターンではありません。", "§cIt's not your turn.")); return { ok: false }; }
 
     const tile = getTile(tx, tz);
     const unit = tile?.religiousUnit;
-    if (!unit || unit.ownerId !== player.id) { reply(player, "§cこのマスにあなたの宗教ユニットはいません。"); return { ok: false }; }
+    if (!unit || unit.ownerId !== player.id) { reply(player, tr("§cこのマスにあなたの宗教ユニットはいません。", "§cYou have no religious unit on this tile.")); return { ok: false }; }
     const def = getReligiousUnitDef(unit.id);
-    if (!def?.canStartInquisition) { reply(player, `§c【${unit.label ?? "この宗教ユニット"}】は審問を開始できません。`); return { ok: false }; }
-    if (hasStartedInquisition(player)) { reply(player, "§c審問は既に開始されています。"); return { ok: false }; }
+    if (!def?.canStartInquisition) { reply(player, tr(`§c【${unit.label ?? "この宗教ユニット"}】は審問を開始できません。`, `§c[${unit.label ?? "This religious unit"}] cannot start the Inquisition.`)); return { ok: false }; }
+    if (hasStartedInquisition(player)) { reply(player, tr("§c審問は既に開始されています。", "§cThe Inquisition has already started.")); return { ok: false }; }
     if ((unit.evangelismPower ?? 0) < (def.evangelismPower ?? 0)) {
-        reply(player, "§c布教力が満タンの使徒のみ審問を開始できます。(一度でも布教した使徒は開始できません)");
+        reply(player, tr("§c布教力が満タンの使徒のみ審問を開始できます。(一度でも布教した使徒は開始できません)", "§cOnly an Apostle with full spread charges can start the Inquisition. (An Apostle that has spread religion even once cannot)"));
         return { ok: false };
     }
 
     startInquisition(player);
-    const label = unit.label ?? "使徒";
+    const label = unit.label ?? tr("使徒", "Apostle");
     tile.religiousUnit = null;
     setTile(tx, tz, tile);
     refreshUnitLabelAt(tx, tz);
 
-    broadcast(`§4[Inquisition] ${player.name} の${label}が (${tx}, ${tz}) で審問の開始を宣言し、使命を終えて姿を消しました！ 以後、審問官を購入できます。`);
+    broadcast(tr(`§4[Inquisition] ${player.name} の${label}が (${tx}, ${tz}) で審問の開始を宣言し、使命を終えて姿を消しました！ 以後、審問官を購入できます。`, `§4[Inquisition] ${player.name}'s ${label} declared the start of the Inquisition at (${tx}, ${tz}) and vanished, its mission complete! Inquisitors can now be purchased.`));
     return { ok: true };
 }
 
@@ -1310,29 +1338,29 @@ export function cmdStartInquisition(player, tx, tz) {
  */
 export function cmdInquisitorSuppress(player, tx, tz) {
     const config = getMapConfig();
-    if (!config) { reply(player, "§cマップ未生成です。"); return { ok: false }; }
-    if (!isPlayersTurn(player)) { reply(player, "§cあなたのターンではありません。"); return { ok: false }; }
+    if (!config) { reply(player, tr("§cマップ未生成です。", "§cThe map has not been generated.")); return { ok: false }; }
+    if (!isPlayersTurn(player)) { reply(player, tr("§cあなたのターンではありません。", "§cIt's not your turn.")); return { ok: false }; }
 
     const allTiles = getTiles();
     const tile = allTiles[`${tx},${tz}`];
     const unit = tile?.religiousUnit;
-    if (!unit || unit.ownerId !== player.id) { reply(player, "§cこのマスにあなたの宗教ユニットはいません。"); return { ok: false }; }
+    if (!unit || unit.ownerId !== player.id) { reply(player, tr("§cこのマスにあなたの宗教ユニットはいません。", "§cYou have no religious unit on this tile.")); return { ok: false }; }
     const def = getReligiousUnitDef(unit.id);
-    if (!def?.canSuppress) { reply(player, `§c【${unit.label ?? "この宗教ユニット"}】は弾圧を行えません。`); return { ok: false }; }
-    if ((unit.evangelismPower ?? 0) <= 0) { reply(player, "§c布教力が残っていません。"); return { ok: false }; }
+    if (!def?.canSuppress) { reply(player, tr(`§c【${unit.label ?? "この宗教ユニット"}】は弾圧を行えません。`, `§c[${unit.label ?? "This religious unit"}] cannot perform suppression.`)); return { ok: false }; }
+    if ((unit.evangelismPower ?? 0) <= 0) { reply(player, tr("§c布教力が残っていません。", "§cNo spread charges left.")); return { ok: false }; }
 
     const cityKey = resolveOwningCityKey(tx, tz, tile, tile.ownerId, allTiles);
     const cityTile = cityKey ? allTiles[cityKey] : null;
-    if (!cityTile?.city) { reply(player, "§cこのマスは、どの都市の領地にも属していません。"); return { ok: false }; }
+    if (!cityTile?.city) { reply(player, tr("§cこのマスは、どの都市の領地にも属していません。", "§cThis tile does not belong to any city's territory.")); return { ok: false }; }
 
     suppressOtherReligions(cityTile.city, player.id);
     unit.evangelismPower -= 1;
 
-    let message = `§4[Inquisition] ${player.name} の${unit.label ?? "審問官"}が【${cityTile.city.name}】で弾圧を行い、自国以外の宗教的圧力を80%削減しました！ (残り布教力: ${unit.evangelismPower})`;
+    let message = tr(`§4[Inquisition] ${player.name} の${unit.label ?? "審問官"}が【${cityTile.city.name}】で弾圧を行い、自国以外の宗教的圧力を80%削減しました！ (残り布教力: ${unit.evangelismPower})`, `§4[Inquisition] ${player.name}'s ${unit.label ?? "Inquisitor"} suppressed [${cityTile.city.name}], cutting foreign religious pressure by 80%! (Spread charges left: ${unit.evangelismPower})`);
     const dissolved = unit.evangelismPower <= 0;
     if (dissolved) {
         tile.religiousUnit = null;
-        message += ` §7(布教力を使い果たし、${unit.label ?? "宗教ユニット"}は解散しました)`;
+        message += tr(` §7(布教力を使い果たし、${unit.label ?? "宗教ユニット"}は解散しました)`, ` §7(Out of spread charges, the ${unit.label ?? "religious unit"} disbanded)`);
     }
 
     setTile(tx, tz, tile);
@@ -1350,10 +1378,10 @@ function cmdInfo(player) {
     const { tx, tz } = worldToTile(config, Math.floor(player.location.x), Math.floor(player.location.z));
     const tile = getTile(tx, tz);
     if (tile) {
-        const chopStatus = tile.isChopped ? " (伐採済)" : "";
-        reply(player, `§b現在地 (${tx}, ${tz}) : [${TERRAIN_TYPES[tile.type]?.label ?? tile.type}${chopStatus}]`);
+        const chopStatus = tile.isChopped ? tr(" (伐採済)", " (chopped)") : "";
+        reply(player, tr(`§b現在地 (${tx}, ${tz}) : [${TERRAIN_TYPES[tile.type]?.label ?? tile.type}${chopStatus}]`, `§bCurrent location (${tx}, ${tz}) : [${TERRAIN_TYPES[tile.type]?.label ?? tile.type}${chopStatus}]`));
         if (tile.city) {
-            reply(player, `  - §6【${tile.city.name}】人口: ${tile.city.population}/${tile.city.housing}`);
+            reply(player, tr(`  - §6【${tile.city.name}】人口: ${tile.city.population}/${tile.city.housing}`, `  - §6[${tile.city.name}] Pop: ${tile.city.population}/${tile.city.housing}`));
         }
     }
 }
@@ -1374,6 +1402,7 @@ export function registerScriptCommands() {
             if (sub === "addbot") { cmdAddBot(realPlayer, args.join(" ")); return; }
             if (sub === "switchciv") { cmdSwitchCiv(realPlayer, args[0]); return; }
             if (sub === "civs") { cmdListCivs(realPlayer); return; }
+            if (sub === "lang") { cmdSetLanguage(realPlayer, args[0]); return; }
 
             const player = getActingPlayer(realPlayer); // 💡 現在操作中の国家として振る舞う
             switch (sub) {
@@ -1409,7 +1438,7 @@ export function registerScriptCommands() {
                 case "launch": {
                     const ltx = parseInt(args[0], 10);
                     const ltz = parseInt(args[1], 10);
-                    if (isNaN(ltx) || isNaN(ltz)) { reply(player, "§c使用法: /civ:launch <x> <z>"); break; }
+                    if (isNaN(ltx) || isNaN(ltz)) { reply(player, tr("§c使用法: /civ:launch <x> <z>", "§cUsage: /civ:launch <x> <z>")); break; }
                     cmdLaunchMissile(player, ltx, ltz);
                     break;
                 }
@@ -1464,6 +1493,7 @@ export function registerCustomCommands() {
         registerEnumSafe("civ:religiousUnitId", getReligiousUnitIds());
         registerEnumSafe("civ:technologyId", Object.keys(getDefinitions("technology")));
         registerEnumSafe("civ:civicId", Object.keys(getDefinitions("civic")));
+        registerEnumSafe("civ:lang", LANGS);
 
         /**
          * コマンド実行者が実プレイヤーであることを確認し、実際の処理を呼び出す。
@@ -1481,7 +1511,7 @@ export function registerCustomCommands() {
         function runCivCommand(origin, fn) {
             const sourceEntity = origin?.sourceEntity;
             if (!sourceEntity || sourceEntity.typeId !== "minecraft:player") {
-                return { status: CustomCommandStatus.Failure, message: "§cこのコマンドはプレイヤーからのみ実行できます。" };
+                return { status: CustomCommandStatus.Failure, message: bilingual(tr("§cこのコマンドはプレイヤーからのみ実行できます。", "§cThis command can only be run by a player.")) };
             }
             const realPlayer = getOnlinePlayerById(sourceEntity.id) ?? sourceEntity;
             fn(realPlayer, getActingPlayer(realPlayer));
@@ -1491,7 +1521,7 @@ export function registerCustomCommands() {
         const cmd = (name, description, params, callback) => {
             try {
                 registry.registerCommand(
-                    { name: `civ:${name}`, description, permissionLevel: CommandPermissionLevel.Any, ...params },
+                    { name: `civ:${name}`, description: bilingual(description), permissionLevel: CommandPermissionLevel.Any, ...params },
                     callback,
                 );
             } catch (e) {
@@ -1501,73 +1531,73 @@ export function registerCustomCommands() {
             }
         };
 
-        cmd("generate", "マップを生成する(OPのみ)", {
+        cmd("generate", tr("マップを生成する(OPのみ)", "Generate the map (OP only)"), {
             mandatoryParameters: [
                 { name: "width", type: CustomCommandParamType.Integer },
                 { name: "height", type: CustomCommandParamType.Integer },
             ],
         }, (origin, width, height) => runCivCommand(origin, (r, player) => cmdGenerate(player, [String(width), String(height)])));
 
-        cmd("join", "ゲームに参加する", {}, (origin) => runCivCommand(origin, (r, player) => cmdJoin(player)));
-        cmd("joinall", "ワールドにいる全プレイヤーを一括で参加待機状態にする(OPのみ)", {}, (origin) => runCivCommand(origin, (r, player) => cmdJoinAll(player)));
-        cmd("start", "ゲームを開始する(OPのみ)", {}, (origin) => runCivCommand(origin, (r, player) => cmdStart(player)));
-        cmd("end", "ゲームをリセットする(OPのみ)", {}, (origin) => runCivCommand(origin, (r, player) => cmdEndGame(player)));
-        cmd("endturn", "自分のターンを終了する", {}, (origin) => runCivCommand(origin, (r, player) => cmdEndTurn(player)));
-        cmd("forceendturn", "手番を強制的にスキップする(OPのみ)", {}, (origin) => runCivCommand(origin, (r, player) => cmdForceEndTurn(player)));
-        cmd("claim", "周囲の土地を領有する(コスト: 人口1)", {}, (origin) => runCivCommand(origin, (r, player) => cmdClaim(player)));
-        cmd("buyrights", "開拓権を獲得する(コスト: 首都人口2)", {}, (origin) => runCivCommand(origin, (r, player) => cmdBuyRights(player)));
-        cmd("settle", "都市を建設する(コスト: 開拓権x1)", {}, (origin) => runCivCommand(origin, (r, player) => cmdSettle(player)));
-        cmd("chop", "足元の森林を伐採して住宅上限+1する", {}, (origin) => runCivCommand(origin, (r, player) => cmdChop(player)));
+        cmd("join", tr("ゲームに参加する", "Join the game"), {}, (origin) => runCivCommand(origin, (r, player) => cmdJoin(player)));
+        cmd("joinall", tr("ワールドにいる全プレイヤーを一括で参加待機状態にする(OPのみ)", "Put every player in the world on the waiting list at once (OP only)"), {}, (origin) => runCivCommand(origin, (r, player) => cmdJoinAll(player)));
+        cmd("start", tr("ゲームを開始する(OPのみ)", "Start the game (OP only)"), {}, (origin) => runCivCommand(origin, (r, player) => cmdStart(player)));
+        cmd("end", tr("ゲームをリセットする(OPのみ)", "Reset the game (OP only)"), {}, (origin) => runCivCommand(origin, (r, player) => cmdEndGame(player)));
+        cmd("endturn", tr("自分のターンを終了する", "End your turn"), {}, (origin) => runCivCommand(origin, (r, player) => cmdEndTurn(player)));
+        cmd("forceendturn", tr("手番を強制的にスキップする(OPのみ)", "Force-skip the current turn (OP only)"), {}, (origin) => runCivCommand(origin, (r, player) => cmdForceEndTurn(player)));
+        cmd("claim", tr("周囲の土地を領有する(コスト: 人口1)", "Claim nearby land (cost: 1 population)"), {}, (origin) => runCivCommand(origin, (r, player) => cmdClaim(player)));
+        cmd("buyrights", tr("開拓権を獲得する(コスト: 首都人口2)", "Acquire a settling right (cost: 2 capital population)"), {}, (origin) => runCivCommand(origin, (r, player) => cmdBuyRights(player)));
+        cmd("settle", tr("都市を建設する(コスト: 開拓権x1)", "Found a city (cost: 1 settling right)"), {}, (origin) => runCivCommand(origin, (r, player) => cmdSettle(player)));
+        cmd("chop", tr("足元の森林を伐採して住宅上限+1する", "Chop the forest under you for +1 housing"), {}, (origin) => runCivCommand(origin, (r, player) => cmdChop(player)));
 
-        cmd("install", "足元の空き領有マスに施設を設置する", {
+        cmd("install", tr("足元の空き領有マスに施設を設置する", "Build a facility on the empty owned tile under you"), {
             mandatoryParameters: [{ name: "civ:facilityId", type: CustomCommandParamType.Enum }],
         }, (origin, facilityId) => runCivCommand(origin, (r, player) => cmdInstallFacility(player, facilityId)));
 
-        cmd("district", "足元の空き領有マスで区域の建設を開始する", {
+        cmd("district", tr("足元の空き領有マスで区域の建設を開始する", "Start building a district on the empty owned tile under you"), {
             mandatoryParameters: [{ name: "civ:districtId", type: CustomCommandParamType.Enum }],
         }, (origin, districtId) => runCivCommand(origin, (r, player) => cmdStartDistrict(player, districtId)));
 
-        cmd("districtbuilding", "足元の区域に専用の建造物の建設を開始する", {
+        cmd("districtbuilding", tr("足元の区域に専用の建造物の建設を開始する", "Start a district building in the district under you"), {
             mandatoryParameters: [{ name: "civ:districtBuildingId", type: CustomCommandParamType.Enum }],
         }, (origin, buildingId) => runCivCommand(origin, (r, player) => cmdStartDistrictBuilding(player, buildingId)));
 
-        cmd("foundreligion", "宗教を創始する", {}, (origin) => runCivCommand(origin, (r, player) => cmdFoundReligion(player)));
+        cmd("foundreligion", tr("宗教を創始する", "Found a religion"), {}, (origin) => runCivCommand(origin, (r, player) => cmdFoundReligion(player)));
 
-        cmd("renamereligion", "創始した宗教の名前を変更する", {
+        cmd("renamereligion", tr("創始した宗教の名前を変更する", "Rename the religion you founded"), {
             mandatoryParameters: [{ name: "name", type: CustomCommandParamType.String }],
         }, (origin, name) => runCivCommand(origin, (r, player) => cmdRenameReligion(player, name)));
 
-        cmd("buyreligious", "都市の信仰力を使って宗教ユニットを購入する", {
+        cmd("buyreligious", tr("都市の信仰力を使って宗教ユニットを購入する", "Buy a religious unit with city faith"), {
             mandatoryParameters: [{ name: "civ:religiousUnitId", type: CustomCommandParamType.Enum }],
         }, (origin, unitId) => runCivCommand(origin, (r, player) => cmdBuyReligiousUnit(player, unitId)));
 
-        cmd("info", "現在の情報を表示する", {}, (origin) => runCivCommand(origin, (r, player) => cmdInfo(player)));
-        cmd("menu", "メインメニューを開く", {}, (origin) => runCivCommand(origin, (r, player) => openMainMenu(player)));
+        cmd("info", tr("現在の情報を表示する", "Show current info"), {}, (origin) => runCivCommand(origin, (r, player) => cmdInfo(player)));
+        cmd("menu", tr("メインメニューを開く", "Open the main menu"), {}, (origin) => runCivCommand(origin, (r, player) => openMainMenu(player)));
 
-        cmd("build", "生産(ユニット/建造物)を開始する", {
+        cmd("build", tr("生産(ユニット/建造物)を開始する", "Start production (unit/building)"), {
             mandatoryParameters: [{ name: "civ:productionId", type: CustomCommandParamType.Enum }],
         }, (origin, productionId) => runCivCommand(origin, (r, player) => cmdStartProduction(player, productionId)));
 
-        cmd("cancelbuild", "進行中の生産を中止する(蓄積分は次に引き継ぎ)", {}, (origin) => runCivCommand(origin, (r, player) => cmdCancelProduction(player)));
+        cmd("cancelbuild", tr("進行中の生産を中止する(蓄積分は次に引き継ぎ)", "Cancel current production (progress carries over)"), {}, (origin) => runCivCommand(origin, (r, player) => cmdCancelProduction(player)));
 
-        cmd("rushbuy", "進行中の生産をゴールドで即時購入する", {}, (origin) => runCivCommand(origin, (r, player) => cmdRushBuyProduction(player)));
+        cmd("rushbuy", tr("進行中の生産をゴールドで即時購入する", "Buy current production instantly with gold"), {}, (origin) => runCivCommand(origin, (r, player) => cmdRushBuyProduction(player)));
 
-        cmd("giftgold", "他国家にゴールドを贈与する", {
+        cmd("giftgold", tr("他国家にゴールドを贈与する", "Gift gold to another civ"), {
             mandatoryParameters: [
                 { name: "civId", type: CustomCommandParamType.String },
                 { name: "amount", type: CustomCommandParamType.Integer },
             ],
         }, (origin, civId, amount) => runCivCommand(origin, (r, player) => cmdGiftGold(player, civId, amount)));
 
-        cmd("research", "技術の研究を開始する", {
+        cmd("research", tr("技術の研究を開始する", "Start researching a technology"), {
             mandatoryParameters: [{ name: "civ:technologyId", type: CustomCommandParamType.Enum }],
         }, (origin, techId) => runCivCommand(origin, (r, player) => cmdStartProgress(player, "technology", techId)));
 
-        cmd("civic", "社会制度の研究を開始する", {
+        cmd("civic", tr("社会制度の研究を開始する", "Start researching a civic"), {
             mandatoryParameters: [{ name: "civ:civicId", type: CustomCommandParamType.Enum }],
         }, (origin, civicId) => runCivCommand(origin, (r, player) => cmdStartProgress(player, "civic", civicId)));
 
-        cmd("launch", "指定マスへミサイルを発射する", {
+        cmd("launch", tr("指定マスへミサイルを発射する", "Launch a missile at a tile"), {
             mandatoryParameters: [
                 { name: "x", type: CustomCommandParamType.Integer },
                 { name: "z", type: CustomCommandParamType.Integer },
@@ -1575,32 +1605,37 @@ export function registerCustomCommands() {
         }, (origin, x, z) => runCivCommand(origin, (r, player) => cmdLaunchMissile(player, x, z)));
 
         // 💡 国家の追加・切替・一覧は「実プレイヤー」自身の操作(現在操作中の国家に関係なく常に本人扱い)。
-        cmd("addciv", "ソロテスト用の国家を追加する(OPのみ)", {
+        cmd("addciv", tr("ソロテスト用の国家を追加する(OPのみ)", "Add a civ for solo testing (OP only)"), {
             optionalParameters: [{ name: "name", type: CustomCommandParamType.String }],
         }, (origin, name) => runCivCommand(origin, (realPlayer) => cmdAddCiv(realPlayer, name)));
 
-        cmd("addbot", "Botを追加し、ゲーム開始前であれば即座に参加させる(OPのみ)", {
+        cmd("addbot", tr("Botを追加し、ゲーム開始前であれば即座に参加させる(OPのみ)", "Add a Bot and have it join right away if the game hasn't started (OP only)"), {
             optionalParameters: [{ name: "name", type: CustomCommandParamType.String }],
         }, (origin, name) => runCivCommand(origin, (realPlayer) => cmdAddBot(realPlayer, name)));
 
-        cmd("switchciv", "操作中の国家を切り替える", {
+        cmd("switchciv", tr("操作中の国家を切り替える", "Switch the civ you control"), {
             optionalParameters: [{ name: "index", type: CustomCommandParamType.Integer }],
         }, (origin, index) => runCivCommand(origin, (realPlayer) => cmdSwitchCiv(realPlayer, index !== undefined ? String(index) : undefined)));
 
-        cmd("civs", "操作できる国家の一覧を表示する", {}, (origin) => runCivCommand(origin, (realPlayer) => cmdListCivs(realPlayer)));
+        cmd("civs", tr("操作できる国家の一覧を表示する", "List the civs you can control"), {}, (origin) => runCivCommand(origin, (realPlayer) => cmdListCivs(realPlayer)));
 
-        cmd("help", "コマンド一覧を表示する", {}, (origin) => runCivCommand(origin, (r, player) => cmdHelp(player)));
+        // 💡 表示言語は実プレイヤー本人の設定(操作中の国家に関係なく本人に保存する)。
+        cmd("lang", tr("表示言語を切り替える(省略時は日本語/英語を交互に切替)", "Change your display language (toggles Japanese/English if omitted)"), {
+            optionalParameters: [{ name: "civ:lang", type: CustomCommandParamType.Enum }],
+        }, (origin, lang) => runCivCommand(origin, (realPlayer) => cmdSetLanguage(realPlayer, lang)));
+
+        cmd("help", tr("コマンド一覧を表示する", "Show the command list"), {}, (origin) => runCivCommand(origin, (r, player) => cmdHelp(player)));
     });
 }
 
 /** 研究・社会制度は都市ではなくプレイヤー全体に属する。 */
 export function cmdStartProgress(player, kind, id) {
     if (!isPlayersTurn(player)) {
-        reply(player, "§cあなたのターンではありません。");
+        reply(player, tr("§cあなたのターンではありません。", "§cIt's not your turn."));
         return { ok: false };
     }
     if (!getDefinition(kind, id)) {
-        reply(player, `§c不明な${getKindLabel(kind) || "項目"}です。`);
+        reply(player, tr(`§c不明な${getKindLabel(kind) || "項目"}です。`, `§cUnknown ${getKindLabel(kind) || "item"}.`));
         return { ok: false };
     }
     const result = startProgress(player, kind, id);
@@ -1610,7 +1645,7 @@ export function cmdStartProgress(player, kind, id) {
 
 export function cmdSignAgreement(player, type, targetId) {
     if (!isPlayersTurn(player)) {
-        reply(player, "§cあなたのターンではありません。");
+        reply(player, tr("§cあなたのターンではありません。", "§cIt's not your turn."));
         return { ok: false };
     }
     const result = signAgreement(player, targetId, type);
@@ -1627,14 +1662,14 @@ export function cmdSignAgreement(player, type, targetId) {
  */
 export async function cmdMoveCombatUnit(player, fromTx, fromTz, toTx, toTz) {
     const config = getMapConfig();
-    if (!config) { reply(player, "§cマップ未生成です。"); return { ok: false }; }
-    if (!isPlayersTurn(player)) { reply(player, "§cあなたのターンではありません。"); return { ok: false }; }
+    if (!config) { reply(player, tr("§cマップ未生成です。", "§cThe map has not been generated.")); return { ok: false }; }
+    if (!isPlayersTurn(player)) { reply(player, tr("§cあなたのターンではありません。", "§cIt's not your turn.")); return { ok: false }; }
 
     const source = getTile(fromTx, fromTz);
     const target = getTile(toTx, toTz);
     const unit = source?.combatUnit;
-    if (!unit || unit.ownerId !== player.id) { reply(player, "§cこのマスに移動可能なあなたの戦闘ユニットはいません。"); return { ok: false }; }
-    if (!target) { reply(player, "§c移動先がマップ外です。"); return { ok: false }; }
+    if (!unit || unit.ownerId !== player.id) { reply(player, tr("§cこのマスに移動可能なあなたの戦闘ユニットはいません。", "§cYou have no movable combat unit on this tile.")); return { ok: false }; }
+    if (!target) { reply(player, tr("§c移動先がマップ外です。", "§cThe destination is outside the map.")); return { ok: false }; }
     // 💡 (バグ修正・§13) 敵の都心が陥落(HP<=0)している場合は、駐留ユニットがいても進入できる
     //    (都心のHPは駐留ユニットも含めた防衛力を表す数値であり、陥落=駐留ユニットも共に敗北した
     //    扱いとする)。これが無いと、都心マスにユニットを置いたまま放置するだけでその都市は
@@ -1645,26 +1680,26 @@ export async function cmdMoveCombatUnit(player, fromTx, fromTz, toTx, toTz) {
     //    それをそのまま「陥落判定」に使うと健在な味方の都市に進入しただけで駐留ユニットが
     //    「陥落と共に敗北した」扱いで消えてしまっていた(戦争相手かつHP<=0の場合のみに限定)。
     const enemyCityFallen = isFallenEnemyCityTile(unit, target);
-    if (target.combatUnit && !enemyCityFallen) { reply(player, "§c移動先にはすでに戦闘ユニットが存在します。"); return { ok: false }; }
+    if (target.combatUnit && !enemyCityFallen) { reply(player, tr("§c移動先にはすでに戦闘ユニットが存在します。", "§cThere is already a combat unit at the destination.")); return { ok: false }; }
     if (!canUnitEnterTerrain(unit, target)) {
-        reply(player, unit.domain === "naval" ? "§c海軍ユニットは水上マス(海・川・池・湖)にしか移動できません。" : "§c陸軍ユニットは陸地マスにしか移動できません(水上・山脈マスには移動できません)。");
+        reply(player, unit.domain === "naval" ? tr("§c海軍ユニットは水上マス(海・川・池・湖)にしか移動できません。", "§cNaval units can only move on water tiles (sea, river, pond, lake).") : tr("§c陸軍ユニットは陸地マスにしか移動できません(水上・山脈マスには移動できません)。", "§cLand units can only move on land tiles (not water or Mountain Range tiles)."));
         return { ok: false };
     }
     if (!canUnitEnterOwnership(unit, target)) {
-        reply(player, "§c「関係なし」の相手の領土には移動できません。宣戦布告するか、不可侵条約/同盟を結んでください。");
+        reply(player, tr("§c「関係なし」の相手の領土には移動できません。宣戦布告するか、不可侵条約/同盟を結んでください。", "§cYou cannot enter the territory of a civ you have no relationship with. Declare war, or make a non-aggression pact/alliance."));
         return { ok: false };
     }
     if (!canUnitEnterCityTile(unit, target)) {
-        reply(player, `§c【${target.city.name}】はまだ都心のHPが残っているため進入できません。(現在HP: ${Math.max(0, Math.round(target.city.hp ?? CITY_MAX_HP))}/${CITY_MAX_HP})`);
+        reply(player, tr(`§c【${target.city.name}】はまだ都心のHPが残っているため進入できません。(現在HP: ${Math.max(0, Math.round(target.city.hp ?? CITY_MAX_HP))}/${CITY_MAX_HP})`, `§c[${target.city.name}] cannot be entered because its city center still has HP. (Current HP: ${Math.max(0, Math.round(target.city.hp ?? CITY_MAX_HP))}/${CITY_MAX_HP})`));
         return { ok: false };
     }
 
     const remaining = unit.movementRemaining ?? unit.movement ?? 0;
-    if ((fromTx === toTx && fromTz === toTz) || remaining <= 0) { reply(player, "§cそのマスへ移動するには移動力が足りません。"); return { ok: false }; }
+    if ((fromTx === toTx && fromTz === toTz) || remaining <= 0) { reply(player, tr("§cそのマスへ移動するには移動力が足りません。", "§cNot enough movement to reach that tile.")); return { ok: false }; }
     const reachable = getReachablePositions(unit, fromTx, fromTz, getTiles(), config, remaining);
     const cost = reachable.get(`${toTx},${toTz}`);
     if (cost === undefined) {
-        reply(player, "§cそのマスへ移動する経路がありません。(移動力が足りないか、経路が他国領土・地形・他ユニットなどに塞がれています)");
+        reply(player, tr("§cそのマスへ移動する経路がありません。(移動力が足りないか、経路が他国領土・地形・他ユニットなどに塞がれています)", "§cThere is no path to that tile. (Not enough movement, or the path is blocked by foreign territory, terrain, or other units)"));
         return { ok: false };
     }
 
@@ -1675,8 +1710,8 @@ export async function cmdMoveCombatUnit(player, fromTx, fromTz, toTx, toTz) {
     target.combatUnit = unit;
     setTile(fromTx, fromTz, source);
     setTile(toTx, toTz, target);
-    const garrisonText = defeatedGarrison ? ` §c(駐留していた${defeatedGarrison.label ?? "戦闘ユニット"}は陥落した都心と共に敗北した)` : "";
-    broadcast(`§e[Warrior] ${player.name} の${unit.label ?? "戦闘ユニット"}が (${fromTx}, ${fromTz}) から (${toTx}, ${toTz}) へ移動しました。 (残り移動力: ${unit.movementRemaining})${garrisonText}`);
+    const garrisonText = defeatedGarrison ? tr(` §c(駐留していた${defeatedGarrison.label ?? "戦闘ユニット"}は陥落した都心と共に敗北した)`, ` §c(The garrisoned ${defeatedGarrison.label ?? "combat unit"} was defeated along with the fallen city center)`) : "";
+    broadcast(tr(`§e[Warrior] ${player.name} の${unit.label ?? "戦闘ユニット"}が (${fromTx}, ${fromTz}) から (${toTx}, ${toTz}) へ移動しました。 (残り移動力: ${unit.movementRemaining})${garrisonText}`, `§e[Warrior] ${player.name}'s ${unit.label ?? "combat unit"} moved from (${fromTx}, ${fromTz}) to (${toTx}, ${toTz}). (Movement left: ${unit.movementRemaining})${garrisonText}`));
     if (!player.isBot) await animateUnitModelMove(fromTx, fromTz, toTx, toTz);
     return { ok: true };
 }
@@ -1688,33 +1723,33 @@ export async function cmdMoveCombatUnit(player, fromTx, fromTz, toTx, toTz) {
  */
 export function cmdAttackCombatUnit(player, fromTx, fromTz, toTx, toTz) {
     const config = getMapConfig();
-    if (!config) { reply(player, "§cマップ未生成です。"); return { ok: false }; }
-    if (!isPlayersTurn(player)) { reply(player, "§cあなたのターンではありません。"); return { ok: false }; }
+    if (!config) { reply(player, tr("§cマップ未生成です。", "§cThe map has not been generated.")); return { ok: false }; }
+    if (!isPlayersTurn(player)) { reply(player, tr("§cあなたのターンではありません。", "§cIt's not your turn.")); return { ok: false }; }
 
     const source = getTile(fromTx, fromTz);
     const target = getTile(toTx, toTz);
     const attacker = source?.combatUnit;
-    if (!attacker || attacker.ownerId !== player.id) { reply(player, "§cこのマスに攻撃可能なあなたの戦闘ユニットはいません。"); return { ok: false }; }
-    if (!target) { reply(player, "§c攻撃先がマップ外です。"); return { ok: false }; }
+    if (!attacker || attacker.ownerId !== player.id) { reply(player, tr("§cこのマスに攻撃可能なあなたの戦闘ユニットはいません。", "§cYou have no combat unit that can attack on this tile.")); return { ok: false }; }
+    if (!target) { reply(player, tr("§c攻撃先がマップ外です。", "§cThe attack target is outside the map.")); return { ok: false }; }
     // 💡 都市が健在なマスに駐留するユニットは、都市自身が防衛の主体になるため直接攻撃できない
     //    (§13)。都市そのものを攻撃するには cmdAttackCity を使う。ただし都心のHPが既に0
     //    (陥落済み)なら、駐留ユニットはもう都市に守られていないので通常通り直接攻撃できる。
-    if (target.city && !isFallenEnemyCityTile(attacker, target)) { reply(player, "§cこのマスには都市があります。都市への攻撃は別のコマンド/メニューから行ってください。"); return { ok: false }; }
+    if (target.city && !isFallenEnemyCityTile(attacker, target)) { reply(player, tr("§cこのマスには都市があります。都市への攻撃は別のコマンド/メニューから行ってください。", "§cThere is a city on this tile. Attack cities with a different command/menu.")); return { ok: false }; }
 
     const defender = target.combatUnit;
-    if (!defender) { reply(player, "§c攻撃先に戦闘ユニットが存在しません。"); return { ok: false }; }
-    if (defender.ownerId === player.id) { reply(player, "§c自分のユニットは攻撃できません。"); return { ok: false }; }
-    if (!isAtWar(player.id, defender.ownerId)) { reply(player, "§c宣戦布告していない相手のユニットは攻撃できません。外交メニューから宣戦布告してください。"); return { ok: false }; }
+    if (!defender) { reply(player, tr("§c攻撃先に戦闘ユニットが存在しません。", "§cThere is no combat unit at the target.")); return { ok: false }; }
+    if (defender.ownerId === player.id) { reply(player, tr("§c自分のユニットは攻撃できません。", "§cYou cannot attack your own units.")); return { ok: false }; }
+    if (!isAtWar(player.id, defender.ownerId)) { reply(player, tr("§c宣戦布告していない相手のユニットは攻撃できません。外交メニューから宣戦布告してください。", "§cYou cannot attack units of civs you haven't declared war on. Declare war from the diplomacy menu.")); return { ok: false }; }
 
     const remaining = attacker.movementRemaining ?? attacker.movement ?? 0;
-    if (remaining <= 0) { reply(player, "§c移動力が残っていないため攻撃できません。"); return { ok: false }; }
+    if (remaining <= 0) { reply(player, tr("§c移動力が残っていないため攻撃できません。", "§cCannot attack because no movement is left.")); return { ok: false }; }
 
     const range = getAttackRange(attacker);
     const distance = tileDistance(fromTx, fromTz, toTx, toTz);
-    if (distance < 1 || distance > range) { reply(player, "§cそのマスは攻撃距離外です。"); return { ok: false }; }
+    if (distance < 1 || distance > range) { reply(player, tr("§cそのマスは攻撃距離外です。", "§cThat tile is out of attack range.")); return { ok: false }; }
 
-    const attackerLabel = attacker.label ?? "戦闘ユニット";
-    const defenderLabel = defender.label ?? "戦闘ユニット";
+    const attackerLabel = attacker.label ?? tr("戦闘ユニット", "combat unit");
+    const defenderLabel = defender.label ?? tr("戦闘ユニット", "combat unit");
 
     // 💡 防御側に隣接する自軍ユニット(攻撃側自身を除く)の数に応じた包囲ボーナスを算出する。
     const flankingAllies = countFlankingAllies(toTx, toTz, player.id, fromTx, fromTz, getTiles());
@@ -1728,26 +1763,26 @@ export function cmdAttackCombatUnit(player, fromTx, fromTz, toTx, toTz) {
     target.combatUnit = defender;
 
     const lines = [];
-    lines.push(`§c[Combat] ${player.name} の${attackerLabel} (${fromTx}, ${fromTz}) が ${defenderLabel} (${toTx}, ${toTz}) を攻撃！`);
-    if (flankingBonus > 0) lines.push(`§7[包囲] 隣接する味方ユニット${flankingAllies}体分のボーナス: 先制攻撃力+${flankingBonus}`);
-    lines.push(`§7先制ダメージ: ${result.firstDamage}`);
+    lines.push(tr(`§c[Combat] ${player.name} の${attackerLabel} (${fromTx}, ${fromTz}) が ${defenderLabel} (${toTx}, ${toTz}) を攻撃！`, `§c[Combat] ${player.name}'s ${attackerLabel} (${fromTx}, ${fromTz}) attacks ${defenderLabel} (${toTx}, ${toTz})!`));
+    if (flankingBonus > 0) lines.push(tr(`§7[包囲] 隣接する味方ユニット${flankingAllies}体分のボーナス: 先制攻撃力+${flankingBonus}`, `§7[Flanking] Bonus for ${flankingAllies} adjacent friendly units: first-strike power +${flankingBonus}`));
+    lines.push(tr(`§7先制ダメージ: ${result.firstDamage}`, `§7First-strike damage: ${result.firstDamage}`));
 
     if (result.defenderDestroyed) {
-        lines.push(`§c[Defeated] ${defenderLabel}は撃破されました！`);
+        lines.push(tr(`§c[Defeated] ${defenderLabel}は撃破されました！`, `§c[Defeated] ${defenderLabel} was destroyed!`));
         target.combatUnit = null;
         refreshUnitLabelAt(toTx, toTz);
     } else {
-        lines.push(`§7  -> ${defenderLabel} 残りHP: ${Math.max(0, Math.round(defender.hp))}/${defender.maxHp ?? 100}`);
+        lines.push(tr(`§7  -> ${defenderLabel} 残りHP: ${Math.max(0, Math.round(defender.hp))}/${defender.maxHp ?? 100}`, `§7  -> ${defenderLabel} HP left: ${Math.max(0, Math.round(defender.hp))}/${defender.maxHp ?? 100}`));
         if (result.counterSkippedReason === "outOfDefenderRange") {
-            lines.push(`§7${defenderLabel}の攻撃範囲外からの攻撃のため、反撃はありません。`);
+            lines.push(tr(`§7${defenderLabel}の攻撃範囲外からの攻撃のため、反撃はありません。`, `§7No counterattack, because the attack came from outside ${defenderLabel}'s range.`));
         } else {
-            lines.push(`§7反撃ダメージ: ${result.counterDamage}`);
+            lines.push(tr(`§7反撃ダメージ: ${result.counterDamage}`, `§7Counterattack damage: ${result.counterDamage}`));
             if (result.attackerDestroyed) {
-                lines.push(`§c[Defeated] ${attackerLabel}は反撃により撃破されました！`);
+                lines.push(tr(`§c[Defeated] ${attackerLabel}は反撃により撃破されました！`, `§c[Defeated] ${attackerLabel} was destroyed by the counterattack!`));
                 source.combatUnit = null;
                 refreshUnitLabelAt(fromTx, fromTz);
             } else {
-                lines.push(`§7  -> ${attackerLabel} 残りHP: ${Math.max(0, Math.round(attacker.hp))}/${attacker.maxHp ?? 100}`);
+                lines.push(tr(`§7  -> ${attackerLabel} 残りHP: ${Math.max(0, Math.round(attacker.hp))}/${attacker.maxHp ?? 100}`, `§7  -> ${attackerLabel} HP left: ${Math.max(0, Math.round(attacker.hp))}/${attacker.maxHp ?? 100}`));
             }
         }
     }
@@ -1766,35 +1801,35 @@ export function cmdAttackCombatUnit(player, fromTx, fromTz, toTx, toTz) {
  */
 export function cmdAttackCity(player, fromTx, fromTz, cityTx, cityTz) {
     const config = getMapConfig();
-    if (!config) { reply(player, "§cマップ未生成です。"); return { ok: false }; }
-    if (!isPlayersTurn(player)) { reply(player, "§cあなたのターンではありません。"); return { ok: false }; }
+    if (!config) { reply(player, tr("§cマップ未生成です。", "§cThe map has not been generated.")); return { ok: false }; }
+    if (!isPlayersTurn(player)) { reply(player, tr("§cあなたのターンではありません。", "§cIt's not your turn.")); return { ok: false }; }
 
     const source = getTile(fromTx, fromTz);
     const attacker = source?.combatUnit;
-    if (!attacker || attacker.ownerId !== player.id) { reply(player, "§cこのマスに攻撃可能なあなたの戦闘ユニットはいません。"); return { ok: false }; }
+    if (!attacker || attacker.ownerId !== player.id) { reply(player, tr("§cこのマスに攻撃可能なあなたの戦闘ユニットはいません。", "§cYou have no combat unit that can attack on this tile.")); return { ok: false }; }
 
     const allTiles = getTiles();
     const target = allTiles[`${cityTx},${cityTz}`];
-    if (!target?.city) { reply(player, "§c攻撃先に都市がありません。"); return { ok: false }; }
-    if (target.ownerId === player.id) { reply(player, "§c自分の都市は攻撃できません。"); return { ok: false }; }
-    if (!isAtWar(player.id, target.ownerId)) { reply(player, "§c宣戦布告していない相手の都市は攻撃できません。外交メニューから宣戦布告してください。"); return { ok: false }; }
+    if (!target?.city) { reply(player, tr("§c攻撃先に都市がありません。", "§cThere is no city at the target.")); return { ok: false }; }
+    if (target.ownerId === player.id) { reply(player, tr("§c自分の都市は攻撃できません。", "§cYou cannot attack your own city.")); return { ok: false }; }
+    if (!isAtWar(player.id, target.ownerId)) { reply(player, tr("§c宣戦布告していない相手の都市は攻撃できません。外交メニューから宣戦布告してください。", "§cYou cannot attack cities of civs you haven't declared war on. Declare war from the diplomacy menu.")); return { ok: false }; }
     // 💡 都心のHPが既に0(陥落済み)の都市はこれ以上攻撃する意味が無い。駐留ユニットが
     //    残っていればcmdAttackCombatUnitで直接攻撃できる(isFallenEnemyCityTile)。
     if ((target.city.hp ?? CITY_MAX_HP) <= 0) {
         reply(player, target.combatUnit
-            ? "§cこの都市は既に陥落しています。駐留ユニットは通常の攻撃で直接狙えます。"
-            : "§cこの都市は既に陥落しています。そのマスへ移動して占領してください。");
+            ? tr("§cこの都市は既に陥落しています。駐留ユニットは通常の攻撃で直接狙えます。", "§cThis city has already fallen. You can target the garrisoned unit directly with a normal attack.")
+            : tr("§cこの都市は既に陥落しています。そのマスへ移動して占領してください。", "§cThis city has already fallen. Move onto that tile to capture it."));
         return { ok: false };
     }
 
     const remaining = attacker.movementRemaining ?? attacker.movement ?? 0;
-    if (remaining <= 0) { reply(player, "§c移動力が残っていないため攻撃できません。"); return { ok: false }; }
+    if (remaining <= 0) { reply(player, tr("§c移動力が残っていないため攻撃できません。", "§cCannot attack because no movement is left.")); return { ok: false }; }
 
     const range = getAttackRange(attacker);
     const distance = tileDistance(fromTx, fromTz, cityTx, cityTz);
-    if (distance < 1 || distance > range) { reply(player, "§cそのマスは攻撃距離外です。"); return { ok: false }; }
+    if (distance < 1 || distance > range) { reply(player, tr("§cそのマスは攻撃距離外です。", "§cThat tile is out of attack range.")); return { ok: false }; }
 
-    const attackerLabel = attacker.label ?? "戦闘ユニット";
+    const attackerLabel = attacker.label ?? tr("戦闘ユニット", "combat unit");
     const cityName = target.city.name;
 
     const garrisonUnit = target.combatUnit?.ownerId === target.ownerId ? target.combatUnit : null;
@@ -1804,38 +1839,38 @@ export function cmdAttackCity(player, fromTx, fromTz, cityTx, cityTz) {
     source.combatUnit = attacker;
 
     const lines = [];
-    lines.push(`§c[Siege] ${player.name} の${attackerLabel} (${fromTx}, ${fromTz}) が【${cityName}】(${cityTx}, ${cityTz}) を攻撃！`);
+    lines.push(tr(`§c[Siege] ${player.name} の${attackerLabel} (${fromTx}, ${fromTz}) が【${cityName}】(${cityTx}, ${cityTz}) を攻撃！`, `§c[Siege] ${player.name}'s ${attackerLabel} (${fromTx}, ${fromTz}) attacks [${cityName}] (${cityTx}, ${cityTz})!`));
     lines.push(target.city.wall
-        ? `§7防壁軽減後ダメージ: ${result.damage} (シールド: -${result.wallDamage} / 都心HP: -${result.hpDamage})`
-        : `§7ダメージ: ${result.damage}`);
+        ? tr(`§7防壁軽減後ダメージ: ${result.damage} (シールド: -${result.wallDamage} / 都心HP: -${result.hpDamage})`, `§7Damage after walls: ${result.damage} (Shield: -${result.wallDamage} / City center HP: -${result.hpDamage})`)
+        : tr(`§7ダメージ: ${result.damage}`, `§7Damage: ${result.damage}`));
 
     // 💡 都心HPに届いたダメージ(hpDamage)は駐留ユニットのHPにも並列で入る(resolveCityAttack参照)。
     //    都市が陥落したかどうかとは独立に、駐留ユニット単体が力尽きることがある。
     if (garrisonUnit) {
         if (result.garrisonDestroyed) {
-            lines.push(`§c[Defeated] 駐留していた${garrisonUnit.label ?? "戦闘ユニット"}は撃破されました！`);
+            lines.push(tr(`§c[Defeated] 駐留していた${garrisonUnit.label ?? "戦闘ユニット"}は撃破されました！`, `§c[Defeated] The garrisoned ${garrisonUnit.label ?? "combat unit"} was destroyed!`));
             target.combatUnit = null;
             refreshUnitLabelAt(cityTx, cityTz);
         } else {
-            lines.push(`§7  -> 駐留${garrisonUnit.label ?? "戦闘ユニット"} 残りHP: ${Math.max(0, Math.round(garrisonUnit.hp))}/${garrisonUnit.maxHp ?? 100}`);
+            lines.push(tr(`§7  -> 駐留${garrisonUnit.label ?? "戦闘ユニット"} 残りHP: ${Math.max(0, Math.round(garrisonUnit.hp))}/${garrisonUnit.maxHp ?? 100}`, `§7  -> Garrisoned ${garrisonUnit.label ?? "combat unit"} HP left: ${Math.max(0, Math.round(garrisonUnit.hp))}/${garrisonUnit.maxHp ?? 100}`));
         }
     }
 
     if (result.cityDestroyed) {
-        lines.push(`§c[Fall]【${cityName}】の都心HPが0になりました！ 敵ユニットが進入・占領できるようになります。`);
+        lines.push(tr(`§c[Fall]【${cityName}】の都心HPが0になりました！ 敵ユニットが進入・占領できるようになります。`, `§c[Fall] The city center HP of [${cityName}] reached 0! Enemy units can now enter and capture it.`));
     } else {
-        const wallText = target.city.wall ? ` §7| シールド: ${Math.max(0, Math.round(target.city.wallHp ?? 0))}/${WALL_MAX_HP}` : "";
-        lines.push(`§7  -> 【${cityName}】 残りHP: ${Math.max(0, Math.round(target.city.hp))}/${CITY_MAX_HP}${wallText}`);
+        const wallText = target.city.wall ? tr(` §7| シールド: ${Math.max(0, Math.round(target.city.wallHp ?? 0))}/${WALL_MAX_HP}`, ` §7| Shield: ${Math.max(0, Math.round(target.city.wallHp ?? 0))}/${WALL_MAX_HP}`) : "";
+        lines.push(tr(`§7  -> 【${cityName}】 残りHP: ${Math.max(0, Math.round(target.city.hp))}/${CITY_MAX_HP}${wallText}`, `§7  -> [${cityName}] HP left: ${Math.max(0, Math.round(target.city.hp))}/${CITY_MAX_HP}${wallText}`));
         if (result.counterSkippedReason === "notMelee") {
-            lines.push(`§7遠距離/攻城ユニットのため、都市からの反撃はありません。`);
+            lines.push(tr(`§7遠距離/攻城ユニットのため、都市からの反撃はありません。`, `§7No counterattack from the city against ranged/siege units.`));
         } else {
-            lines.push(`§7都市からの反撃ダメージ: ${result.counterDamage} (都市戦闘力: ${cityStrength})`);
+            lines.push(tr(`§7都市からの反撃ダメージ: ${result.counterDamage} (都市戦闘力: ${cityStrength})`, `§7City counterattack damage: ${result.counterDamage} (City strength: ${cityStrength})`));
             if (result.attackerDestroyed) {
-                lines.push(`§c[Defeated] ${attackerLabel}は都市の反撃により撃破されました！`);
+                lines.push(tr(`§c[Defeated] ${attackerLabel}は都市の反撃により撃破されました！`, `§c[Defeated] ${attackerLabel} was destroyed by the city's counterattack!`));
                 source.combatUnit = null;
                 refreshUnitLabelAt(fromTx, fromTz);
             } else {
-                lines.push(`§7  -> ${attackerLabel} 残りHP: ${Math.max(0, Math.round(attacker.hp))}/${attacker.maxHp ?? 100}`);
+                lines.push(tr(`§7  -> ${attackerLabel} 残りHP: ${Math.max(0, Math.round(attacker.hp))}/${attacker.maxHp ?? 100}`, `§7  -> ${attackerLabel} HP left: ${Math.max(0, Math.round(attacker.hp))}/${attacker.maxHp ?? 100}`));
             }
         }
     }
@@ -1857,10 +1892,10 @@ export function cmdAttackCity(player, fromTx, fromTz, cityTx, cityTz) {
  */
 function getOwnBasedAirUnit(player, baseTx, baseTz, unitIndex) {
     const baseTile = getTile(baseTx, baseTz);
-    if (!baseTile?.city) return { ok: false, message: "§cこのマスに都市がありません。" };
-    if (baseTile.ownerId !== player.id) return { ok: false, message: "§cこの都市の所有権がありません。" };
+    if (!baseTile?.city) return { ok: false, message: tr("§cこのマスに都市がありません。", "§cThere is no city on this tile.") };
+    if (baseTile.ownerId !== player.id) return { ok: false, message: tr("§cこの都市の所有権がありません。", "§cYou don't own this city.") };
     const unit = getBasedAirUnits(baseTile.city)[unitIndex];
-    if (!unit || unit.ownerId !== player.id) return { ok: false, message: "§cこの航空基地にそのユニットはいません。" };
+    if (!unit || unit.ownerId !== player.id) return { ok: false, message: tr("§cこの航空基地にそのユニットはいません。", "§cThat unit is not at this airbase.") };
     return { ok: true, baseTile, unit };
 }
 
@@ -1878,7 +1913,7 @@ function tryInterceptAirStrike(tiles, player, attacker, baseTile, targetTx, targ
         const [itx, itz] = antiAir.key.split(",").map(Number);
         setTile(itx, itz, tiles[antiAir.key]);
         removeBasedAirUnit(baseTile.city, attacker);
-        broadcast(`§b[AntiAir]【${antiAir.city.name}】の対空砲が ${player.name} の${attacker.label ?? "航空ユニット"}を迎撃・撃墜しました！`);
+        broadcast(tr(`§b[AntiAir]【${antiAir.city.name}】の対空砲が ${player.name} の${attacker.label ?? "航空ユニット"}を迎撃・撃墜しました！`, `§b[AntiAir] The Anti-Air Gun of [${antiAir.city.name}] intercepted and shot down ${player.name}'s ${attacker.label ?? "air unit"}!`));
         return { destroyed: true };
     }
 
@@ -1891,10 +1926,10 @@ function tryInterceptAirStrike(tiles, player, attacker, baseTile, targetTx, targ
         setTile(ptx, ptz, tiles[patrol.cityKey]);
         if (result.attackerDestroyed) {
             removeBasedAirUnit(baseTile.city, attacker);
-            broadcast(`§b[Intercept]【${patrol.city.name}】の${patrol.unit.label ?? "哨戒機"}が ${player.name} の${attacker.label ?? "航空ユニット"}を迎撃・撃墜しました！`);
+            broadcast(tr(`§b[Intercept]【${patrol.city.name}】の${patrol.unit.label ?? "哨戒機"}が ${player.name} の${attacker.label ?? "航空ユニット"}を迎撃・撃墜しました！`, `§b[Intercept] The ${patrol.unit.label ?? "patrol plane"} of [${patrol.city.name}] intercepted and shot down ${player.name}'s ${attacker.label ?? "air unit"}!`));
             return { destroyed: true };
         }
-        broadcast(`§b[Intercept]【${patrol.city.name}】の${patrol.unit.label ?? "哨戒機"}が ${player.name} の${attacker.label ?? "航空ユニット"}を迎撃(ダメージ: ${result.damage}、残りHP: ${Math.max(0, Math.round(attacker.hp))}/${attacker.maxHp ?? 100})！このまま出撃が続行されます。`);
+        broadcast(tr(`§b[Intercept]【${patrol.city.name}】の${patrol.unit.label ?? "哨戒機"}が ${player.name} の${attacker.label ?? "航空ユニット"}を迎撃(ダメージ: ${result.damage}、残りHP: ${Math.max(0, Math.round(attacker.hp))}/${attacker.maxHp ?? 100})！このまま出撃が続行されます。`, `§b[Intercept] The ${patrol.unit.label ?? "patrol plane"} of [${patrol.city.name}] intercepted ${player.name}'s ${attacker.label ?? "air unit"} (Damage: ${result.damage}, HP left: ${Math.max(0, Math.round(attacker.hp))}/${attacker.maxHp ?? 100})! The sortie continues.`));
         return { destroyed: false };
     }
     return null;
@@ -1907,16 +1942,16 @@ function tryInterceptAirStrike(tiles, player, attacker, baseTile, targetTx, targ
  * 1ユニット1ターン1回まで(actedThisTurn。哨戒の切り替えは対象外)。
  */
 export function cmdAirStrike(player, baseTx, baseTz, unitIndex, targetTx, targetTz) {
-    if (!isPlayersTurn(player)) { reply(player, "§cあなたのターンではありません。"); return { ok: false }; }
+    if (!isPlayersTurn(player)) { reply(player, tr("§cあなたのターンではありません。", "§cIt's not your turn.")); return { ok: false }; }
 
     const lookup = getOwnBasedAirUnit(player, baseTx, baseTz, unitIndex);
     if (!lookup.ok) { reply(player, lookup.message); return { ok: false }; }
     const { baseTile, unit } = lookup;
-    if (unit.actedThisTurn) { reply(player, "§cこのユニットは今ターン既に行動済みです。"); return { ok: false }; }
+    if (unit.actedThisTurn) { reply(player, tr("§cこのユニットは今ターン既に行動済みです。", "§cThis unit has already acted this turn.")); return { ok: false }; }
 
     const range = getAttackRange(unit);
     const distance = tileDistance(baseTx, baseTz, targetTx, targetTz);
-    if (distance < 1 || distance > range) { reply(player, "§cそのマスは攻撃距離外です。"); return { ok: false }; }
+    if (distance < 1 || distance > range) { reply(player, tr("§cそのマスは攻撃距離外です。", "§cThat tile is out of attack range.")); return { ok: false }; }
 
     const tiles = getTiles();
     const config = getMapConfig();
@@ -1925,7 +1960,7 @@ export function cmdAirStrike(player, baseTx, baseTz, unitIndex, targetTx, target
         .find((t) => t.tx === targetTx && t.tz === targetTz);
     const unitTarget = cityTarget ? null : getAttackableTargets(baseTx, baseTz, player.id, unit, tiles, config, hasAgreementFn)
         .find((t) => t.tx === targetTx && t.tz === targetTz);
-    if (!cityTarget && !unitTarget) { reply(player, "§c有効な攻撃対象がそのマスにありません。"); return { ok: false }; }
+    if (!cityTarget && !unitTarget) { reply(player, tr("§c有効な攻撃対象がそのマスにありません。", "§cThere is no valid attack target on that tile.")); return { ok: false }; }
 
     const interception = tryInterceptAirStrike(tiles, player, unit, baseTile, targetTx, targetTz);
     if (interception?.destroyed) {
@@ -1933,7 +1968,7 @@ export function cmdAirStrike(player, baseTx, baseTz, unitIndex, targetTx, target
         return { ok: true, intercepted: true };
     }
 
-    const attackerLabel = unit.label ?? "航空ユニット";
+    const attackerLabel = unit.label ?? tr("航空ユニット", "air unit");
     const lines = [];
 
     if (cityTarget) {
@@ -1943,48 +1978,48 @@ export function cmdAirStrike(player, baseTx, baseTz, unitIndex, targetTx, target
         const cityStrength = getCityCombatStrength(target.ownerId, tiles, garrisonUnit);
         const result = resolveCityAttack(unit, target.city, cityStrength, garrisonUnit);
 
-        lines.push(`§c[Airstrike] ${player.name} の${attackerLabel}(拠点: ${baseTx}, ${baseTz})が【${cityName}】(${targetTx}, ${targetTz})を空爆！`);
+        lines.push(tr(`§c[Airstrike] ${player.name} の${attackerLabel}(拠点: ${baseTx}, ${baseTz})が【${cityName}】(${targetTx}, ${targetTz})を空爆！`, `§c[Airstrike] ${player.name}'s ${attackerLabel} (base: ${baseTx}, ${baseTz}) bombed [${cityName}] (${targetTx}, ${targetTz})!`));
         lines.push(target.city.wall
-            ? `§7防壁軽減後ダメージ: ${result.damage} (シールド: -${result.wallDamage} / 都心HP: -${result.hpDamage})`
-            : `§7ダメージ: ${result.damage}`);
+            ? tr(`§7防壁軽減後ダメージ: ${result.damage} (シールド: -${result.wallDamage} / 都心HP: -${result.hpDamage})`, `§7Damage after walls: ${result.damage} (Shield: -${result.wallDamage} / City center HP: -${result.hpDamage})`)
+            : tr(`§7ダメージ: ${result.damage}`, `§7Damage: ${result.damage}`));
         if (garrisonUnit) {
             if (result.garrisonDestroyed) {
-                lines.push(`§c[Defeated] 駐留していた${garrisonUnit.label ?? "戦闘ユニット"}は撃破されました！`);
+                lines.push(tr(`§c[Defeated] 駐留していた${garrisonUnit.label ?? "戦闘ユニット"}は撃破されました！`, `§c[Defeated] The garrisoned ${garrisonUnit.label ?? "combat unit"} was destroyed!`));
                 target.combatUnit = null;
                 refreshUnitLabelAt(targetTx, targetTz);
             } else {
-                lines.push(`§7  -> 駐留${garrisonUnit.label ?? "戦闘ユニット"} 残りHP: ${Math.max(0, Math.round(garrisonUnit.hp))}/${garrisonUnit.maxHp ?? 100}`);
+                lines.push(tr(`§7  -> 駐留${garrisonUnit.label ?? "戦闘ユニット"} 残りHP: ${Math.max(0, Math.round(garrisonUnit.hp))}/${garrisonUnit.maxHp ?? 100}`, `§7  -> Garrisoned ${garrisonUnit.label ?? "combat unit"} HP left: ${Math.max(0, Math.round(garrisonUnit.hp))}/${garrisonUnit.maxHp ?? 100}`));
             }
         }
         if (result.cityDestroyed) {
-            lines.push(`§c[Fall]【${cityName}】の都心HPが0になりました！ 敵ユニットが進入・占領できるようになります。`);
+            lines.push(tr(`§c[Fall]【${cityName}】の都心HPが0になりました！ 敵ユニットが進入・占領できるようになります。`, `§c[Fall] The city center HP of [${cityName}] reached 0! Enemy units can now enter and capture it.`));
         } else {
-            lines.push(`§7  -> 【${cityName}】 残りHP: ${Math.max(0, Math.round(target.city.hp))}/${CITY_MAX_HP}`);
+            lines.push(tr(`§7  -> 【${cityName}】 残りHP: ${Math.max(0, Math.round(target.city.hp))}/${CITY_MAX_HP}`, `§7  -> [${cityName}] HP left: ${Math.max(0, Math.round(target.city.hp))}/${CITY_MAX_HP}`));
         }
         setTile(targetTx, targetTz, target);
     } else {
         const target = unitTarget.tile;
         const defender = unitTarget.unit;
-        const defenderLabel = defender.label ?? "戦闘ユニット";
+        const defenderLabel = defender.label ?? tr("戦闘ユニット", "combat unit");
         const flankingAllies = countFlankingAllies(targetTx, targetTz, player.id, baseTx, baseTz, tiles);
         const result = resolveCombat(unit, defender, distance, getFlankingBonus(flankingAllies));
 
-        lines.push(`§c[Airstrike] ${player.name} の${attackerLabel}(拠点: ${baseTx}, ${baseTz})が ${defenderLabel}(${targetTx}, ${targetTz})を空爆！`);
-        lines.push(`§7ダメージ: ${result.firstDamage}`);
+        lines.push(tr(`§c[Airstrike] ${player.name} の${attackerLabel}(拠点: ${baseTx}, ${baseTz})が ${defenderLabel}(${targetTx}, ${targetTz})を空爆！`, `§c[Airstrike] ${player.name}'s ${attackerLabel} (base: ${baseTx}, ${baseTz}) bombed ${defenderLabel} (${targetTx}, ${targetTz})!`));
+        lines.push(tr(`§7ダメージ: ${result.firstDamage}`, `§7Damage: ${result.firstDamage}`));
         if (result.defenderDestroyed) {
-            lines.push(`§c[Defeated] ${defenderLabel}は撃破されました！`);
+            lines.push(tr(`§c[Defeated] ${defenderLabel}は撃破されました！`, `§c[Defeated] ${defenderLabel} was destroyed!`));
             target.combatUnit = null;
             refreshUnitLabelAt(targetTx, targetTz);
         } else {
-            lines.push(`§7  -> ${defenderLabel} 残りHP: ${Math.max(0, Math.round(defender.hp))}/${defender.maxHp ?? 100}`);
+            lines.push(tr(`§7  -> ${defenderLabel} 残りHP: ${Math.max(0, Math.round(defender.hp))}/${defender.maxHp ?? 100}`, `§7  -> ${defenderLabel} HP left: ${Math.max(0, Math.round(defender.hp))}/${defender.maxHp ?? 100}`));
             if (result.counterSkippedReason === "outOfDefenderRange") {
-                lines.push(`§7${defenderLabel}の攻撃範囲外からの出撃のため、反撃はありません。`);
+                lines.push(tr(`§7${defenderLabel}の攻撃範囲外からの出撃のため、反撃はありません。`, `§7No counterattack, because the sortie came from outside ${defenderLabel}'s range.`));
             } else {
-                lines.push(`§7反撃ダメージ: ${result.counterDamage}`);
+                lines.push(tr(`§7反撃ダメージ: ${result.counterDamage}`, `§7Counterattack damage: ${result.counterDamage}`));
                 if (result.attackerDestroyed) {
-                    lines.push(`§c[Defeated] ${attackerLabel}は反撃により撃墜されました！`);
+                    lines.push(tr(`§c[Defeated] ${attackerLabel}は反撃により撃墜されました！`, `§c[Defeated] ${attackerLabel} was shot down by the counterattack!`));
                 } else {
-                    lines.push(`§7  -> ${attackerLabel} 残りHP: ${Math.max(0, Math.round(unit.hp))}/${unit.maxHp ?? 100}`);
+                    lines.push(tr(`§7  -> ${attackerLabel} 残りHP: ${Math.max(0, Math.round(unit.hp))}/${unit.maxHp ?? 100}`, `§7  -> ${attackerLabel} HP left: ${Math.max(0, Math.round(unit.hp))}/${unit.maxHp ?? 100}`));
                 }
             }
         }
@@ -2004,27 +2039,27 @@ export function cmdAirStrike(player, baseTx, baseTz, unitIndex, targetTx, target
  * 区域にある区域専用建造物を1つ破壊する(陸軍の略奪と違い戦利品・ゴールドは得られない)。
  */
 export function cmdAirPillage(player, baseTx, baseTz, unitIndex, targetTx, targetTz) {
-    if (!isPlayersTurn(player)) { reply(player, "§cあなたのターンではありません。"); return { ok: false }; }
+    if (!isPlayersTurn(player)) { reply(player, tr("§cあなたのターンではありません。", "§cIt's not your turn.")); return { ok: false }; }
 
     const lookup = getOwnBasedAirUnit(player, baseTx, baseTz, unitIndex);
     if (!lookup.ok) { reply(player, lookup.message); return { ok: false }; }
     const { baseTile, unit } = lookup;
-    if (unit.airRole !== "bomber") { reply(player, "§c略奪は戦略爆撃機のみ実行できます。"); return { ok: false }; }
-    if (unit.actedThisTurn) { reply(player, "§cこのユニットは今ターン既に行動済みです。"); return { ok: false }; }
+    if (unit.airRole !== "bomber") { reply(player, tr("§c略奪は戦略爆撃機のみ実行できます。", "§cOnly Strategic Bombers can pillage.")); return { ok: false }; }
+    if (unit.actedThisTurn) { reply(player, tr("§cこのユニットは今ターン既に行動済みです。", "§cThis unit has already acted this turn.")); return { ok: false }; }
     if ((unit.hp ?? 0) < (unit.maxHp ?? 100) * PILLAGE_MIN_HP_RATIO) {
-        reply(player, `§c略奪にはHPが最大値の${Math.round(PILLAGE_MIN_HP_RATIO * 100)}%以上残っている必要があります。(現在: ${Math.max(0, Math.round(unit.hp ?? 0))}/${unit.maxHp ?? 100})`);
+        reply(player, tr(`§c略奪にはHPが最大値の${Math.round(PILLAGE_MIN_HP_RATIO * 100)}%以上残っている必要があります。(現在: ${Math.max(0, Math.round(unit.hp ?? 0))}/${unit.maxHp ?? 100})`, `§cPillaging requires at least ${Math.round(PILLAGE_MIN_HP_RATIO * 100)}% of max HP. (Current: ${Math.max(0, Math.round(unit.hp ?? 0))}/${unit.maxHp ?? 100})`));
         return { ok: false };
     }
 
     const range = getAttackRange(unit);
     const distance = tileDistance(baseTx, baseTz, targetTx, targetTz);
-    if (distance < 1 || distance > range) { reply(player, "§cそのマスは攻撃距離外です。"); return { ok: false }; }
+    if (distance < 1 || distance > range) { reply(player, tr("§cそのマスは攻撃距離外です。", "§cThat tile is out of attack range.")); return { ok: false }; }
 
     const tiles = getTiles();
     const targetKey = `${targetTx},${targetTz}`;
     const target = tiles[targetKey];
-    if (!target || !target.ownerId || target.ownerId === player.id) { reply(player, "§c略奪対象は敵国の領有マスである必要があります。"); return { ok: false }; }
-    if (!isAtWar(player.id, target.ownerId)) { reply(player, "§c宣戦布告していない相手は略奪できません。外交メニューから宣戦布告してください。"); return { ok: false }; }
+    if (!target || !target.ownerId || target.ownerId === player.id) { reply(player, tr("§c略奪対象は敵国の領有マスである必要があります。", "§cThe pillage target must be a tile owned by an enemy civ.")); return { ok: false }; }
+    if (!isAtWar(player.id, target.ownerId)) { reply(player, tr("§c宣戦布告していない相手は略奪できません。外交メニューから宣戦布告してください。", "§cYou cannot pillage civs you haven't declared war on. Declare war from the diplomacy menu.")); return { ok: false }; }
 
     const interception = tryInterceptAirStrike(tiles, player, unit, baseTile, targetTx, targetTz);
     if (interception?.destroyed) {
@@ -2034,7 +2069,7 @@ export function cmdAirPillage(player, baseTx, baseTz, unitIndex, targetTx, targe
 
     let pillageMessage = null;
     if (target.facility) {
-        pillageMessage = `§c[Pillage] ${player.name} の${unit.label ?? "戦略爆撃機"}(拠点: ${baseTx}, ${baseTz})が (${targetTx}, ${targetTz}) の${target.facility.label ?? "施設"}を破壊しました！`;
+        pillageMessage = tr(`§c[Pillage] ${player.name} の${unit.label ?? "戦略爆撃機"}(拠点: ${baseTx}, ${baseTz})が (${targetTx}, ${targetTz}) の${target.facility.label ?? "施設"}を破壊しました！`, `§c[Pillage] ${player.name}'s ${unit.label ?? "Strategic Bomber"} (base: ${baseTx}, ${baseTz}) destroyed the ${target.facility.label ?? "facility"} at (${targetTx}, ${targetTz})!`);
         target.facility = null;
     } else if (target.district && !target.underDistrictConstruction) {
         const ownerCity = tiles[target.belongsToCityKey]?.city;
@@ -2045,11 +2080,11 @@ export function cmdAirPillage(player, baseTx, baseTz, unitIndex, targetTx, targe
             const def = DISTRICT_BUILDING_DEFS[builtId];
             ownerCity[builtId] = false;
             def.onReplaced?.(ownerCity);
-            pillageMessage = `§c[Pillage] ${player.name} の${unit.label ?? "戦略爆撃機"}(拠点: ${baseTx}, ${baseTz})が (${targetTx}, ${targetTz}) の${target.district.label ?? "区域"}にある${def.label}を破壊しました！`;
+            pillageMessage = tr(`§c[Pillage] ${player.name} の${unit.label ?? "戦略爆撃機"}(拠点: ${baseTx}, ${baseTz})が (${targetTx}, ${targetTz}) の${target.district.label ?? "区域"}にある${def.label}を破壊しました！`, `§c[Pillage] ${player.name}'s ${unit.label ?? "Strategic Bomber"} (base: ${baseTx}, ${baseTz}) destroyed the ${def.label} in the ${target.district.label ?? "district"} at (${targetTx}, ${targetTz})!`);
         }
     }
 
-    if (!pillageMessage) { reply(player, "§cそのマスには略奪できる施設・建造物がありません。"); return { ok: false }; }
+    if (!pillageMessage) { reply(player, tr("§cそのマスには略奪できる施設・建造物がありません。", "§cThere are no facilities or buildings to pillage on that tile.")); return { ok: false }; }
 
     unit.actedThisTurn = true;
     setTile(baseTx, baseTz, baseTile);
@@ -2068,19 +2103,19 @@ export function cmdAirPillage(player, baseTx, baseTz, unitIndex, targetTx, targe
  * 行動回数(actedThisTurn)を消費しないため、いつでも切り替えられる。
  */
 export function cmdSetAirPatrol(player, baseTx, baseTz, unitIndex, patrol) {
-    if (!isPlayersTurn(player)) { reply(player, "§cあなたのターンではありません。"); return { ok: false }; }
+    if (!isPlayersTurn(player)) { reply(player, tr("§cあなたのターンではありません。", "§cIt's not your turn.")); return { ok: false }; }
 
     const lookup = getOwnBasedAirUnit(player, baseTx, baseTz, unitIndex);
     if (!lookup.ok) { reply(player, lookup.message); return { ok: false }; }
     const { baseTile, unit } = lookup;
     if (!canAirUnitPatrol(unit)) {
-        reply(player, "§cこのユニットは哨戒できません。");
+        reply(player, tr("§cこのユニットは哨戒できません。", "§cThis unit cannot patrol."));
         return { ok: false };
     }
 
     unit.patrol = !!patrol;
     setTile(baseTx, baseTz, baseTile);
-    broadcast(`§b[Patrol] ${player.name} の${unit.label ?? "航空ユニット"}(拠点: ${baseTx}, ${baseTz})が哨戒を${unit.patrol ? "開始" : "解除"}しました。`);
+    broadcast(tr(`§b[Patrol] ${player.name} の${unit.label ?? "航空ユニット"}(拠点: ${baseTx}, ${baseTz})が哨戒を${unit.patrol ? "開始" : "解除"}しました。`, `§b[Patrol] ${player.name}'s ${unit.label ?? "air unit"} (base: ${baseTx}, ${baseTz}) ${unit.patrol ? "started" : "stopped"} patrolling.`));
     return { ok: true };
 }
 
@@ -2090,20 +2125,20 @@ export function cmdSetAirPatrol(player, baseTx, baseTz, unitIndex, patrol) {
  * 出撃・略奪と共有)。
  */
 export function cmdRebaseAirUnit(player, baseTx, baseTz, unitIndex, targetBaseTx, targetBaseTz) {
-    if (!isPlayersTurn(player)) { reply(player, "§cあなたのターンではありません。"); return { ok: false }; }
+    if (!isPlayersTurn(player)) { reply(player, tr("§cあなたのターンではありません。", "§cIt's not your turn.")); return { ok: false }; }
 
     const lookup = getOwnBasedAirUnit(player, baseTx, baseTz, unitIndex);
     if (!lookup.ok) { reply(player, lookup.message); return { ok: false }; }
     const { baseTile, unit } = lookup;
-    if (unit.actedThisTurn) { reply(player, "§cこのユニットは今ターン既に行動済みです。"); return { ok: false }; }
-    if (baseTx === targetBaseTx && baseTz === targetBaseTz) { reply(player, "§c同じ航空基地には移設できません。"); return { ok: false }; }
+    if (unit.actedThisTurn) { reply(player, tr("§cこのユニットは今ターン既に行動済みです。", "§cThis unit has already acted this turn.")); return { ok: false }; }
+    if (baseTx === targetBaseTx && baseTz === targetBaseTz) { reply(player, tr("§c同じ航空基地には移設できません。", "§cCannot rebase to the same airbase.")); return { ok: false }; }
 
     const targetTile = getTile(targetBaseTx, targetBaseTz);
-    if (!targetTile?.city || targetTile.ownerId !== player.id) { reply(player, "§c移設先は自国の都市である必要があります。"); return { ok: false }; }
+    if (!targetTile?.city || targetTile.ownerId !== player.id) { reply(player, tr("§c移設先は自国の都市である必要があります。", "§cThe rebase destination must be one of your cities.")); return { ok: false }; }
 
     const distance = tileDistance(baseTx, baseTz, targetBaseTx, targetBaseTz);
     if (distance > (unit.movement ?? 0)) {
-        reply(player, `§c航続距離が足りません。(必要: ${distance}、航続距離: ${unit.movement ?? 0})`);
+        reply(player, tr(`§c航続距離が足りません。(必要: ${distance}、航続距離: ${unit.movement ?? 0})`, `§cNot enough range. (Needed: ${distance}, range: ${unit.movement ?? 0})`));
         return { ok: false };
     }
 
@@ -2112,7 +2147,7 @@ export function cmdRebaseAirUnit(player, baseTx, baseTz, unitIndex, targetBaseTx
     const capacity = getAirbaseCapacity(targetTile.city, targetKey, tiles);
     const basedCount = getBasedAirUnits(targetTile.city).length;
     if (basedCount >= capacity) {
-        reply(player, `§c移設先の航空基地に空き枠がありません。(枠: ${basedCount}/${capacity})`);
+        reply(player, tr(`§c移設先の航空基地に空き枠がありません。(枠: ${basedCount}/${capacity})`, `§cThe destination airbase has no free slots. (Slots: ${basedCount}/${capacity})`));
         return { ok: false };
     }
 
@@ -2122,7 +2157,7 @@ export function cmdRebaseAirUnit(player, baseTx, baseTz, unitIndex, targetBaseTx
 
     setTile(baseTx, baseTz, baseTile);
     setTile(targetBaseTx, targetBaseTz, targetTile);
-    broadcast(`§e[Rebase] ${player.name} の${unit.label ?? "航空ユニット"}が (${baseTx}, ${baseTz}) から (${targetBaseTx}, ${targetBaseTz}) の航空基地へ移設しました。`);
+    broadcast(tr(`§e[Rebase] ${player.name} の${unit.label ?? "航空ユニット"}が (${baseTx}, ${baseTz}) から (${targetBaseTx}, ${targetBaseTz}) の航空基地へ移設しました。`, `§e[Rebase] ${player.name}'s ${unit.label ?? "air unit"} rebased from (${baseTx}, ${baseTz}) to the airbase at (${targetBaseTx}, ${targetBaseTz}).`));
     return { ok: true };
 }
 
@@ -2133,25 +2168,25 @@ export function cmdRebaseAirUnit(player, baseTx, baseTz, unitIndex, targetBaseTx
  */
 export function cmdCaptureCity(player, tx, tz) {
     const config = getMapConfig();
-    if (!config) { reply(player, "§cマップ未生成です。"); return { ok: false }; }
-    if (!isPlayersTurn(player)) { reply(player, "§cあなたのターンではありません。"); return { ok: false }; }
+    if (!config) { reply(player, tr("§cマップ未生成です。", "§cThe map has not been generated.")); return { ok: false }; }
+    if (!isPlayersTurn(player)) { reply(player, tr("§cあなたのターンではありません。", "§cIt's not your turn.")); return { ok: false }; }
 
     const cityKey = `${tx},${tz}`;
     const tiles = getTiles();
     const tile = tiles[cityKey];
-    if (!tile || !tile.city) { reply(player, "§cこのマスに都市がありません。"); return { ok: false }; }
-    if (!tile.ownerId || tile.ownerId === player.id) { reply(player, "§cこの都市はすでにあなたのものです。"); return { ok: false }; }
-    if (!isAtWar(player.id, tile.ownerId)) { reply(player, "§c宣戦布告していない相手の都市は占領できません。外交メニューから宣戦布告してください。"); return { ok: false }; }
+    if (!tile || !tile.city) { reply(player, tr("§cこのマスに都市がありません。", "§cThere is no city on this tile.")); return { ok: false }; }
+    if (!tile.ownerId || tile.ownerId === player.id) { reply(player, tr("§cこの都市はすでにあなたのものです。", "§cThis city is already yours.")); return { ok: false }; }
+    if (!isAtWar(player.id, tile.ownerId)) { reply(player, tr("§c宣戦布告していない相手の都市は占領できません。外交メニューから宣戦布告してください。", "§cYou cannot capture cities of civs you haven't declared war on. Declare war from the diplomacy menu.")); return { ok: false }; }
 
     const unit = tile.combatUnit;
-    if (!unit || unit.ownerId !== player.id) { reply(player, "§cこの都市にあなたの戦闘ユニットがいません。"); return { ok: false }; }
+    if (!unit || unit.ownerId !== player.id) { reply(player, tr("§cこの都市にあなたの戦闘ユニットがいません。", "§cYou have no combat unit in this city.")); return { ok: false }; }
 
     const maxMovement = unit.movement ?? 0;
     const remaining = unit.movementRemaining ?? maxMovement;
-    if (remaining < maxMovement) { reply(player, "§c占領するには移動力が最大値残っている必要があります。(今ターンは既に行動済みです)"); return { ok: false }; }
+    if (remaining < maxMovement) { reply(player, tr("§c占領するには移動力が最大値残っている必要があります。(今ターンは既に行動済みです)", "§cCapturing requires full movement. (This unit has already acted this turn)")); return { ok: false }; }
 
     const previousOwnerId = tile.ownerId;
-    const previousOwnerName = tile.ownerName ?? "不明";
+    const previousOwnerName = tile.ownerName ?? tr("不明", "Unknown");
     const cityName = tile.city.name;
 
     tile.ownerId = player.id;
@@ -2250,14 +2285,14 @@ export function cmdCaptureCity(player, tx, tz) {
     }
 
     const captureDetails = [];
-    if (capturedFacilityCount > 0) captureDetails.push(`施設${capturedFacilityCount}個`);
-    if (capturedDistrictCount > 0) captureDetails.push(`区域${capturedDistrictCount}個`);
-    if (lostAirUnitCount > 0) captureDetails.push(`§c配置中の航空ユニット${lostAirUnitCount}機は地上で撃墜§7`);
+    if (capturedFacilityCount > 0) captureDetails.push(tr(`施設${capturedFacilityCount}個`, `${capturedFacilityCount} facilities`));
+    if (capturedDistrictCount > 0) captureDetails.push(tr(`区域${capturedDistrictCount}個`, `${capturedDistrictCount} districts`));
+    if (lostAirUnitCount > 0) captureDetails.push(tr(`§c配置中の航空ユニット${lostAirUnitCount}機は地上で撃墜§7`, `§c${lostAirUnitCount} stationed air units shot down on the ground§7`));
     const extraText = capturedTileCount > 0
-        ? ` (帰属していた領有マス${capturedTileCount}マスも同時に占領${captureDetails.length > 0 ? `、うち${captureDetails.join("・")}を接収` : ""})`
+        ? tr(` (帰属していた領有マス${capturedTileCount}マスも同時に占領${captureDetails.length > 0 ? `、うち${captureDetails.join("・")}を接収` : ""})`, ` (Also captured its ${capturedTileCount} territory tiles${captureDetails.length > 0 ? `, seizing ${captureDetails.join(", ")}` : ""})`)
         : "";
-    const capitalText = capturedCapital ? " §c(相手の首都を陥落させました！)" : "";
-    broadcast(`§6[Capture] ${player.name} が ${previousOwnerName} の【${cityName}】を占領しました！${extraText}${capitalText}`);
+    const capitalText = capturedCapital ? tr(" §c(相手の首都を陥落させました！)", " §c(Their capital has fallen!)") : "";
+    broadcast(tr(`§6[Capture] ${player.name} が ${previousOwnerName} の【${cityName}】を占領しました！${extraText}${capitalText}`, `§6[Capture] ${player.name} captured ${previousOwnerName}'s [${cityName}]!${extraText}${capitalText}`));
     checkAndAnnounceVictory(tiles);
     return { ok: true };
 }
@@ -2270,37 +2305,37 @@ export function cmdCaptureCity(player, tx, tz) {
  */
 export function cmdCityRangedAttack(player, cityTx, cityTz, targetTx, targetTz) {
     const config = getMapConfig();
-    if (!config) { reply(player, "§cマップ未生成です。"); return { ok: false }; }
-    if (!isPlayersTurn(player)) { reply(player, "§cあなたのターンではありません。"); return { ok: false }; }
+    if (!config) { reply(player, tr("§cマップ未生成です。", "§cThe map has not been generated.")); return { ok: false }; }
+    if (!isPlayersTurn(player)) { reply(player, tr("§cあなたのターンではありません。", "§cIt's not your turn.")); return { ok: false }; }
 
     const allTiles = getTiles();
     const cityTile = allTiles[`${cityTx},${cityTz}`];
-    if (!cityTile?.city || cityTile.ownerId !== player.id) { reply(player, "§cそのマスにあなたの都市がありません。"); return { ok: false }; }
-    if (!cityTile.city.wall) { reply(player, "§cこの都市には防壁が無いため、遠距離攻撃できません。"); return { ok: false }; }
-    if (cityTile.city.rangedAttackUsedThisTurn) { reply(player, "§cこの都市は今ターン既に遠距離攻撃を行いました。(1ターン1回まで)"); return { ok: false }; }
+    if (!cityTile?.city || cityTile.ownerId !== player.id) { reply(player, tr("§cそのマスにあなたの都市がありません。", "§cYou have no city on that tile.")); return { ok: false }; }
+    if (!cityTile.city.wall) { reply(player, tr("§cこの都市には防壁が無いため、遠距離攻撃できません。", "§cThis city has no walls, so it cannot make ranged attacks.")); return { ok: false }; }
+    if (cityTile.city.rangedAttackUsedThisTurn) { reply(player, tr("§cこの都市は今ターン既に遠距離攻撃を行いました。(1ターン1回まで)", "§cThis city has already made a ranged attack this turn. (Once per turn)")); return { ok: false }; }
 
     const distance = tileDistance(cityTx, cityTz, targetTx, targetTz);
-    if (distance < 1 || distance > CITY_RANGED_ATTACK_RANGE) { reply(player, "§cそのマスは都市の遠距離攻撃範囲外です。"); return { ok: false }; }
+    if (distance < 1 || distance > CITY_RANGED_ATTACK_RANGE) { reply(player, tr("§cそのマスは都市の遠距離攻撃範囲外です。", "§cThat tile is outside the city's ranged attack range.")); return { ok: false }; }
 
     const targetTile = allTiles[`${targetTx},${targetTz}`];
     const defender = targetTile?.combatUnit;
-    if (!defender) { reply(player, "§c攻撃先に戦闘ユニットが存在しません。"); return { ok: false }; }
-    if (defender.ownerId === player.id) { reply(player, "§c自分のユニットは攻撃できません。"); return { ok: false }; }
-    if (!isAtWar(player.id, defender.ownerId)) { reply(player, "§c宣戦布告していない相手のユニットは攻撃できません。外交メニューから宣戦布告してください。"); return { ok: false }; }
+    if (!defender) { reply(player, tr("§c攻撃先に戦闘ユニットが存在しません。", "§cThere is no combat unit at the target.")); return { ok: false }; }
+    if (defender.ownerId === player.id) { reply(player, tr("§c自分のユニットは攻撃できません。", "§cYou cannot attack your own units.")); return { ok: false }; }
+    if (!isAtWar(player.id, defender.ownerId)) { reply(player, tr("§c宣戦布告していない相手のユニットは攻撃できません。外交メニューから宣戦布告してください。", "§cYou cannot attack units of civs you haven't declared war on. Declare war from the diplomacy menu.")); return { ok: false }; }
 
     const cityRangedStrength = getBestRangedCombatStrength(player.id, allTiles);
     const result = resolveCityRangedAttack(cityRangedStrength, defender);
     cityTile.city.rangedAttackUsedThisTurn = true;
 
-    const defenderLabel = defender.label ?? "戦闘ユニット";
-    let message = `§c[Siege] ${player.name} の【${cityTile.city.name}】(遠距離戦闘力:${cityRangedStrength})が (${targetTx}, ${targetTz}) の${defenderLabel}に${result.damage}ダメージ！`;
+    const defenderLabel = defender.label ?? tr("戦闘ユニット", "combat unit");
+    let message = tr(`§c[Siege] ${player.name} の【${cityTile.city.name}】(遠距離戦闘力:${cityRangedStrength})が (${targetTx}, ${targetTz}) の${defenderLabel}に${result.damage}ダメージ！`, `§c[Siege] ${player.name}'s [${cityTile.city.name}] (Ranged strength: ${cityRangedStrength}) dealt ${result.damage} damage to ${defenderLabel} at (${targetTx}, ${targetTz})!`);
 
     if (result.defenderDestroyed) {
-        message += ` §c撃破した！`;
+        message += tr(` §c撃破した！`, ` §cDefeated it!`);
         targetTile.combatUnit = null;
         refreshUnitLabelAt(targetTx, targetTz);
     } else {
-        message += ` §7(残りHP: ${Math.max(0, Math.round(defender.hp))}/${defender.maxHp ?? 100})`;
+        message += tr(` §7(残りHP: ${Math.max(0, Math.round(defender.hp))}/${defender.maxHp ?? 100})`, ` §7(HP left: ${Math.max(0, Math.round(defender.hp))}/${defender.maxHp ?? 100})`);
     }
 
     setTile(cityTx, cityTz, cityTile);
@@ -2315,21 +2350,21 @@ export function cmdCityRangedAttack(player, cityTx, cityTz, targetTx, targetTz) 
  */
 export function cmdRepairWall(player, tx, tz) {
     const config = getMapConfig();
-    if (!config) { reply(player, "§cマップ未生成です。"); return { ok: false }; }
-    if (!isPlayersTurn(player)) { reply(player, "§cあなたのターンではありません。"); return { ok: false }; }
+    if (!config) { reply(player, tr("§cマップ未生成です。", "§cThe map has not been generated.")); return { ok: false }; }
+    if (!isPlayersTurn(player)) { reply(player, tr("§cあなたのターンではありません。", "§cIt's not your turn.")); return { ok: false }; }
 
     const tile = getTile(tx, tz);
-    if (!tile?.city || tile.ownerId !== player.id) { reply(player, "§cそのマスにあなたの都市がありません。"); return { ok: false }; }
-    if (!tile.city.wall) { reply(player, "§cこの都市には防壁がありません。"); return { ok: false }; }
-    if ((tile.city.wallHp ?? WALL_MAX_HP) >= WALL_MAX_HP) { reply(player, "§c防壁は既に満タンです。"); return { ok: false }; }
-    if (tile.city.attackedRecently) { reply(player, "§c直近のターンで攻撃を受けた都市の防壁は修理できません。"); return { ok: false }; }
-    if (!hasAvailableWorkerAction(tile.city)) { reply(player, `§c[Fail] 労働者が足りません！この作業には帰属都市【${tile.city.name}】の労働者が必要です。`); return { ok: false }; }
+    if (!tile?.city || tile.ownerId !== player.id) { reply(player, tr("§cそのマスにあなたの都市がありません。", "§cYou have no city on that tile.")); return { ok: false }; }
+    if (!tile.city.wall) { reply(player, tr("§cこの都市には防壁がありません。", "§cThis city has no walls.")); return { ok: false }; }
+    if ((tile.city.wallHp ?? WALL_MAX_HP) >= WALL_MAX_HP) { reply(player, tr("§c防壁は既に満タンです。", "§cThe walls are already at full strength.")); return { ok: false }; }
+    if (tile.city.attackedRecently) { reply(player, tr("§c直近のターンで攻撃を受けた都市の防壁は修理できません。", "§cWalls of a city attacked in recent turns cannot be repaired.")); return { ok: false }; }
+    if (!hasAvailableWorkerAction(tile.city)) { reply(player, tr(`§c[Fail] 労働者が足りません！この作業には帰属都市【${tile.city.name}】の労働者が必要です。`, `§c[Fail] Not enough workers! This job needs a worker from the owning city [${tile.city.name}].`)); return { ok: false }; }
 
     consumeWorkerAction(tile.city);
     tile.city.wallHp = WALL_MAX_HP;
     setTile(tx, tz, tile);
 
-    broadcast(`§e[Repair] ${player.name} が【${tile.city.name}】の防壁を修理しました！ (シールドHP: ${WALL_MAX_HP}/${WALL_MAX_HP})`);
+    broadcast(tr(`§e[Repair] ${player.name} が【${tile.city.name}】の防壁を修理しました！ (シールドHP: ${WALL_MAX_HP}/${WALL_MAX_HP})`, `§e[Repair] ${player.name} repaired the walls of [${tile.city.name}]! (Shield HP: ${WALL_MAX_HP}/${WALL_MAX_HP})`));
     return { ok: true };
 }
 
@@ -2342,18 +2377,18 @@ const HEAL_ACTION_HP_RATIO = 0.3;
  * (cmdCaptureCityの「占領には移動力が最大値である必要がある」制約と同じ考え方)。
  */
 export function cmdHealCombatUnit(player, tx, tz) {
-    if (!isPlayersTurn(player)) { reply(player, "§cあなたのターンではありません。"); return { ok: false }; }
+    if (!isPlayersTurn(player)) { reply(player, tr("§cあなたのターンではありません。", "§cIt's not your turn.")); return { ok: false }; }
 
     const tile = getTile(tx, tz);
     const unit = tile?.combatUnit;
-    if (!unit || unit.ownerId !== player.id) { reply(player, "§cこのマスに回復可能なあなたの戦闘ユニットはいません。"); return { ok: false }; }
+    if (!unit || unit.ownerId !== player.id) { reply(player, tr("§cこのマスに回復可能なあなたの戦闘ユニットはいません。", "§cYou have no combat unit that can heal on this tile.")); return { ok: false }; }
 
     const maxMovement = unit.movement ?? 0;
     const remaining = unit.movementRemaining ?? maxMovement;
-    if (remaining < maxMovement) { reply(player, "§c今ターン既に行動したユニットは回復できません。(移動力が最大値の時のみ回復できます)"); return { ok: false }; }
+    if (remaining < maxMovement) { reply(player, tr("§c今ターン既に行動したユニットは回復できません。(移動力が最大値の時のみ回復できます)", "§cUnits that have already acted this turn cannot heal. (Healing is only possible with full movement)")); return { ok: false }; }
 
     const maxHp = unit.maxHp ?? 100;
-    if ((unit.hp ?? maxHp) >= maxHp) { reply(player, "§cこのユニットのHPは既に満タンです。"); return { ok: false }; }
+    if ((unit.hp ?? maxHp) >= maxHp) { reply(player, tr("§cこのユニットのHPは既に満タンです。", "§cThis unit's HP is already full.")); return { ok: false }; }
 
     const healAmount = maxHp * HEAL_ACTION_HP_RATIO;
     unit.hp = Math.min(maxHp, (unit.hp ?? maxHp) + healAmount);
@@ -2361,6 +2396,6 @@ export function cmdHealCombatUnit(player, tx, tz) {
     tile.combatUnit = unit;
     setTile(tx, tz, tile);
 
-    broadcast(`§a[Heal] ${player.name} の${unit.label ?? "戦闘ユニット"} (${tx}, ${tz}) が休息し、HPが${Math.round(healAmount)}回復しました。 (HP: ${Math.max(0, Math.round(unit.hp))}/${maxHp})`);
+    broadcast(tr(`§a[Heal] ${player.name} の${unit.label ?? "戦闘ユニット"} (${tx}, ${tz}) が休息し、HPが${Math.round(healAmount)}回復しました。 (HP: ${Math.max(0, Math.round(unit.hp))}/${maxHp})`, `§a[Heal] ${player.name}'s ${unit.label ?? "combat unit"} (${tx}, ${tz}) rested and recovered ${Math.round(healAmount)} HP. (HP: ${Math.max(0, Math.round(unit.hp))}/${maxHp})`));
     return { ok: true };
 }

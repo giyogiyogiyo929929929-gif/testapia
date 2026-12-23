@@ -1,95 +1,96 @@
+import { tr } from "./i18n.js";
 // プレイヤー単位の研究・社会制度の進行を管理する。
 
 export const TECHNOLOGIES = {
-    animalHusbandry: { label: "畜産", cost: 10, prerequisites: [], effect: "弓術・騎乗の前提条件になる。施設「牧場」を解放" },
-    mining: { label: "採掘", cost: 10, prerequisites: [], effect: "施設「採石場」を解放。製錬技術の前提条件になる" },
+    animalHusbandry: { label: tr("畜産", "Animal Husbandry"), cost: 10, prerequisites: [], effect: tr("弓術・騎乗の前提条件になる。施設「牧場」を解放", "Prerequisite for Archery and Horseback Riding. Unlocks the Pasture facility") },
+    mining: { label: tr("採掘", "Mining"), cost: 10, prerequisites: [], effect: tr("施設「採石場」を解放。製錬技術の前提条件になる", "Unlocks the Quarry facility. Prerequisite for Smelting") },
     // 💡 占星術: 前提条件なし。取得後、都市にオベリスク(信仰力+4)を建設できるようになる。
-    astrology: { label: "占星術", cost: 10, prerequisites: [], effect: "建造物「オベリスク」・区域「聖地」を解放" },
+    astrology: { label: tr("占星術", "Astrology"), cost: 10, prerequisites: [], effect: tr("建造物「オベリスク」・区域「聖地」を解放", "Unlocks the Obelisk building and the Holy Site district") },
     // 💡 弓術: 弓兵の生産に必要。前提条件として畜産が必要。
-    archery: { label: "弓術", cost: 15, prerequisites: ["animalHusbandry"], effect: "ユニット「弓兵」を解放" },
+    archery: { label: tr("弓術", "Archery"), cost: 15, prerequisites: ["animalHusbandry"], effect: tr("ユニット「弓兵」を解放", "Unlocks the Archer unit") },
     // 💡 陶磁器: 前提条件なし。取得後、都市に穀物庫(食料生産量+1、住居+2)を建設できるようになる。
-    pottery: { label: "陶磁器", cost: 10, prerequisites: [], effect: "建造物「穀物庫」を解放。筆記の前提条件になる" },
+    pottery: { label: tr("陶磁器", "Pottery"), cost: 10, prerequisites: [], effect: tr("建造物「穀物庫」を解放。筆記の前提条件になる", "Unlocks the Granary building. Prerequisite for Writing") },
     // 💡 製錬技術: 前提は採掘。取得後、鉄のあるマスに施設「鍛冶場」を建設できるようになる。
-    smelting: { label: "製錬技術", cost: 100, prerequisites: ["mining"], effect: "施設「鍛冶場」を解放。徒弟制度の前提条件になる" },
+    smelting: { label: tr("製錬技術", "Smelting"), cost: 100, prerequisites: ["mining"], effect: tr("施設「鍛冶場」を解放。徒弟制度の前提条件になる", "Unlocks the Smithy facility. Prerequisite for Apprenticeship") },
     // 💡 徒弟制度: 前提は製錬技術。取得後、区域「工業地帯」を配置できるようになる。
-    apprenticeship: { label: "徒弟制度", cost: 300, prerequisites: ["smelting"], effect: "区域「工業地帯」を解放" },
+    apprenticeship: { label: tr("徒弟制度", "Apprenticeship"), cost: 300, prerequisites: ["smelting"], effect: tr("区域「工業地帯」を解放", "Unlocks the Industrial Zone district") },
     // 💡 筆記: 前提は陶磁器。取得後、区域「キャンパス」を配置できるようになる。
-    writing: { label: "筆記", cost: 20, prerequisites: ["pottery"], effect: "区域「キャンパス」を解放" },
+    writing: { label: tr("筆記", "Writing"), cost: 20, prerequisites: ["pottery"], effect: tr("区域「キャンパス」を解放", "Unlocks the Campus district") },
     // 💡 青銅器: 前提は採掘。取得後、ユニット「槍兵」を生産できるようになる。鉄器の前提条件にもなる。
-    bronzeWorking: { label: "青銅器", cost: 30, prerequisites: ["mining"], effect: "ユニット「槍兵」を解放。鉄器の前提条件になる" },
+    bronzeWorking: { label: tr("青銅器", "Bronze Working"), cost: 30, prerequisites: ["mining"], effect: tr("ユニット「槍兵」を解放。鉄器の前提条件になる", "Unlocks the Spearman unit. Prerequisite for Iron Working") },
     // 💡 騎乗: 前提は畜産。取得後、ユニット「騎兵」を生産できるようになる。
-    horsebackRiding: { label: "騎乗", cost: 30, prerequisites: ["animalHusbandry"], effect: "ユニット「騎兵」を解放" },
+    horsebackRiding: { label: tr("騎乗", "Horseback Riding"), cost: 30, prerequisites: ["animalHusbandry"], effect: tr("ユニット「騎兵」を解放", "Unlocks the Horseman unit") },
     // 💡 航海術: 前提は陶磁器。取得後、水上マスに施設「港」を設置できるようになる。造船術の前提条件にもなる。
-    sailing: { label: "航海術", cost: 25, prerequisites: ["pottery"], effect: "施設「港」を解放。造船術の前提条件になる" },
+    sailing: { label: tr("航海術", "Sailing"), cost: 25, prerequisites: ["pottery"], effect: tr("施設「港」を解放。造船術の前提条件になる", "Unlocks the Harbor facility. Prerequisite for Shipbuilding") },
     // 💡 貨幣経済: 前提は陶磁器。取得後、建造物「市場」を生産できるようになる(社会制度「商業」も別途必要)。
-    currency: { label: "貨幣経済", cost: 30, prerequisites: ["pottery"], effect: "建造物「市場」を解放(社会制度「商業」も必要)" },
+    currency: { label: tr("貨幣経済", "Currency"), cost: 30, prerequisites: ["pottery"], effect: tr("建造物「市場」を解放(社会制度「商業」も必要)", "Unlocks the Market building (also requires the Commerce civic)") },
     // 💡 教育: 前提は筆記。取得後、キャンパス上に建造物「図書館」を建設できるようになる。
-    education: { label: "教育", cost: 40, prerequisites: ["writing"], effect: "キャンパスの建造物「図書館」を解放" },
+    education: { label: tr("教育", "Education"), cost: 40, prerequisites: ["writing"], effect: tr("キャンパスの建造物「図書館」を解放", "Unlocks the Library building in the Campus") },
     // 💡 鉄器: 前提は青銅器・製錬技術。取得後、ユニット「剣士」を生産できるようになる。
-    ironWorking: { label: "鉄器", cost: 120, prerequisites: ["bronzeWorking", "smelting"], effect: "ユニット「剣士」を解放" },
+    ironWorking: { label: tr("鉄器", "Iron Working"), cost: 120, prerequisites: ["bronzeWorking", "smelting"], effect: tr("ユニット「剣士」を解放", "Unlocks the Swordsman unit") },
     // 💡 造船術: 前提は航海術。取得後、ユニット「巡洋艦」を生産できるようになる。
-    shipBuilding: { label: "造船術", cost: 90, prerequisites: ["sailing"], effect: "ユニット「巡洋艦」を解放" },
+    shipBuilding: { label: tr("造船術", "Shipbuilding"), cost: 90, prerequisites: ["sailing"], effect: tr("ユニット「巡洋艦」を解放", "Unlocks the Cruiser unit") },
     // 💡 工学: 前提は徒弟制度。取得後、ユニット「カタパルト」を生産できるようになる。
-    engineering: { label: "工学", cost: 150, prerequisites: ["apprenticeship"], effect: "ユニット「カタパルト」を解放" },
+    engineering: { label: tr("工学", "Engineering"), cost: 150, prerequisites: ["apprenticeship"], effect: tr("ユニット「カタパルト」を解放", "Unlocks the Catapult unit") },
     // 💡 機械工学: 前提は工学。取得後、ユニット「重装弓兵」を生産できるようになる。
-    machinery: { label: "機械工学", cost: 220, prerequisites: ["engineering"], effect: "ユニット「重装弓兵」を解放" },
+    machinery: { label: tr("機械工学", "Machinery"), cost: 220, prerequisites: ["engineering"], effect: tr("ユニット「重装弓兵」を解放", "Unlocks the Crossbowman unit") },
     // 💡 石工術: 前提は採掘。取得後、都市に建造物「防壁」を建設できるようになる(§13参照)。
-    masonry: { label: "石工術", cost: 80, prerequisites: ["mining"], effect: "建造物「防壁」を解放" },
+    masonry: { label: tr("石工術", "Masonry"), cost: 80, prerequisites: ["mining"], effect: tr("建造物「防壁」を解放", "Unlocks the Walls building") },
     // 💡 火薬: 前提は鉄器。取得後、ユニット「銃士」を生産できるようになる(剣士の上位互換)。
-    gunpowder: { label: "火薬", cost: 200, prerequisites: ["ironWorking"], effect: "ユニット「銃士」を解放" },
+    gunpowder: { label: tr("火薬", "Gunpowder"), cost: 200, prerequisites: ["ironWorking"], effect: tr("ユニット「銃士」を解放", "Unlocks the Musketman unit") },
     // 💡 冶金術: 前提は火薬・徒弟制度。取得後、ユニット「大砲」を生産できるようになる(カタパルトの上位互換)。
-    metallurgy: { label: "冶金術", cost: 260, prerequisites: ["gunpowder", "apprenticeship"], effect: "ユニット「大砲」を解放" },
+    metallurgy: { label: tr("冶金術", "Metallurgy"), cost: 260, prerequisites: ["gunpowder", "apprenticeship"], effect: tr("ユニット「大砲」を解放", "Unlocks the Cannon unit") },
     // 💡 産業化: 前提は冶金術・機械工学。取得後、ユニット「戦車」「戦艦」を生産できるようになる。
-    industrialization: { label: "産業化", cost: 400, prerequisites: ["metallurgy", "machinery"], effect: "ユニット「戦車」「戦艦」を解放" },
+    industrialization: { label: tr("産業化", "Industrialization"), cost: 400, prerequisites: ["metallurgy", "machinery"], effect: tr("ユニット「戦車」「戦艦」を解放", "Unlocks the Tank and Battleship units") },
     // 💡 電力: 前提は産業化。取得後、ユニット「機関銃兵」「近代歩兵」を生産できるようになる。
-    electricity: { label: "電力", cost: 350, prerequisites: ["industrialization"], effect: "ユニット「機関銃兵」「近代歩兵」を解放" },
+    electricity: { label: tr("電力", "Electricity"), cost: 350, prerequisites: ["industrialization"], effect: tr("ユニット「機関銃兵」「近代歩兵」を解放", "Unlocks the Machine Gunner and Modern Infantry units") },
     // 💡 ロケット工学: 前提は電力(採掘→…→機械工学→産業化→電力→ロケット工学と続く、
     //    このツリーで最も深い前提チェーンの先)。取得後、ミサイル・対空砲(いずれもcost 200)を
     //    生産できるようになる。以前はどちらも前提技術なしで生産できてしまっていたため、
     //    技術ツリーの最終到達点として追加した。
-    rocketry: { label: "ロケット工学", cost: 300, prerequisites: ["electricity"], effect: "ミサイル・対空砲を解放" },
+    rocketry: { label: tr("ロケット工学", "Rocketry"), cost: 300, prerequisites: ["electricity"], effect: tr("ミサイル・対空砲を解放", "Unlocks Missiles and the Anti-Air Gun") },
     // 💡 航空力学: 前提は産業化(電力とは別枝)。取得後、ユニット「戦闘機」を生産可能に。
     //    「爆撃機」は(航空力学ではなく)ロケット工学を前提にしている。ロケット工学自体が
     //    電力経由でこのツリー最深部にあるため、航空力学を経由しなくても単独で「空軍の
     //    最終形態」としての重みが出る(rocketryの前提にaviationを追加すると、ミサイル・
     //    対空砲まで巻き込んで前提が重くなってしまうため、あえて独立させている)。
-    aviation: { label: "航空力学", cost: 380, prerequisites: ["industrialization"], effect: "ユニット「戦闘機」「飛行船」を解放" },
+    aviation: { label: tr("航空力学", "Flight"), cost: 380, prerequisites: ["industrialization"], effect: tr("ユニット「戦闘機」「飛行船」を解放", "Unlocks the Fighter and Airship units") },
 };
 
 export const CIVICS = {
-    codeOfLaws: { label: "法典", cost: 10, prerequisites: [], effect: "すべての都市の食料生産量+1" },
+    codeOfLaws: { label: tr("法典", "Code of Laws"), cost: 10, prerequisites: [], effect: tr("すべての都市の食料生産量+1", "+1 food in all cities") },
     // 💡 使節団の前提条件に法典を追加。
-    emissaries: { label: "使節団", cost: 10, prerequisites: ["codeOfLaws"], effect: "不可侵条約を締結可能" },
-    diplomacy: { label: "外交", cost: 15, prerequisites: ["emissaries"], effect: "同盟を締結可能" },
+    emissaries: { label: tr("使節団", "Emissaries"), cost: 10, prerequisites: ["codeOfLaws"], effect: tr("不可侵条約を締結可能", "Allows non-aggression pacts") },
+    diplomacy: { label: tr("外交", "Diplomacy"), cost: 15, prerequisites: ["emissaries"], effect: tr("同盟を締結可能", "Allows alliances") },
     // 💡 政治哲学: 前提は法典。軍制改革・神権政治への橋渡し役の社会制度。
-    politicalPhilosophy: { label: "政治哲学", cost: 20, prerequisites: ["codeOfLaws"], effect: "軍制改革・神権政治の前提条件になる" },
+    politicalPhilosophy: { label: tr("政治哲学", "Political Philosophy"), cost: 20, prerequisites: ["codeOfLaws"], effect: tr("軍制改革・神権政治の前提条件になる", "Prerequisite for Military Tradition and Theocracy") },
     // 💡 軍制改革: 前提は政治哲学。取得後、建造物「訓練場」を生産できるようになる。
-    militaryTradition: { label: "軍制改革", cost: 35, prerequisites: ["politicalPhilosophy"], effect: "建造物「訓練場」を解放" },
+    militaryTradition: { label: tr("軍制改革", "Military Tradition"), cost: 35, prerequisites: ["politicalPhilosophy"], effect: tr("建造物「訓練場」を解放", "Unlocks the Training Ground building") },
     // 💡 神権政治: 前提は政治哲学。取得後、聖地上に建造物「大聖堂」を建設できるようになる。
-    theocracy: { label: "神権政治", cost: 35, prerequisites: ["politicalPhilosophy"], effect: "聖地の建造物「大聖堂」を解放" },
+    theocracy: { label: tr("神権政治", "Theocracy"), cost: 35, prerequisites: ["politicalPhilosophy"], effect: tr("聖地の建造物「大聖堂」を解放", "Unlocks the Cathedral building in the Holy Site") },
     // 💡 商業: 前提は使節団。取得後、建造物「市場」を生産できるようになる(技術「貨幣経済」も別途必要)。
-    commerce: { label: "商業", cost: 20, prerequisites: ["emissaries"], effect: "建造物「市場」を解放(技術「貨幣経済」も必要)" },
+    commerce: { label: tr("商業", "Commerce"), cost: 20, prerequisites: ["emissaries"], effect: tr("建造物「市場」を解放(技術「貨幣経済」も必要)", "Unlocks the Market building (also requires the Currency technology)") },
     // 💡 封建制度: 前提は政治哲学(軍制改革・神権政治と同じ兄弟分岐)。取得後、ユニット
     //    「長槍兵」を生産できるようになる。社会制度がユニットを直接解放するのはこれが初めて
     //    (今までrequiresCivicは建造物のみに使われていた)。
-    feudalism: { label: "封建制度", cost: 60, prerequisites: ["politicalPhilosophy"], effect: "ユニット「長槍兵」を解放" },
+    feudalism: { label: tr("封建制度", "Feudalism"), cost: 60, prerequisites: ["politicalPhilosophy"], effect: tr("ユニット「長槍兵」を解放", "Unlocks the Pikeman unit") },
     // 💡 騎士道: 前提は封建制度。取得後、ユニット「騎士」を生産できるようになる(騎兵の上位互換)。
-    chivalry: { label: "騎士道", cost: 90, prerequisites: ["feudalism"], effect: "ユニット「騎士」を解放" },
+    chivalry: { label: tr("騎士道", "Chivalry"), cost: 90, prerequisites: ["feudalism"], effect: tr("ユニット「騎士」を解放", "Unlocks the Knight unit") },
 };
 
 const CONFIG = {
     technology: {
         property: "civ:technologyProgress",
         legacyPointsProperty: "science",
-        label: "技術",
-        pointsLabel: "科学力",
+        label: tr("技術", "Technology"),
+        pointsLabel: tr("科学力", "Science"),
         defs: TECHNOLOGIES,
     },
     civic: {
         property: "civ:civicProgress",
         legacyPointsProperty: "culture",
-        label: "社会制度",
-        pointsLabel: "文化力",
+        label: tr("社会制度", "Civic"),
+        pointsLabel: tr("文化力", "Culture"),
         defs: CIVICS,
     },
 };
@@ -272,12 +273,12 @@ function completeIfReady(state, def) {
 export function startProgress(player, kind, id) {
     const config = getConfig(kind);
     const def = getDefinition(kind, id);
-    if (!config || !def) return { ok: false, message: "§c不明な項目です。" };
+    if (!config || !def) return { ok: false, message: tr("§c不明な項目です。", "§cUnknown item.") };
 
     const state = getProgressState(player, kind);
-    if (state.activeId) return { ok: false, message: `§c現在${getKindLabel(kind)}【${getDefinition(kind, state.activeId)?.label ?? state.activeId}】を進行中です。` };
-    if (state.completed.includes(id)) return { ok: false, message: `§c【${def.label}】はすでに取得済みです。` };
-    if (!prerequisitesMet(state, def)) return { ok: false, message: "§c前提条件を満たしていません。" };
+    if (state.activeId) return { ok: false, message: tr(`§c現在${getKindLabel(kind)}【${getDefinition(kind, state.activeId)?.label ?? state.activeId}】を進行中です。`, `§cAlready working on the ${getKindLabel(kind)} [${getDefinition(kind, state.activeId)?.label ?? state.activeId}].`) };
+    if (state.completed.includes(id)) return { ok: false, message: tr(`§c【${def.label}】はすでに取得済みです。`, `§c[${def.label}] has already been acquired.`) };
+    if (!prerequisitesMet(state, def)) return { ok: false, message: tr("§c前提条件を満たしていません。", "§cPrerequisites not met.") };
 
     state.activeId = id;
     state.progress = state.carry;
@@ -286,9 +287,9 @@ export function startProgress(player, kind, id) {
     saveProgressState(player, kind, state);
 
     if (completedImmediately) {
-        return { ok: true, completed: true, message: `§a${getKindLabel(kind)}【${def.label}】を取得しました！` };
+        return { ok: true, completed: true, message: tr(`§a${getKindLabel(kind)}【${def.label}】を取得しました！`, `§aAcquired the ${getKindLabel(kind)} [${def.label}]!`) };
     }
-    return { ok: true, completed: false, message: `§e${getKindLabel(kind)}【${def.label}】を開始しました。 (${state.progress}/${def.cost} ${getPointsLabel(kind)})` };
+    return { ok: true, completed: false, message: tr(`§e${getKindLabel(kind)}【${def.label}】を開始しました。 (${state.progress}/${def.cost} ${getPointsLabel(kind)})`, `§eStarted the ${getKindLabel(kind)} [${def.label}]. (${state.progress}/${def.cost} ${getPointsLabel(kind)})`) };
 }
 
 /** ターン開始時に人口由来のポイントを加算し、完了時は余剰を繰越へ保存する。 */
@@ -313,9 +314,9 @@ export function grantProgressPoints(player, kind, amount) {
     state.progress += gained;
     if (completeIfReady(state, def)) {
         saveProgressState(player, kind, state);
-        return `§a${getKindLabel(kind)}【${def.label}】を取得しました！ 余剰${getPointsLabel(kind)}: ${state.carry}`;
+        return tr(`§a${getKindLabel(kind)}【${def.label}】を取得しました！ 余剰${getPointsLabel(kind)}: ${state.carry}`, `§aAcquired the ${getKindLabel(kind)} [${def.label}]! Leftover ${getPointsLabel(kind)}: ${state.carry}`);
     }
 
     saveProgressState(player, kind, state);
-    return `§7${getKindLabel(kind)}【${def.label}】: +${gained} ${getPointsLabel(kind)} (${state.progress}/${def.cost})`;
+    return tr(`§7${getKindLabel(kind)}【${def.label}】: +${gained} ${getPointsLabel(kind)} (${state.progress}/${def.cost})`, `§7${getKindLabel(kind)} [${def.label}]: +${gained} ${getPointsLabel(kind)} (${state.progress}/${def.cost})`);
 }

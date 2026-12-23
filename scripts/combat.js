@@ -76,6 +76,7 @@
 
 import { isWaterTerrain, isImpassableTerrain } from "./mapGen.js";
 import { canEnterTerritory, isAtWar } from "./diplomacy.js";
+import { tr } from "./i18n.js";
 
 const DAMAGE_MIN = 24;
 const DAMAGE_MAX = 36;
@@ -132,18 +133,18 @@ export function isNavalUnitClass(unitClass) {
 
 /** 兵種(unitClass)の表示名。UIやHUDでの表示に使う(未分類のユニットは呼び出し元でフォールバックする)。 */
 export const UNIT_CLASS_LABELS = {
-    melee: "近接",
-    antiCavalry: "対騎兵",
-    cavalry: "騎兵",
-    ranged: "遠隔",
-    siege: "攻城",
-    naval: "海軍",
-    air: "空軍",
+    melee: tr("近接", "Melee"),
+    antiCavalry: tr("対騎兵", "Anti-Cavalry"),
+    cavalry: tr("騎兵", "Cavalry"),
+    ranged: tr("遠隔", "Ranged"),
+    siege: tr("攻城", "Siege"),
+    naval: tr("海軍", "Naval"),
+    air: tr("空軍", "Air"),
 };
 
 /** 兵種の表示名を取得する(未知の値ならそのまま返す)。 */
 export function getUnitClassLabel(unitClass) {
-    return UNIT_CLASS_LABELS[unitClass] ?? unitClass ?? "不明";
+    return UNIT_CLASS_LABELS[unitClass] ?? unitClass ?? tr("不明", "Unknown");
 }
 
 // 💡 ユニットが活動する領域(陸/海/空)のタグ表示名。domain 未設定のユニットは陸扱い。

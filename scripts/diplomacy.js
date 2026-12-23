@@ -19,15 +19,16 @@ import { getCivStorageHandle } from "./civs.js"
 import { getMatchSettings } from "./state.js"
 
 const DIPLOMACY_KEY = "civ:diplomacy";
+import { tr } from "./i18n.js";
 
 // 💡 外交提案/関係種別の表示名。以前はcombat.jsのUNIT_CLASS_LABELSと同じことを、
 //    こことui.js側の複数箇所で個別のternary chainとして書いており、一部(openCivDiplomacyDetail)
 //    はpeaceケースの追加漏れが起きていた。1箇所にまとめて全呼び出し元から参照する。
-export const RELATION_REQUEST_TYPE_LABELS = { pact: "不可侵条約", alliance: "同盟", peace: "講和" };
+export const RELATION_REQUEST_TYPE_LABELS = { pact: tr("不可侵条約", "Non-Aggression Pact"), alliance: tr("同盟", "Alliance"), peace: tr("講和", "Peace") };
 
 /** 外交提案/関係種別(pact/alliance/peace)の表示名を取得する(未知の値ならそのまま返す)。 */
 export function getRelationTypeLabel(type) {
-    return RELATION_REQUEST_TYPE_LABELS[type] ?? type ?? "不明";
+    return RELATION_REQUEST_TYPE_LABELS[type] ?? type ?? tr("不明", "Unknown");
 }
 
 /**
@@ -119,12 +120,12 @@ export function getRelation(fromHandle, targetCivId) {
  */
 export function declareWar(fromHandle, toHandle) {
     const targetId = toHandle?.id;
-    if (!targetId || !fromHandle?.id) return { ok: false, message: "§c対象が見つかりません。" };
-    if (fromHandle.id === targetId) return { ok: false, message: "§c自国には宣戦布告できません。" };
+    if (!targetId || !fromHandle?.id) return { ok: false, message: tr("§c対象が見つかりません。", "§cTarget not found.") };
+    if (fromHandle.id === targetId) return { ok: false, message: tr("§c自国には宣戦布告できません。", "§cYou cannot declare war on yourself.") };
 
     const myState = getState(fromHandle);
     if ((myState.wars ?? []).includes(targetId)) {
-        return { ok: false, message: `§cすでに【${toHandle.name ?? targetId}】と戦争状態です。` };
+        return { ok: false, message: tr(`§cすでに【${toHandle.name ?? targetId}】と戦争状態です。`, `§cAlready at war with [${toHandle.name ?? targetId}].`) };
     }
 
     myState.nonAggression = (myState.nonAggression ?? []).filter(id => id !== targetId);
@@ -140,7 +141,7 @@ export function declareWar(fromHandle, toHandle) {
     if (!targetState.wars.includes(fromHandle.id)) targetState.wars.push(fromHandle.id);
     saveState(toHandle, targetState);
 
-    return { ok: true, message: `§4【${fromHandle.name ?? fromHandle.id}】が【${toHandle.name ?? targetId}】に宣戦布告しました！` };
+    return { ok: true, message: tr(`§4【${fromHandle.name ?? fromHandle.id}】が【${toHandle.name ?? targetId}】に宣戦布告しました！`, `§4[${fromHandle.name ?? fromHandle.id}] declared war on [${toHandle.name ?? targetId}]!`) };
 }
 
 /** 届いている申請一覧を取得 */
@@ -160,17 +161,17 @@ export function sendRequest(fromHandle, toHandle, type) {
     const relation = getRelation(fromHandle, toHandle?.id);
     if (type === "peace") {
         if (relation !== "war") {
-            return { ok: false, message: "§c戦争状態の相手にしか講和を提案できません。" };
+            return { ok: false, message: tr("§c戦争状態の相手にしか講和を提案できません。", "§cYou can only propose peace to a civ you are at war with.") };
         }
         if (!getMatchSettings().peaceEnabled) {
-            return { ok: false, message: "§cこの試合では講和(戦争状態の解消)が無効に設定されています。" };
+            return { ok: false, message: tr("§cこの試合では講和(戦争状態の解消)が無効に設定されています。", "§cPeace (ending a war) is disabled in this match.") };
         }
     } else {
         if (!getMatchSettings().diplomacyEnabled) {
-            return { ok: false, message: "§cこの試合では不可侵条約・同盟が無効に設定されています。" };
+            return { ok: false, message: tr("§cこの試合では不可侵条約・同盟が無効に設定されています。", "§cNon-aggression pacts and alliances are disabled in this match.") };
         }
         if (relation === "war") {
-            return { ok: false, message: "§c戦争状態の相手には提案できません。先に講和を提案してください。" };
+            return { ok: false, message: tr("§c戦争状態の相手には提案できません。先に講和を提案してください。", "§cYou cannot propose this to a civ you are at war with. Propose peace first.") };
         }
     }
 
@@ -178,10 +179,10 @@ export function sendRequest(fromHandle, toHandle, type) {
     const requests = toState.requests ?? [];
 
     const fromId = fromHandle.id;
-    const fromName = fromHandle.name ?? "不明な国家";
+    const fromName = fromHandle.name ?? tr("不明な国家", "Unknown civ");
 
     if (requests.some(r => r.fromId === fromId && r.type === type)) {
-        return { ok: false, message: "§cすでに同じ提案を送信済みです。" };
+        return { ok: false, message: tr("§cすでに同じ提案を送信済みです。", "§cYou have already sent the same proposal.") };
     }
 
     requests.push({
@@ -196,14 +197,14 @@ export function sendRequest(fromHandle, toHandle, type) {
     saveState(toHandle, toState);
 
     const typeLabel = getRelationTypeLabel(type);
-    return { ok: true, message: `§a【${typeLabel}】の提案を送信しました。相手の承諾をお待ちください。` };
+    return { ok: true, message: tr(`§a【${typeLabel}】の提案を送信しました。相手の承諾をお待ちください。`, `§aSent a [${typeLabel}] proposal. Waiting for them to accept.`) };
 }
 
 /** 外交提案を承認 */
 export function acceptRequest(myHandle, fromHandle, requestId) {
     const myState = getState(myHandle);
     const req = (myState.requests ?? []).find(r => r.id === requestId);
-    if (!req) return { ok: false, message: "§c該当する申請が見つかりません。" };
+    if (!req) return { ok: false, message: tr("§c該当する申請が見つかりません。", "§cNo matching proposal was found.") };
 
     const targetId = fromHandle.id;
 
@@ -211,7 +212,7 @@ export function acceptRequest(myHandle, fromHandle, requestId) {
     //    (diplomacyEnabledではなくpeaceEnabledで許可判定する)。
     if (req.type === "peace") {
         if (!getMatchSettings().peaceEnabled) {
-            return { ok: false, message: "§cこの試合では講和(戦争状態の解消)が無効に設定されています。(提案は拒否するか、設定を有効にしてから承認してください)" };
+            return { ok: false, message: tr("§cこの試合では講和(戦争状態の解消)が無効に設定されています。(提案は拒否するか、設定を有効にしてから承認してください)", "§cPeace (ending a war) is disabled in this match. (Decline the proposal, or enable the setting before accepting.)") };
         }
 
         myState.wars = (myState.wars ?? []).filter(id => id !== targetId);
@@ -222,11 +223,11 @@ export function acceptRequest(myHandle, fromHandle, requestId) {
         targetState.wars = (targetState.wars ?? []).filter(id => id !== myHandle.id);
         saveState(fromHandle, targetState);
 
-        return { ok: true, message: `§a【${req.fromName}】と講和しました(戦争状態を終了)。` };
+        return { ok: true, message: tr(`§a【${req.fromName}】と講和しました(戦争状態を終了)。`, `§aMade peace with [${req.fromName}] (war ended).`) };
     }
 
     if (!getMatchSettings().diplomacyEnabled) {
-        return { ok: false, message: "§cこの試合では不可侵条約・同盟が無効に設定されています。(提案は拒否するか、設定を有効にしてから承認してください)" };
+        return { ok: false, message: tr("§cこの試合では不可侵条約・同盟が無効に設定されています。(提案は拒否するか、設定を有効にしてから承認してください)", "§cNon-aggression pacts and alliances are disabled in this match. (Decline the proposal, or enable the setting before accepting.)") };
     }
 
     myState.nonAggression = myState.nonAggression ?? [];
@@ -253,20 +254,20 @@ export function acceptRequest(myHandle, fromHandle, requestId) {
     saveState(fromHandle, targetState);
 
     const typeLabel = getRelationTypeLabel(req.type);
-    return { ok: true, message: `§a【${req.fromName}】との【${typeLabel}】を締結しました！` };
+    return { ok: true, message: tr(`§a【${req.fromName}】との【${typeLabel}】を締結しました！`, `§aConcluded a [${typeLabel}] with [${req.fromName}]!`) };
 }
 
 /** 外交提案を拒否 */
 export function rejectRequest(myHandle, requestId) {
     const myState = getState(myHandle);
     const req = (myState.requests ?? []).find(r => r.id === requestId);
-    if (!req) return { ok: false, message: "§c該当する申請が見つかりません。" };
+    if (!req) return { ok: false, message: tr("§c該当する申請が見つかりません。", "§cNo matching proposal was found.") };
 
     myState.requests = (myState.requests ?? []).filter(r => r.id !== requestId);
     saveState(myHandle, myState);
 
     const typeLabel = getRelationTypeLabel(req.type);
-    return { ok: true, message: `§7【${req.fromName}】からの【${typeLabel}】の提案を拒否しました。` };
+    return { ok: true, message: tr(`§7【${req.fromName}】からの【${typeLabel}】の提案を拒否しました。`, `§7Declined the [${typeLabel}] proposal from [${req.fromName}].`) };
 }
 
 /**
@@ -283,10 +284,10 @@ export function breakRelation(myHandle, targetHandle) {
 
     const currentRel = getRelation(myHandle, targetId);
     if (currentRel === "none") {
-        return { ok: false, message: "§c解消する外交関係が存在しません。" };
+        return { ok: false, message: tr("§c解消する外交関係が存在しません。", "§cThere is no diplomatic relationship to end.") };
     }
     if (currentRel === "war") {
-        return { ok: false, message: "§c戦争状態は一方的に終了できません。相手に講和を提案し、承諾を待ってください。" };
+        return { ok: false, message: tr("§c戦争状態は一方的に終了できません。相手に講和を提案し、承諾を待ってください。", "§cA war cannot be ended unilaterally. Propose peace and wait for them to accept.") };
     }
 
     myState.nonAggression = (myState.nonAggression ?? []).filter(id => id !== targetId);
@@ -298,7 +299,7 @@ export function breakRelation(myHandle, targetHandle) {
     saveState(targetHandle, targetState);
 
     const typeLabel = getRelationTypeLabel(currentRel);
-    return { ok: true, message: `§c【${targetHandle.name}】との【${typeLabel}】を解消・破棄しました。` };
+    return { ok: true, message: tr(`§c【${targetHandle.name}】との【${typeLabel}】を解消・破棄しました。`, `§cEnded the [${typeLabel}] with [${targetHandle.name}].`) };
 }
 
 export function hasDiplomaticAgreement(playerId, otherPlayerId) {

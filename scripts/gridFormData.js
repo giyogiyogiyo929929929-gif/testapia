@@ -6,7 +6,8 @@
 // どちらもこの土台の上に、マーカー文字列・スロット数・バッジプレフィックスだけを差し替えた
 // 薄いラッパー(以前はこのクラスの中身をまるごとコピーして2つ持っていた)。
 
-import { ActionFormData } from "@minecraft/server-ui";
+// 💡 表示言語対応のため、i18n.js のラッパー(show時にプレイヤーの言語へ解決する)を使う。
+import { ActionFormData } from "./i18n.js";
 import { typeIdToID, typeIdToDataId } from "./typeIds.js";
 
 export class GridFormData {

@@ -16,6 +16,7 @@
 // 1国家につき宗教は1つまでなので、宗教IDはそれを創始した国家のID(civId)をそのまま使う。
 
 import { isSacredSiteTile } from "./districts.js";
+import { tr } from "./i18n.js";
 
 const RELIGION_FOUND_THRESHOLD = 100; // 国家全体の信仰力合計がこの値に達すると宗教を創始できる
 const SACRED_SITE_PRESSURE_PER_TURN = 100; // 聖地のある都市が、自国の宗教に毎ターン与える宗教的圧力
@@ -35,9 +36,9 @@ const RELIGIOUS_DAMAGE_EXPONENT_SCALE = 0.04;
 const RELIGIOUS_KILL_PRESSURE_SHIFT = 1000;
 
 const RANDOM_RELIGION_NAMES = [
-    "太陽の教え", "大地の信仰", "星辰教", "森羅の道", "光明教団",
-    "静寂の教え", "潮流信仰", "灰燼の教え", "黎明教", "深緑の信仰",
-    "キリスト教", "イスラム教", "仏教", "フラットアーサー"
+    tr("太陽の教え", "Teachings of the Sun"), tr("大地の信仰", "Faith of the Earth"), tr("星辰教", "Church of the Stars"), tr("森羅の道", "Way of All Nature"), tr("光明教団", "Order of Light"),
+    tr("静寂の教え", "Teachings of Silence"), tr("潮流信仰", "Faith of the Tides"), tr("灰燼の教え", "Teachings of Ashes"), tr("黎明教", "Church of Dawn"), tr("深緑の信仰", "Faith of the Deep Green"),
+    tr("キリスト教", "Christianity"), tr("イスラム教", "Islam"), tr("仏教", "Buddhism"), tr("フラットアーサー", "Flat Earthers")
 ];
 
 function pickRandomReligionName() {
@@ -69,7 +70,7 @@ function pickRandomReligionName() {
  */
 export const RELIGIOUS_UNIT_DEFS = {
     missionary: {
-        label: "伝道者",
+        label: tr("伝道者", "Missionary"),
         icon: "[Missionary]",
         cost: 150,
         hp: 100,
@@ -80,7 +81,7 @@ export const RELIGIOUS_UNIT_DEFS = {
         requiresBuilding: "shrine",
     },
     apostle: {
-        label: "使徒",
+        label: tr("使徒", "Apostle"),
         icon: "[Apostle]",
         cost: 150,
         hp: 100,
@@ -96,7 +97,7 @@ export const RELIGIOUS_UNIT_DEFS = {
         canStartInquisition: true,
     },
     inquisitor: {
-        label: "審問官",
+        label: tr("審問官", "Inquisitor"),
         icon: "[Inquisitor]",
         cost: 130,
         hp: 100,
@@ -128,17 +129,17 @@ export function hasFoundedReligion(civHandle) {
 /** この国家の宗教名を取得する(未創始ならnull)。 */
 export function getReligionName(civHandle) {
     if (!hasFoundedReligion(civHandle)) return null;
-    return civHandle.getDynamicProperty("civ:religionName") ?? "無名の宗教";
+    return civHandle.getDynamicProperty("civ:religionName") ?? tr("無名の宗教", "Nameless Religion");
 }
 
 /** 宗教名を変更する(創始済みの場合のみ)。 */
 export function setReligionName(civHandle, name) {
-    if (!hasFoundedReligion(civHandle)) return { ok: false, message: "§cまだ宗教を創始していません。" };
+    if (!hasFoundedReligion(civHandle)) return { ok: false, message: tr("§cまだ宗教を創始していません。", "§cYou have not founded a religion yet.") };
     const trimmed = (name ?? "").trim();
-    if (!trimmed) return { ok: false, message: "§c名前を入力してください。" };
-    if (trimmed.length > 20) return { ok: false, message: "§c名前は20文字以内にしてください。" };
+    if (!trimmed) return { ok: false, message: tr("§c名前を入力してください。", "§cPlease enter a name.") };
+    if (trimmed.length > 20) return { ok: false, message: tr("§c名前は20文字以内にしてください。", "§cNames must be 20 characters or fewer.") };
     civHandle.setDynamicProperty("civ:religionName", trimmed);
-    return { ok: true, message: `§a宗教の名前を【${trimmed}】に変更しました。` };
+    return { ok: true, message: tr(`§a宗教の名前を【${trimmed}】に変更しました。`, `§aRenamed your religion to [${trimmed}].`) };
 }
 
 /** 国家全体(全都市合計)の信仰力を合計する。playerCitiesは [{key, tile}] 形式。 */
@@ -155,14 +156,14 @@ export function getTotalCivFaith(playerCities) {
  * ・国家全体の信仰力が閾値(100)に達していること(消費はされない)。
  */
 export function canFoundReligion(civHandle, civId, playerCities, tiles) {
-    if (hasFoundedReligion(civHandle)) return { ok: false, message: "§c既に宗教を創始しています。" };
+    if (hasFoundedReligion(civHandle)) return { ok: false, message: tr("§c既に宗教を創始しています。", "§cYou have already founded a religion.") };
 
     const hasSacredSite = Object.values(tiles).some(t => isSacredSiteTile(t, civId));
-    if (!hasSacredSite) return { ok: false, message: "§c宗教を創始するには聖地が必要です。" };
+    if (!hasSacredSite) return { ok: false, message: tr("§c宗教を創始するには聖地が必要です。", "§cA Holy Site is required to found a religion.") };
 
     const totalFaith = getTotalCivFaith(playerCities);
     if (totalFaith < RELIGION_FOUND_THRESHOLD) {
-        return { ok: false, message: `§c宗教の創始には国家全体で信仰力${RELIGION_FOUND_THRESHOLD}が必要です。(現在: ${Math.floor(totalFaith)})` };
+        return { ok: false, message: tr(`§c宗教の創始には国家全体で信仰力${RELIGION_FOUND_THRESHOLD}が必要です。(現在: ${Math.floor(totalFaith)})`, `§cFounding a religion requires ${RELIGION_FOUND_THRESHOLD} faith across your civ. (Current: ${Math.floor(totalFaith)})`) };
     }
     return { ok: true };
 }

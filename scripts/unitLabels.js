@@ -30,6 +30,7 @@
 import { world, system, TextPrimitive } from "@minecraft/server";
 import { getMapConfig, getTiles, getStateVersion } from "./state.js";
 import { getUnitClassLabel, getUnitDomainLabel } from "./combat.js";
+import { tr, localize, getSharedLang } from "./i18n.js";
 
 const TILE_SIZE = 5;
 const LABEL_HEIGHT_OFFSET = 2.2;
@@ -41,6 +42,7 @@ const activeLabels = new Map();
 let primitiveApiAvailable = true;
 let lastSyncTick = -Infinity;
 let lastSyncedVersion = -1;
+let lastSyncedLang = null;
 
 function tileCenterLocation(config, tx, tz, dimension) {
     return {
@@ -56,13 +58,13 @@ function buildCombatUnitText(unit) {
     const domainTag = `${domainColor}[${getUnitDomainLabel(unit.domain)}]`;
     const hp = Math.max(0, Math.round(unit.hp ?? 0));
     const maxHp = unit.maxHp ?? 100;
-    return `${domainTag} §f${unit.label ?? unit.id ?? "ユニット"} §7(${getUnitClassLabel(unit.unitClass)})\n§7${unit.ownerName ?? "不明"} §cHP:${hp}/${maxHp}`;
+    return tr(`${domainTag} §f${unit.label ?? unit.id ?? "ユニット"} §7(${getUnitClassLabel(unit.unitClass)})\n§7${unit.ownerName ?? "不明"} §cHP:${hp}/${maxHp}`, `${domainTag} §f${unit.label ?? unit.id ?? "Unit"} §7(${getUnitClassLabel(unit.unitClass)})\n§7${unit.ownerName ?? "Unknown"} §cHP:${hp}/${maxHp}`);
 }
 
 function buildReligiousUnitText(unit) {
     const hp = Math.max(0, Math.round(unit.hp ?? 0));
     const maxHp = unit.maxHp ?? 100;
-    return `§d[Faith] §f${unit.label ?? unit.id ?? "宗教ユニット"}\n§7${unit.ownerName ?? "不明"} §cHP:${hp}/${maxHp}`;
+    return tr(`§d[Faith] §f${unit.label ?? unit.id ?? "宗教ユニット"}\n§7${unit.ownerName ?? "不明"} §cHP:${hp}/${maxHp}`, `§d[Faith] §f${unit.label ?? unit.id ?? "Religious unit"}\n§7${unit.ownerName ?? "Unknown"} §cHP:${hp}/${maxHp}`);
 }
 
 /**
@@ -71,11 +73,12 @@ function buildReligiousUnitText(unit) {
  * 対応させないため、両方いる場合は1つのラベルに連結する(呼び出し元は先にどちらかが
  * 存在することを確認済みの前提)。
  */
-function buildLabelText(tile) {
+function buildLabelText(tile, lang) {
     const parts = [];
     if (tile.combatUnit) parts.push(buildCombatUnitText(tile.combatUnit));
     if (tile.religiousUnit) parts.push(buildReligiousUnitText(tile.religiousUnit));
-    return parts.join("\n");
+    // 💡 ラベルは全員が同じものを見るため、プレイヤーごとではなく共有の表示言語で解決する。
+    return localize(parts.join("\n"), lang);
 }
 
 function removeLabel(key) {
@@ -93,13 +96,14 @@ function syncUnitLabelsInner() {
     const tiles = getTiles();
     const dimension = world.getDimension("overworld");
     const seenKeys = new Set();
+    const lang = getSharedLang();
 
     for (const key in tiles) {
         const tile = tiles[key];
         if (!tile.combatUnit && !tile.religiousUnit) continue;
         seenKeys.add(key);
 
-        const signature = buildLabelText(tile);
+        const signature = buildLabelText(tile, lang);
         const existing = activeLabels.get(key);
 
         if (existing) {
@@ -141,9 +145,12 @@ export function syncUnitLabels() {
     if (currentTick - lastSyncTick < SYNC_INTERVAL_TICKS) return;
     lastSyncTick = currentTick;
 
+    // 💡 表示言語(オンラインの全員が英語かどうか)が変わった場合も作り直す。
     const version = getStateVersion();
-    if (version === lastSyncedVersion) return;
+    const lang = getSharedLang();
+    if (version === lastSyncedVersion && lang === lastSyncedLang) return;
     lastSyncedVersion = version;
+    lastSyncedLang = lang;
 
     try {
         syncUnitLabelsInner();
@@ -186,7 +193,7 @@ export function refreshUnitLabelAt(tx, tz) {
     const manager = world.primitiveShapesManager;
     if (!config || !manager) return;
 
-    const signature = buildLabelText(tile);
+    const signature = buildLabelText(tile, getSharedLang());
     const existing = activeLabels.get(key);
     if (existing) {
         if (existing.signature !== signature) {

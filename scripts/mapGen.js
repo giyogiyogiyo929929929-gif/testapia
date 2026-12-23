@@ -1,5 +1,6 @@
 // mapGen.js
 import { BlockPermutation, world, system } from "@minecraft/server";
+import { tr } from "./i18n.js";
 
 export const TILE_SIZE = 5;
 export const ASSUMED_SIMULATION_RANGE_BLOCKS = 64;
@@ -11,10 +12,10 @@ const TICKING_AREA_NAME_PREFIX = "civ_addon_gen_area";
 // 💡 isWater: 海軍ユニットのみ進入できる水上地形。impassable: どのユニットも進入できない地形
 //    (山脈。自然生成はされず、生成後処理で山マスが連結した箇所にのみ置き換わる)。
 export const TERRAIN_TYPES = {
-    grassland: { label: "草原", weight: 22 }, river: { label: "川", weight: 8, isWater: true }, sea: { label: "海", weight: 10, isWater: true },
-    mountain: { label: "山", weight: 10 }, desert: { label: "砂漠", weight: 12 }, forest: { label: "森林", weight: 16 },
-    rainforest: { label: "熱帯雨林", weight: 10 }, cold: { label: "寒冷地", weight: 12 }, pond: { label: "池", weight: 0, isWater: true }, lake: { label: "湖", weight: 0, isWater: true },
-    mountainRange: { label: "山脈", weight: 0, impassable: true },
+    grassland: { label: tr("草原", "Grassland"), weight: 22 }, river: { label: tr("川", "River"), weight: 8, isWater: true }, sea: { label: tr("海", "Sea"), weight: 10, isWater: true },
+    mountain: { label: tr("山", "Mountain"), weight: 10 }, desert: { label: tr("砂漠", "Desert"), weight: 12 }, forest: { label: tr("森林", "Forest"), weight: 16 },
+    rainforest: { label: tr("熱帯雨林", "Rainforest"), weight: 10 }, cold: { label: tr("寒冷地", "Tundra"), weight: 12 }, pond: { label: tr("池", "Pond"), weight: 0, isWater: true }, lake: { label: tr("湖", "Lake"), weight: 0, isWater: true },
+    mountainRange: { label: tr("山脈", "Mountain Range"), weight: 0, impassable: true },
 };
 
 /** 指定した地形タイプが、海軍ユニットのみ進入できる水上地形かどうか。 */
@@ -27,19 +28,24 @@ export function isImpassableTerrain(type) {
     return !!TERRAIN_TYPES[type]?.impassable;
 }
 
+// 💡 資源の分類(表示名を兼ねる)。表示言語のペア文字列なので、判定では文字列を直書きせずこの定数と比較する。
+export const RESOURCE_CATEGORY_STRATEGIC = tr("戦略", "Strategic");
+export const RESOURCE_CATEGORY_LUXURY = tr("高級", "Luxury");
+export const RESOURCE_CATEGORY_BONUS = tr("ボーナス", "Bonus");
+
 export const RESOURCE_TYPES = {
-    iron: { label: "鉄", category: "戦略", allowedTerrains: ["mountain", "grassland"], block: "minecraft:iron_ore" },
-    coal: { label: "石炭", category: "戦略", allowedTerrains: ["mountain", "cold"], block: "minecraft:coal_ore" },
-    diamonds: { label: "ダイヤモンド", category: "高級", allowedTerrains: ["desert", "mountain"], block: "minecraft:diamond_ore" },
-    gold_ore: { label: "金", category: "高級", allowedTerrains: ["desert", "river"], block: "minecraft:gold_ore" },
-    wheat: { label: "小麦", category: "ボーナス", allowedTerrains: ["grassland"], block: "minecraft:hay_block" },
-    fish: { label: "魚", category: "ボーナス", allowedTerrains: ["sea", "river"], block: "minecraft:prismarine_crystals" },
-    oil: { label: "石油", category: "戦略", allowedTerrains: ["desert", "sea"], block: "minecraft:coal_block" },
-    meteor: { label: "隕石", category: "戦略", allowedTerrains: ["grassland", "desert", "mountain"], block: "minecraft:magma" },
-    magic_crystal: { label: "魔晶石", category: "高級", allowedTerrains: ["desert"], block: "minecraft:crying_obsidian" },
-    moonstone: { label: "月の石", category: "高級", allowedTerrains: ["grassland"], block: "minecraft:end_stone" },
-    uranium: { label: "ウラン(238)", category: "戦略", allowedTerrains: ["grassland"], block: "minecraft:element_92" },
-    horse: { label: "馬", category: "戦略", allowedTerrains: ["grassland"], block: "minecraft:composter" },
+    iron: { label: tr("鉄", "Iron"), category: RESOURCE_CATEGORY_STRATEGIC, allowedTerrains: ["mountain", "grassland"], block: "minecraft:iron_ore" },
+    coal: { label: tr("石炭", "Coal"), category: RESOURCE_CATEGORY_STRATEGIC, allowedTerrains: ["mountain", "cold"], block: "minecraft:coal_ore" },
+    diamonds: { label: tr("ダイヤモンド", "Diamonds"), category: RESOURCE_CATEGORY_LUXURY, allowedTerrains: ["desert", "mountain"], block: "minecraft:diamond_ore" },
+    gold_ore: { label: tr("金", "Gold Ore"), category: RESOURCE_CATEGORY_LUXURY, allowedTerrains: ["desert", "river"], block: "minecraft:gold_ore" },
+    wheat: { label: tr("小麦", "Wheat"), category: RESOURCE_CATEGORY_BONUS, allowedTerrains: ["grassland"], block: "minecraft:hay_block" },
+    fish: { label: tr("魚", "Fish"), category: RESOURCE_CATEGORY_BONUS, allowedTerrains: ["sea", "river"], block: "minecraft:prismarine_crystals" },
+    oil: { label: tr("石油", "Oil"), category: RESOURCE_CATEGORY_STRATEGIC, allowedTerrains: ["desert", "sea"], block: "minecraft:coal_block" },
+    meteor: { label: tr("隕石", "Meteorite"), category: RESOURCE_CATEGORY_STRATEGIC, allowedTerrains: ["grassland", "desert", "mountain"], block: "minecraft:magma" },
+    magic_crystal: { label: tr("魔晶石", "Magic Crystal"), category: RESOURCE_CATEGORY_LUXURY, allowedTerrains: ["desert"], block: "minecraft:crying_obsidian" },
+    moonstone: { label: tr("月の石", "Moonstone"), category: RESOURCE_CATEGORY_LUXURY, allowedTerrains: ["grassland"], block: "minecraft:end_stone" },
+    uranium: { label: tr("ウラン(238)", "Uranium (238)"), category: RESOURCE_CATEGORY_STRATEGIC, allowedTerrains: ["grassland"], block: "minecraft:element_92" },
+    horse: { label: tr("馬", "Horses"), category: RESOURCE_CATEGORY_STRATEGIC, allowedTerrains: ["grassland"], block: "minecraft:composter" },
 };
 
 const RESOURCE_KEYS = Object.keys(RESOURCE_TYPES);
@@ -222,7 +228,7 @@ export async function generateMap(dimension,{originX,ySurface,originZ,width,heig
     const visitedMountain=Array.from({length:height},()=>Array(width).fill(false));
     for(let tz=0;tz<height;tz++)for(let tx=0;tx<width;tx++)if(grid[tz][tx]==="mountain"&&!visitedMountain[tz][tx]){const component=[],mQueue=[{x:tx,z:tz}];let mQueueHead=0;visitedMountain[tz][tx]=true;while(mQueueHead<mQueue.length){const curr=mQueue[mQueueHead++];component.push(curr);for(const d of [{x:1,z:0},{x:-1,z:0},{x:0,z:1},{x:0,z:-1}]){const nx=curr.x+d.x,nz=curr.z+d.z;if(grid[nz]?.[nx]==="mountain"&&!visitedMountain[nz][nx]){visitedMountain[nz][nx]=true;mQueue.push({x:nx,z:nz});}}}if(component.length>=2)for(const p of component)grid[p.z][p.x]="mountainRange";}
     const failedTiles=[];
-    for(let bandTz=0;bandTz<height;bandTz+=TICKING_BAND_TILES){const bandTzEnd=Math.min(height,bandTz+TICKING_BAND_TILES);for(let bandTx=0;bandTx<width;bandTx+=TICKING_BAND_TILES){const bandTxEnd=Math.min(width,bandTx+TICKING_BAND_TILES);if(useTickingArea){const minBX=originX+bandTx*TILE_SIZE-2,maxBX=originX+bandTxEnd*TILE_SIZE+2,minBZ=originZ+bandTz*TILE_SIZE-2,maxBZ=originZ+bandTzEnd*TILE_SIZE+2;await setBandTickingArea(dimension,minBX,minBZ,maxBX,maxBZ,ySurface);await waitForBandLoaded(dimension,minBX,minBZ,maxBX,maxBZ,ySurface);}await runJobAsync(function*(){for(let tz=bandTz;tz<bandTzEnd;tz++)for(let tx=bandTx;tx<bandTxEnd;tx++){const type=grid[tz][tx],resource=pickRandomResource(type,rng,resourceChance),foodYield=calculateFoodYield(type,resource,rng);let productionYield=Math.floor(rng()*3)+1;if(resource&&RESOURCE_TYPES[resource]?.category==="戦略")productionYield+=2;const baseX=originX+tx*TILE_SIZE,baseZ=originZ+tz*TILE_SIZE;yield*shapeTile(dimension,baseX,ySurface,baseZ,type,resource);if(isTilePlaced(dimension,baseX,ySurface,baseZ,type))onTileDone(tx,tz,type,resource,foodYield,productionYield);else failedTiles.push({tx,tz,type,resource,foodYield,productionYield,baseX,baseZ});}});}}
+    for(let bandTz=0;bandTz<height;bandTz+=TICKING_BAND_TILES){const bandTzEnd=Math.min(height,bandTz+TICKING_BAND_TILES);for(let bandTx=0;bandTx<width;bandTx+=TICKING_BAND_TILES){const bandTxEnd=Math.min(width,bandTx+TICKING_BAND_TILES);if(useTickingArea){const minBX=originX+bandTx*TILE_SIZE-2,maxBX=originX+bandTxEnd*TILE_SIZE+2,minBZ=originZ+bandTz*TILE_SIZE-2,maxBZ=originZ+bandTzEnd*TILE_SIZE+2;await setBandTickingArea(dimension,minBX,minBZ,maxBX,maxBZ,ySurface);await waitForBandLoaded(dimension,minBX,minBZ,maxBX,maxBZ,ySurface);}await runJobAsync(function*(){for(let tz=bandTz;tz<bandTzEnd;tz++)for(let tx=bandTx;tx<bandTxEnd;tx++){const type=grid[tz][tx],resource=pickRandomResource(type,rng,resourceChance),foodYield=calculateFoodYield(type,resource,rng);let productionYield=Math.floor(rng()*3)+1;if(resource&&RESOURCE_TYPES[resource]?.category===RESOURCE_CATEGORY_STRATEGIC)productionYield+=2;const baseX=originX+tx*TILE_SIZE,baseZ=originZ+tz*TILE_SIZE;yield*shapeTile(dimension,baseX,ySurface,baseZ,type,resource);if(isTilePlaced(dimension,baseX,ySurface,baseZ,type))onTileDone(tx,tz,type,resource,foodYield,productionYield);else failedTiles.push({tx,tz,type,resource,foodYield,productionYield,baseX,baseZ});}});}}
     const permanentlyFailedTiles=[];
     for(const failed of failedTiles){let succeeded=false;for(let retry=0;retry<5&&!succeeded;retry++){if(useTickingArea){const minBX=failed.baseX-2,maxBX=failed.baseX+TILE_SIZE+1,minBZ=failed.baseZ-2,maxBZ=failed.baseZ+TILE_SIZE+1;await setBandTickingArea(dimension,minBX,minBZ,maxBX,maxBZ,ySurface);await waitForBandLoaded(dimension,minBX,minBZ,maxBX,maxBZ,ySurface);}await runJobAsync(function*(){yield*shapeTile(dimension,failed.baseX,ySurface,failed.baseZ,failed.type,failed.resource);});succeeded=isTilePlaced(dimension,failed.baseX,ySurface,failed.baseZ,failed.type);}if(!succeeded){console.warn?.(`[civ mapGen] タイル(${failed.tx},${failed.tz})は再試行しても設置を確認できませんでした。`);permanentlyFailedTiles.push({tx:failed.tx,tz:failed.tz});}onTileDone(failed.tx,failed.tz,failed.type,failed.resource,failed.foodYield,failed.productionYield);}
     await placeBorderWallsAsync(dimension,originX,originZ,width,height,ySurface,useTickingArea);if(useTickingArea)clearBandTickingArea(dimension);return {failedTiles:permanentlyFailedTiles};

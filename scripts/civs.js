@@ -1,5 +1,6 @@
 // civs.js
 import { world, system } from "@minecraft/server";
+import { tr, sendLocalized } from "./i18n.js";
 
 const VIRTUAL_CIVS_PROPERTY = "civ:virtualCivs";
 const ACTIVE_CIV_PROPERTY = "civ:activeCivByController";
@@ -119,7 +120,7 @@ export function addVirtualCiv(controllerPlayer, name, options = {}) {
  */
 export function removeVirtualCiv(civId) {
     const civ = getVirtualCivById(civId);
-    if (!civ) return { ok: false, message: "§cその国家が見つかりません。" };
+    if (!civ) return { ok: false, message: tr("§cその国家が見つかりません。", "§cThat civ was not found.") };
 
     saveVirtualCivs(getVirtualCivs().filter((c) => c.id !== civId));
 
@@ -130,7 +131,7 @@ export function removeVirtualCiv(civId) {
     }
     if (changed) saveActiveCivMap(activeMap);
 
-    return { ok: true, message: `§a【${civ.name}】を削除しました。`, name: civ.name };
+    return { ok: true, message: tr(`§a【${civ.name}】を削除しました。`, `§aRemoved [${civ.name}].`), name: civ.name };
 }
 
 /**
@@ -173,7 +174,7 @@ export function setActiveCivId(realPlayer, civId) {
     if (civId !== realPlayer.id) {
         const civ = getVirtualCivById(civId);
         if (!civ || civ.controllerId !== realPlayer.id) {
-            return { ok: false, message: "§cその国家を操作する権限がありません。" };
+            return { ok: false, message: tr("§cその国家を操作する権限がありません。", "§cYou don't have permission to control that civ.") };
         }
     }
     const map = getActiveCivMap();
@@ -209,7 +210,7 @@ export function getCivStorageHandle(civId) {
         setDynamicProperty: (key, value) => world.setDynamicProperty(`civ:npc:${civId}:${key}`, value),
         sendMessage: (text) => {
             const controller = getOnlinePlayerById(civ.controllerId);
-            controller?.sendMessage(`§7[${civ.name}] §r${text}`);
+            sendLocalized(controller, `§7[${civ.name}] §r${text}`);
         },
     };
 }

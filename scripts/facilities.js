@@ -21,6 +21,7 @@ import { hasCompletedProgress, getDefinition } from "./progression.js";
 import { matchesTerrainWeighted, sumAssignedTileYields, sumAssignedTileAdjacencyYields } from "./adjacency.js";
 import { RESOURCE_TYPES, TERRAIN_TYPES, isWaterTerrain } from "./mapGen.js";
 import { AIRBASE_SLOTS_AIRSTRIP } from "./airbase.js";
+import { tr } from "./i18n.js";
 
 /**
  * @typedef {Object} FacilityDef
@@ -44,80 +45,80 @@ import { AIRBASE_SLOTS_AIRSTRIP } from "./airbase.js";
  */
 export const FACILITY_DEFS = {
     quarry: {
-        label: "採石場",
+        label: tr("採石場", "Quarry"),
         icon: "[Quarry]",
         requiresTechnology: "mining",
         // 💡 周囲8マスの「山」1つにつき生産力+1(山脈はその2倍の+2、上限なし)。
         adjacencyBonuses: [
-            { id: "quarryMountain", label: "山・山脈からの採石恩恵", match: matchesTerrainWeighted({ mountain: 1, mountainRange: 2 }), yieldPerMatch: { production: 1 } },
+            { id: "quarryMountain", label: tr("山・山脈からの採石恩恵", "Quarrying from adjacent Mountains/Ranges"), match: matchesTerrainWeighted({ mountain: 1, mountainRange: 2 }), yieldPerMatch: { production: 1 } },
         ],
-        installMessage: (tile, tx, tz) => `§e[Complete] (${tx}, ${tz}) に採石場を設置しました！(隣接する山1つにつき生産力+1、山脈は+2)`,
+        installMessage: (tile, tx, tz) => tr(`§e[Complete] (${tx}, ${tz}) に採石場を設置しました！(隣接する山1つにつき生産力+1、山脈は+2)`, `§e[Complete] Built a Quarry at (${tx}, ${tz})! (+1 production per adjacent Mountain, +2 per Mountain Range)`),
     },
     blacksmith: {
-        label: "鍛冶場",
+        label: tr("鍛冶場", "Smithy"),
         icon: "[Blacksmith]",
         requiresTechnology: "smelting",
         requiresResource: "iron",
         flatYields: { iron: 2, production: 4 },
-        installMessage: (tile, tx, tz) => `§e[Complete] (${tx}, ${tz}) に鍛冶場を設置しました！(毎ターン鉄+2、生産力+4)`,
+        installMessage: (tile, tx, tz) => tr(`§e[Complete] (${tx}, ${tz}) に鍛冶場を設置しました！(毎ターン鉄+2、生産力+4)`, `§e[Complete] Built a Smithy at (${tx}, ${tz})! (+2 iron and +4 production per turn)`),
     },
     // 💡 隕石(meteor)は生成時の基礎生産力+2以外に使い道が無かった唯一の資源だったため、
     //    専用施設を追加した(§2)。前提技術「工学」はカタパルトと同じ投資額のため、
     //    それに見合う特大ボーナスにしている。
     meteorCraterMine: {
-        label: "隕石クレーター採掘場",
+        label: tr("隕石クレーター採掘場", "Meteor Crater Mine"),
         icon: "[MeteorMine]",
         requiresTechnology: "engineering",
         requiresResource: "meteor",
         flatYields: { production: 6, science: 2 },
-        installMessage: (tile, tx, tz) => `§e[Complete] (${tx}, ${tz}) に隕石クレーター採掘場を設置しました！(毎ターン生産力+6、科学力+2)`,
+        installMessage: (tile, tx, tz) => tr(`§e[Complete] (${tx}, ${tz}) に隕石クレーター採掘場を設置しました！(毎ターン生産力+6、科学力+2)`, `§e[Complete] Built a Meteor Crater Mine at (${tx}, ${tz})! (+6 production and +2 science per turn)`),
     },
     harbor: {
-        label: "港",
+        label: tr("港", "Harbor"),
         icon: "[Harbor]",
         requiresTechnology: "sailing",
         // 💡 allowWater: 水上マス(海・川・池・湖)にのみ設置できる施設(allowWaterフラグの初使用例)。
         allowWater: true,
         flatYields: { food: 2, production: 1 },
-        installMessage: (tile, tx, tz) => `§e[Complete] (${tx}, ${tz}) に港を設置しました！(毎ターン食料+2、生産力+1)`,
+        installMessage: (tile, tx, tz) => tr(`§e[Complete] (${tx}, ${tz}) に港を設置しました！(毎ターン食料+2、生産力+1)`, `§e[Complete] Built a Harbor at (${tx}, ${tz})! (+2 food and +1 production per turn)`),
     },
     pasture: {
-        label: "牧場",
+        label: tr("牧場", "Pasture"),
         icon: "[Pasture]",
         requiresTechnology: "animalHusbandry",
         // 💡 requiresResourceと違い、設置自体は資源を問わない(どの領有マスにも置ける)が、
         //    設置マスに資源「馬」がある場合のみ resourceYields で馬+1が追加される(下記installMessage参照)。
         flatYields: { food: 1 },
         resourceYields: { resource: "horse", yields: { horse: 1 } },
-        installMessage: (tile, tx, tz) => `§e[Complete] (${tx}, ${tz}) に牧場を設置しました！(毎ターン食料+1${tile.resource === "horse" ? "、資源「馬」により馬+1" : ""})`,
+        installMessage: (tile, tx, tz) => tr(`§e[Complete] (${tx}, ${tz}) に牧場を設置しました！(毎ターン食料+1${tile.resource === "horse" ? "、資源「馬」により馬+1" : ""})`, `§e[Complete] Built a Pasture at (${tx}, ${tz})! (+1 food per turn${tile.resource === "horse" ? ", +1 horses from the Horses resource" : ""})`),
     },
     camp: {
-        label: "キャンプ",
+        label: tr("キャンプ", "Camp"),
         icon: "[Camp]",
         requiresTechnology: "currency",
         // 💡 森林・熱帯雨林・寒冷地(狩猟に適した地形)限定。requiresTerrainの初使用例。
         requiresTerrain: ["forest", "rainforest", "cold"],
         flatYields: { gold: 3 },
-        installMessage: (tile, tx, tz) => `§e[Complete] (${tx}, ${tz}) にキャンプを設置しました！(毎ターンゴールド+3)`,
+        installMessage: (tile, tx, tz) => tr(`§e[Complete] (${tx}, ${tz}) にキャンプを設置しました！(毎ターンゴールド+3)`, `§e[Complete] Built a Camp at (${tx}, ${tz})! (+3 gold per turn)`),
     },
     plantation: {
-        label: "プランテーション",
+        label: tr("プランテーション", "Plantation"),
         icon: "[Plantation]",
         requiresTechnology: "currency",
         // 💡 砂漠・草原(農園に適した地形)限定。
         requiresTerrain: ["desert", "grassland"],
         flatYields: { gold: 3 },
-        installMessage: (tile, tx, tz) => `§e[Complete] (${tx}, ${tz}) にプランテーションを設置しました！(毎ターンゴールド+3)`,
+        installMessage: (tile, tx, tz) => tr(`§e[Complete] (${tx}, ${tz}) にプランテーションを設置しました！(毎ターンゴールド+3)`, `§e[Complete] Built a Plantation at (${tx}, ${tz})! (+3 gold per turn)`),
     },
     // 💡 §航空戦。産出量ボーナスは持たず、この都市の航空基地(airbase.js)の空き枠を
     //    +AIRBASE_SLOTS_AIRSTRIP増やすためだけの施設(帰属都市の判定はresolveOwningCityKey/
     //    belongsToCityKey経由。他の施設と同じくtile.facility.idの存在だけでgetAirbaseCapacity
     //    が自動的に数えるため、ここに特別な処理は不要)。
     airstrip: {
-        label: "滑走路",
+        label: tr("滑走路", "Airstrip"),
         icon: "[Airstrip]",
         requiresTechnology: "aviation",
-        installMessage: (tile, tx, tz) => `§e[Complete] (${tx}, ${tz}) に滑走路を設置しました！(帰属都市の航空基地の空き枠+${AIRBASE_SLOTS_AIRSTRIP})`,
+        installMessage: (tile, tx, tz) => tr(`§e[Complete] (${tx}, ${tz}) に滑走路を設置しました！(帰属都市の航空基地の空き枠+${AIRBASE_SLOTS_AIRSTRIP})`, `§e[Complete] Built an Airstrip at (${tx}, ${tz})! (+${AIRBASE_SLOTS_AIRSTRIP} free slots in the owning city's airbase)`),
     },
 };
 
@@ -139,34 +140,34 @@ export function getFacilityIds() {
  */
 export function canInstallFacility(tile, id, playerId, player = null) {
     const def = FACILITY_DEFS[id];
-    if (!def) return { ok: false, message: "§c不明な施設です。" };
-    if (!tile) return { ok: false, message: "§c無効なマスです。" };
-    if (tile.ownerId !== playerId) return { ok: false, message: "§cこのマスはあなたの領有地ではありません。" };
-    if (tile.city) return { ok: false, message: "§cこのマスには都市があるため施設は設置できません。" };
-    if (tile.facility) return { ok: false, message: `§cこのマスには既に施設【${tile.facility.label ?? tile.facility.id}】が存在します。` };
-    if (tile.district) return { ok: false, message: `§cこのマスには区域【${tile.district.label ?? tile.district.id}】があるため施設は設置できません。` };
-    if (tile.underDistrictConstruction) return { ok: false, message: "§cこのマスは区域を建設中のため施設は設置できません。" };
-    if (!def.allowWater && isWaterTerrain(tile.type)) return { ok: false, message: `§c【${def.label}】は水上マスには設置できません。` };
+    if (!def) return { ok: false, message: tr("§c不明な施設です。", "§cUnknown facility.") };
+    if (!tile) return { ok: false, message: tr("§c無効なマスです。", "§cInvalid tile.") };
+    if (tile.ownerId !== playerId) return { ok: false, message: tr("§cこのマスはあなたの領有地ではありません。", "§cThis tile is not your territory.") };
+    if (tile.city) return { ok: false, message: tr("§cこのマスには都市があるため施設は設置できません。", "§cThis tile has a city, so no facility can be built.") };
+    if (tile.facility) return { ok: false, message: tr(`§cこのマスには既に施設【${tile.facility.label ?? tile.facility.id}】が存在します。`, `§cThis tile already has the facility [${tile.facility.label ?? tile.facility.id}].`) };
+    if (tile.district) return { ok: false, message: tr(`§cこのマスには区域【${tile.district.label ?? tile.district.id}】があるため施設は設置できません。`, `§cThis tile has the district [${tile.district.label ?? tile.district.id}], so no facility can be built.`) };
+    if (tile.underDistrictConstruction) return { ok: false, message: tr("§cこのマスは区域を建設中のため施設は設置できません。", "§cA district is under construction on this tile, so no facility can be built.") };
+    if (!def.allowWater && isWaterTerrain(tile.type)) return { ok: false, message: tr(`§c【${def.label}】は水上マスには設置できません。`, `§c[${def.label}] cannot be built on water tiles.`) };
     if (def.requiresTerrain && !def.requiresTerrain.includes(tile.type)) {
-        const terrainLabels = def.requiresTerrain.map(t => TERRAIN_TYPES[t]?.label ?? t).join("・");
-        return { ok: false, message: `§c【${def.label}】は${terrainLabels}にのみ設置できます。` };
+        const terrainLabels = def.requiresTerrain.map(t => TERRAIN_TYPES[t]?.label ?? t).join(tr("・", " / "));
+        return { ok: false, message: tr(`§c【${def.label}】は${terrainLabels}にのみ設置できます。`, `§c[${def.label}] can only be built on ${terrainLabels}.`) };
     }
     if (def.requiresResource && tile.resource !== def.requiresResource) {
         const resourceLabel = RESOURCE_TYPES[def.requiresResource]?.label ?? def.requiresResource;
-        return { ok: false, message: `§c【${def.label}】は資源【${resourceLabel}】があるマスにのみ設置できます。` };
+        return { ok: false, message: tr(`§c【${def.label}】は資源【${resourceLabel}】があるマスにのみ設置できます。`, `§c[${def.label}] can only be built on tiles with the resource [${resourceLabel}].`) };
     }
     if (def.requiresTechnology) {
         const hasTech = !!player && hasCompletedProgress(player, "technology", def.requiresTechnology);
         if (!hasTech) {
             const techDef = getDefinition("technology", def.requiresTechnology);
-            return { ok: false, message: `§c【${def.label}】の設置には技術【${techDef?.label ?? def.requiresTechnology}】の取得が必要です。` };
+            return { ok: false, message: tr(`§c【${def.label}】の設置には技術【${techDef?.label ?? def.requiresTechnology}】の取得が必要です。`, `§c[${def.label}] requires the technology [${techDef?.label ?? def.requiresTechnology}].`) };
         }
     }
     if (def.requiresCivic) {
         const hasCivic = !!player && hasCompletedProgress(player, "civic", def.requiresCivic);
         if (!hasCivic) {
             const civicDef = getDefinition("civic", def.requiresCivic);
-            return { ok: false, message: `§c【${def.label}】の設置には社会制度【${civicDef?.label ?? def.requiresCivic}】の取得が必要です。` };
+            return { ok: false, message: tr(`§c【${def.label}】の設置には社会制度【${civicDef?.label ?? def.requiresCivic}】の取得が必要です。`, `§c[${def.label}] requires the civic [${civicDef?.label ?? def.requiresCivic}].`) };
         }
     }
     return { ok: true };

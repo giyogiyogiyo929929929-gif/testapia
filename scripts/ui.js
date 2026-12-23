@@ -1,5 +1,6 @@
 import { world, Player, PlayerPermissionLevel } from "@minecraft/server";
-import { ActionFormData, ModalFormData, MessageFormData } from "@minecraft/server-ui";
+// 💡 表示言語対応のため、フォームは i18n.js のラッパー(show時にプレイヤーの言語へ解決する)を使う。
+import { ActionFormData, ModalFormData, MessageFormData } from "./i18n.js";
 import { ChestFormData } from "./chestForms.js";
 import { getMapConfig, getTile, getTiles, setTiles, getMatchSettings, setMatchSettings, getMapGenSettings, setMapGenSettings, resetMapGenSettings, broadcast } from "./state.js";
 import { worldToTile, TERRAIN_TYPES, RESOURCE_TYPES } from "./mapGen.js"
@@ -26,6 +27,7 @@ import { refreshUnitLabelAt } from "./unitLabels.js";
 import { openMapMonitorMenu, describeMonitorTile } from "./mapMonitor.js";
 import { MonitorFormData, MONITOR_COLS, MONITOR_ROWS } from "./monitorForm.js";
 import { openProgressTreeMenu } from "./progressTree.js";
+import { tr, sendLocalized, broadcastLocalized, getPlayerLang, setPlayerLang, LANG_EN, LANG_JA } from "./i18n.js";
 
 function isOperator(player) {
     return player.playerPermissionLevel === PlayerPermissionLevel.Operator;
@@ -104,6 +106,7 @@ const MAIN_MENU_ACTION_ICONS = {
     civmanage: "minecraft:player_head",
     togglemenustyle: "minecraft:compass",
     toggleunitactionuistyle: "minecraft:arrow",
+    togglelanguage: "minecraft:book",
     mapview: "minecraft:filled_map",
     mapmonitor: "minecraft:observer",
     close: "minecraft:barrier",
@@ -150,12 +153,12 @@ async function showMainMenuChest(realPlayer, body, buttons) {
         slot++;
     }
     if (slotToButtonIndex[capacity - 1] === undefined) {
-        chest.button(capacity - 1, "§e現在の状況", body, "minecraft:writable_book");
+        chest.button(capacity - 1, tr("§e現在の状況", "§eCurrent Status"), body, "minecraft:writable_book");
     } else if (droppedCount === 0) {
         droppedCount = 1; // 最後のマスも通常のボタンで埋まり、「現在の状況」枠自体も表示できなかった
     }
     if (droppedCount > 0) {
-        realPlayer.sendMessage(`§c[Warning] メニュー項目が多すぎて ${droppedCount} 個表示できませんでした。他の操作を先に済ませるか、状況を変えてから開き直してください。`);
+        sendLocalized(realPlayer, tr(`§c[Warning] メニュー項目が多すぎて ${droppedCount} 個表示できませんでした。他の操作を先に済ませるか、状況を変えてから開き直してください。`, `§c[Warning] Too many menu items; ${droppedCount} could not be shown. Finish other actions first, or reopen after the situation changes.`));
     }
     const res = await chest.show(realPlayer);
     if (res.canceled) return undefined;
@@ -200,24 +203,24 @@ const MAP_VIEW_DEFAULT_TERRAIN_ICON = "minecraft:grass_block";
 function describeMapViewTile(tx, tz, tile) {
     const terrainLabel = TERRAIN_TYPES[tile.type]?.label ?? tile.type;
     const lore = [
-        `§7座標: (${tx}, ${tz})`,
-        `§7地形: ${terrainLabel}`,
+        tr(`§7座標: (${tx}, ${tz})`, `§7Coords: (${tx}, ${tz})`),
+        tr(`§7地形: ${terrainLabel}`, `§7Terrain: ${terrainLabel}`),
         `§6[Food]x${tile.foodYield ?? 0} §e[Prod]x${tile.productionYield ?? 0}`,
     ];
     if (tile.resource) {
         const resourceLabel = RESOURCE_TYPES[tile.resource]?.label ?? tile.resource;
         // 💡 高級資源(§23)は労働時に毎ターンゴールド+GOLD_PER_LUXURY_RESOURCEになるため、マス情報にも表示しておく。
         const goldNote = isLuxuryResource(tile.resource) ? ` §6[Gold]x${GOLD_PER_LUXURY_RESOURCE}` : "";
-        lore.push(`§6資源: ${resourceLabel}${goldNote}`);
+        lore.push(tr(`§6資源: ${resourceLabel}${goldNote}`, `§6Resource: ${resourceLabel}${goldNote}`));
     }
-    if (tile.ownerId) lore.push(`§b所有: ${resolveCivName(tile.ownerId) ?? "?"}`);
+    if (tile.ownerId) lore.push(tr(`§b所有: ${resolveCivName(tile.ownerId) ?? "?"}`, `§bOwner: ${resolveCivName(tile.ownerId) ?? "?"}`));
     if (tile.combatUnit) {
         const u = tile.combatUnit;
-        lore.push(`§c[Unit] ${resolveCivName(u.ownerId) ?? "?"}の${u.label ?? u.id ?? "戦闘ユニット"} (HP ${u.hp ?? u.maxHp ?? 0}/${u.maxHp ?? 0})`);
+        lore.push(tr(`§c[Unit] ${resolveCivName(u.ownerId) ?? "?"}の${u.label ?? u.id ?? "戦闘ユニット"} (HP ${u.hp ?? u.maxHp ?? 0}/${u.maxHp ?? 0})`, `§c[Unit] ${resolveCivName(u.ownerId) ?? "?"}'s ${u.label ?? u.id ?? "combat unit"} (HP ${u.hp ?? u.maxHp ?? 0}/${u.maxHp ?? 0})`));
     }
     if (tile.religiousUnit) {
         const u = tile.religiousUnit;
-        lore.push(`§d[Missionary] ${resolveCivName(u.ownerId) ?? "?"}の${u.label ?? "宗教ユニット"} (HP ${u.hp ?? u.maxHp ?? 0}/${u.maxHp ?? 0})`);
+        lore.push(tr(`§d[Missionary] ${resolveCivName(u.ownerId) ?? "?"}の${u.label ?? "宗教ユニット"} (HP ${u.hp ?? u.maxHp ?? 0}/${u.maxHp ?? 0})`, `§d[Missionary] ${resolveCivName(u.ownerId) ?? "?"}'s ${u.label ?? "religious unit"} (HP ${u.hp ?? u.maxHp ?? 0}/${u.maxHp ?? 0})`));
     }
 
     if (tile.city) {
@@ -225,7 +228,7 @@ function describeMapViewTile(tx, tz, tile) {
         lore.push(`§c[HP] ${Math.max(0, Math.round(tile.city.hp ?? CITY_MAX_HP))}/${CITY_MAX_HP}${tile.city.wall ? ` §b[Wall] ${Math.max(0, Math.round(tile.city.wallHp ?? WALL_MAX_HP))}/${WALL_MAX_HP}` : ""}`);
         return {
             icon: `minecraft:${color}_banner`,
-            name: `§e[City] ${tile.city.name ?? "都市"}${tile.city.isCapital ? " §6(首都)" : ""}`,
+            name: tr(`§e[City] ${tile.city.name ?? "都市"}${tile.city.isCapital ? " §6(首都)" : ""}`, `§e[City] ${tile.city.name ?? "City"}${tile.city.isCapital ? " §6(Capital)" : ""}`),
             lore,
         };
     }
@@ -249,7 +252,7 @@ function describeMapViewTile(tx, tz, tile) {
 async function openMapViewMenu(realPlayer, viewX, viewZ) {
     const config = getMapConfig();
     if (!config) {
-        realPlayer.sendMessage("§cマップがまだ生成されていません。");
+        sendLocalized(realPlayer, tr("§cマップがまだ生成されていません。", "§cThe map has not been generated yet."));
         await openMainMenu(realPlayer);
         return;
     }
@@ -260,7 +263,7 @@ async function openMapViewMenu(realPlayer, viewX, viewZ) {
     const z = Math.max(0, Math.min(viewZ ?? Math.floor((config.height - MAP_VIEW_HEIGHT) / 2), maxZ));
 
     const tiles = getTiles();
-    const chest = new ChestFormData("large").title("Civ Tactics マップ");
+    const chest = new ChestFormData("large").title(tr("Civ Tactics マップ", "Civ Tactics Map"));
     for (let row = 0; row < MAP_VIEW_HEIGHT; row++) {
         const tz = z + row;
         if (tz >= config.height) continue;
@@ -277,19 +280,19 @@ async function openMapViewMenu(realPlayer, viewX, viewZ) {
     // 💡 下段(スロット45〜53)は操作専用。十字型に配置する(西=46, 北=48, 現在地=49,
     //    南=50, 東=52)。47・51は意図的に空白のままにして、方向ボタンの押し間違いを防ぐ。
     const controlRow = MAP_VIEW_HEIGHT * MAP_VIEW_WIDTH;
-    chest.button(controlRow + 0, "§e使い方", [
-        "§7下段のボタンで表示範囲を移動できます。",
-        "§7マスの色は所有者(領土)、旗は都市を表します。",
+    chest.button(controlRow + 0, tr("§e使い方", "§eHelp"), [
+        tr("§7下段のボタンで表示範囲を移動できます。", "§7Use the bottom buttons to move the view."),
+        tr("§7マスの色は所有者(領土)、旗は都市を表します。", "§7Tile colors show owners (territory); banners show cities."),
     ], "minecraft:book");
-    chest.button(controlRow + 1, "§b◀ 西へ移動", null, "minecraft:arrow");
-    chest.button(controlRow + 3, "§b▲ 北へ移動", null, "minecraft:arrow");
-    chest.button(controlRow + 4, "§a現在地", [
-        `§7X: ${x} 〜 ${Math.min(config.width, x + MAP_VIEW_WIDTH) - 1}`,
-        `§7Z: ${z} 〜 ${Math.min(config.height, z + MAP_VIEW_HEIGHT) - 1}`,
+    chest.button(controlRow + 1, tr("§b◀ 西へ移動", "§b◀ Move west"), null, "minecraft:arrow");
+    chest.button(controlRow + 3, tr("§b▲ 北へ移動", "§b▲ Move north"), null, "minecraft:arrow");
+    chest.button(controlRow + 4, tr("§a現在地", "§aCurrent location"), [
+        tr(`§7X: ${x} 〜 ${Math.min(config.width, x + MAP_VIEW_WIDTH) - 1}`, `§7X: ${x} - ${Math.min(config.width, x + MAP_VIEW_WIDTH) - 1}`),
+        tr(`§7Z: ${z} 〜 ${Math.min(config.height, z + MAP_VIEW_HEIGHT) - 1}`, `§7Z: ${z} - ${Math.min(config.height, z + MAP_VIEW_HEIGHT) - 1}`),
     ], "minecraft:compass");
-    chest.button(controlRow + 5, "§b▼ 南へ移動", null, "minecraft:arrow");
-    chest.button(controlRow + 7, "§b▶ 東へ移動", null, "minecraft:arrow");
-    chest.button(controlRow + 8, "§c閉じる", null, "minecraft:barrier");
+    chest.button(controlRow + 5, tr("§b▼ 南へ移動", "§b▼ Move south"), null, "minecraft:arrow");
+    chest.button(controlRow + 7, tr("§b▶ 東へ移動", "§b▶ Move east"), null, "minecraft:arrow");
+    chest.button(controlRow + 8, tr("§c閉じる", "§cClose"), null, "minecraft:barrier");
 
     const res = await chest.show(realPlayer);
     if (res.canceled || res.selection === undefined) return;
@@ -312,40 +315,40 @@ export async function openMainMenu(player) {
     const body = [turnInfoText()];
     const isOp = isOperator(player);
     const matchSettings = getMatchSettings();
-    body.push(`§7[Settings] 産出倍率: x${matchSettings.yieldMultiplier} | 不可侵条約・同盟: ${matchSettings.diplomacyEnabled ? "有効" : "無効"}`);
+    body.push(tr(`§7[Settings] 産出倍率: x${matchSettings.yieldMultiplier} | 不可侵条約・同盟: ${matchSettings.diplomacyEnabled ? "有効" : "無効"}`, `§7[Settings] Yield multiplier: x${matchSettings.yieldMultiplier} | Pacts/alliances: ${matchSettings.diplomacyEnabled ? "On" : "Off"}`));
     // 💡 操作できる国家が複数ある(=テスト国家を追加済みの)OPには、今どちらを操作中か明示する。
     if (getControllableCivs(getRealPlayer(player)).length > 1) {
-        body.push(`§d[Acting] 操作中の国家: ${player.name}`);
+        body.push(tr(`§d[Acting] 操作中の国家: ${player.name}`, `§d[Acting] Controlling civ: ${player.name}`));
     }
     const turn = getTurnState();
     const rights = (turn && turn.playerRights) ? (turn.playerRights[player.id] ?? 0) : 0;
-    body.push(`§e保有中の開拓権: ${rights} 回`);
+    body.push(tr(`§e保有中の開拓権: ${rights} 回`, `§eSettling rights: ${rights}`));
     const science = player.getDynamicProperty("science") ?? 0;
     const culture = player.getDynamicProperty("culture") ?? 0;
-    body.push(`§a科学力: ${science} | §d文化力: ${culture}`);
+    body.push(tr(`§a科学力: ${science} | §d文化力: ${culture}`, `§aScience: ${science} | §dCulture: ${culture}`));
 
     const technologyState = getProgressState(player, "technology");
     const civicState = getProgressState(player, "civic");
     const technologyDef = technologyState.activeId ? getDefinitions("technology")[technologyState.activeId] : null;
     const civicDef = civicState.activeId ? getDefinitions("civic")[civicState.activeId] : null;
-    body.push(`§a研究: ${technologyDef ? `${technologyDef.label} (${technologyState.progress}/${technologyDef.cost})` : "未選択"} | §d社会制度: ${civicDef ? `${civicDef.label} (${civicState.progress}/${civicDef.cost})` : "未選択"}`);
+    body.push(tr(`§a研究: ${technologyDef ? `${technologyDef.label} (${technologyState.progress}/${technologyDef.cost})` : "未選択"} | §d社会制度: ${civicDef ? `${civicDef.label} (${civicState.progress}/${civicDef.cost})` : "未選択"}`, `§aResearch: ${technologyDef ? `${technologyDef.label} (${technologyState.progress}/${technologyDef.cost})` : "None"} | §dCivic: ${civicDef ? `${civicDef.label} (${civicState.progress}/${civicDef.cost})` : "None"}`));
 
     // 💡 新機能: プレイヤーの石油保有量をDynamicPropertyから取得してUIに表示
     const oil = player.getDynamicProperty("strategic_oil") ?? 0;
-    body.push(`§b保有中の石油: ${oil} 個`);
+    body.push(tr(`§b保有中の石油: ${oil} 個`, `§bOil: ${oil}`));
     const iron = player.getDynamicProperty("strategic_iron") ?? 0;
-    body.push(`§7保有中の鉄: ${iron} 個`);
+    body.push(tr(`§7保有中の鉄: ${iron} 個`, `§7Iron: ${iron}`));
     const horse = player.getDynamicProperty("strategic_horse") ?? 0;
-    body.push(`§6保有中の馬: ${horse} 個`);
+    body.push(tr(`§6保有中の馬: ${horse} 個`, `§6Horses: ${horse}`));
     const gold = player.getDynamicProperty("strategic_gold") ?? 0;
-    body.push(`§6保有中のゴールド: ${gold}${gold < 0 ? " §c(破産中！毎ターン-10ごとに1体強制解散)" : ""}`);
+    body.push(tr(`§6保有中のゴールド: ${gold}${gold < 0 ? " §c(破産中！毎ターン-10ごとに1体強制解散)" : ""}`, `§6Gold: ${gold}${gold < 0 ? " §c(Bankrupt! 1 unit is disbanded per -10 each turn)" : ""}`));
     const coal = player.getDynamicProperty("strategic_coal") ?? 0;
     const uranium = player.getDynamicProperty("strategic_uranium") ?? 0;
-    body.push(`§8保有中の石炭: ${coal} 個 §f| §a保有中のウラン: ${uranium} 個`);
+    body.push(tr(`§8保有中の石炭: ${coal} 個 §f| §a保有中のウラン: ${uranium} 個`, `§8Coal: ${coal} §f| §aUranium: ${uranium}`));
 
     // 💡 戦闘勝利ポイント(他ゲームでいうレート的なもの。ゲームを跨いで持続する)
     const victoryPoints = player.getDynamicProperty("civ:victoryPoints") ?? 0;
-    body.push(`§6[Victory] 勝利ポイント: ${victoryPoints}`);
+    body.push(tr(`§6[Victory] 勝利ポイント: ${victoryPoints}`, `§6[Victory] Victory points: ${victoryPoints}`));
 
     let currentTile = null;
     let hasAnyCity = false;
@@ -371,52 +374,52 @@ export async function openMainMenu(player) {
         currentTile = getTile(tx, tz);
         
         if (currentTile) {
-            const chopText = currentTile.isChopped ? "§d(伐採済)§b" : "";
+            const chopText = currentTile.isChopped ? tr("§d(伐採済)§b", "§d(chopped)§b") : "";
             tileLabel = `[${tx},${tz}] ${TERRAIN_TYPES[currentTile.type]?.label ?? currentTile.type}${chopText}`;
             
-            let resLabel = "なし";
+            let resLabel = tr("なし", "None");
             if (currentTile.resource && RESOURCE_TYPES[currentTile.resource]) {
                 resLabel = `§e${RESOURCE_TYPES[currentTile.resource].label}§b`;
                 // 💡 高級資源(§23)は労働時に毎ターンゴールド+GOLD_PER_LUXURY_RESOURCEになるため、マス情報にも表示しておく。
                 if (isLuxuryResource(currentTile.resource)) resLabel += ` §6[Gold]x${GOLD_PER_LUXURY_RESOURCE}§b`;
             }
 
-            body.push(`\n§b現在地: ${tileLabel} | 資源: ${resLabel}`);
-            body.push(`§bマス固有食料産出: §6[Food]x${currentTile.foodYield ?? 1} §b| 生産力: §e[Prod]x${currentTile.productionYield ?? 1}`);
-            body.push(`§b所有者: ${currentTile.ownerName ? "§f" + currentTile.ownerName : "§7未所有"}`);
+            body.push(tr(`\n§b現在地: ${tileLabel} | 資源: ${resLabel}`, `\n§bLocation: ${tileLabel} | Resource: ${resLabel}`));
+            body.push(tr(`§bマス固有食料産出: §6[Food]x${currentTile.foodYield ?? 1} §b| 生産力: §e[Prod]x${currentTile.productionYield ?? 1}`, `§bTile food yield: §6[Food]x${currentTile.foodYield ?? 1} §b| Production: §e[Prod]x${currentTile.productionYield ?? 1}`));
+            body.push(tr(`§b所有者: ${currentTile.ownerName ? "§f" + currentTile.ownerName : "§7未所有"}`, `§bOwner: ${currentTile.ownerName ? "§f" + currentTile.ownerName : "§7Unowned"}`));
 
             // 💡 このマスにいる戦闘ユニットの情報(自分のものでも、他国のものでも表示する)
             if (currentTile.combatUnit) {
                 const unit = currentTile.combatUnit;
-                const unitOwnerText = unit.ownerId === player.id ? "§a自分" : `§c${unit.ownerName ?? "不明"}`;
+                const unitOwnerText = unit.ownerId === player.id ? tr("§a自分", "§aYou") : tr(`§c${unit.ownerName ?? "不明"}`, `§c${unit.ownerName ?? "Unknown"}`);
                 const unitStrengthText = isRangedUnit(unit)
-                    ? `遠距離${getEffectiveRangedStrength(unit)}/近距離${getEffectiveCombatStrength(unit)}`
+                    ? tr(`遠距離${getEffectiveRangedStrength(unit)}/近距離${getEffectiveCombatStrength(unit)}`, `Ranged ${getEffectiveRangedStrength(unit)} / Melee ${getEffectiveCombatStrength(unit)}`)
                     : `${getEffectiveCombatStrength(unit)}`;
                 const unitRemaining = unit.movementRemaining ?? unit.movement ?? 0;
-                body.push(`§b戦闘ユニット: §f${unit.label ?? unit.id} §7(所有:${unitOwnerText}§7) HP:${Math.max(0, Math.round(unit.hp ?? 0))}/${unit.maxHp ?? 100} §f戦闘力:${unitStrengthText} §f移動:${unitRemaining}/${unit.movement ?? 0} §f攻撃距離:${getAttackRange(unit)}`);
+                body.push(tr(`§b戦闘ユニット: §f${unit.label ?? unit.id} §7(所有:${unitOwnerText}§7) HP:${Math.max(0, Math.round(unit.hp ?? 0))}/${unit.maxHp ?? 100} §f戦闘力:${unitStrengthText} §f移動:${unitRemaining}/${unit.movement ?? 0} §f攻撃距離:${getAttackRange(unit)}`, `§bCombat unit: §f${unit.label ?? unit.id} §7(Owner: ${unitOwnerText}§7) HP:${Math.max(0, Math.round(unit.hp ?? 0))}/${unit.maxHp ?? 100} §fStrength:${unitStrengthText} §fMove:${unitRemaining}/${unit.movement ?? 0} §fRange:${getAttackRange(unit)}`));
             } else {
-                body.push(`§7戦闘ユニット: なし`);
+                body.push(tr(`§7戦闘ユニット: なし`, `§7Combat unit: None`));
             }
 
             // 💡 このマスに施設が設置されている場合、その情報も表示する
             if (currentTile.facility) {
-                const facilityOwnerText = currentTile.facility.ownerId === player.id ? "§a自分" : `§c${currentTile.facility.ownerName ?? "不明"}`;
-                body.push(`§b施設: §f${currentTile.facility.label ?? currentTile.facility.id} §7(所有:${facilityOwnerText}§7)`);
+                const facilityOwnerText = currentTile.facility.ownerId === player.id ? tr("§a自分", "§aYou") : tr(`§c${currentTile.facility.ownerName ?? "不明"}`, `§c${currentTile.facility.ownerName ?? "Unknown"}`);
+                body.push(tr(`§b施設: §f${currentTile.facility.label ?? currentTile.facility.id} §7(所有:${facilityOwnerText}§7)`, `§bFacility: §f${currentTile.facility.label ?? currentTile.facility.id} §7(Owner: ${facilityOwnerText}§7)`));
             }
 
             // 💡 このマスに区域が設置(または建設中)の場合、その情報も表示する
             if (currentTile.district) {
-                const districtOwnerText = currentTile.district.ownerId === player.id ? "§a自分" : `§c${currentTile.district.ownerName ?? "不明"}`;
-                body.push(`§b区域: §f${currentTile.district.label ?? currentTile.district.id} §7(所有:${districtOwnerText}§7)`);
+                const districtOwnerText = currentTile.district.ownerId === player.id ? tr("§a自分", "§aYou") : tr(`§c${currentTile.district.ownerName ?? "不明"}`, `§c${currentTile.district.ownerName ?? "Unknown"}`);
+                body.push(tr(`§b区域: §f${currentTile.district.label ?? currentTile.district.id} §7(所有:${districtOwnerText}§7)`, `§bDistrict: §f${currentTile.district.label ?? currentTile.district.id} §7(Owner: ${districtOwnerText}§7)`));
             } else if (currentTile.underDistrictConstruction) {
-                body.push(`§b区域: §7建設中...`);
+                body.push(tr(`§b区域: §7建設中...`, `§bDistrict: §7Under construction...`));
             }
 
             // 💡 このマスに宗教ユニットがいる場合、その情報も表示する(戦闘ユニットとは別レイヤー)
             if (currentTile.religiousUnit) {
                 const ru = currentTile.religiousUnit;
-                const ruOwnerText = ru.ownerId === player.id ? "§a自分" : `§c${ru.ownerName ?? "不明"}`;
-                body.push(`§b宗教ユニット: §f${ru.label ?? ru.id} §7(所有:${ruOwnerText}§7) HP:${Math.max(0, Math.round(ru.hp ?? 0))}/${ru.maxHp ?? 100} 布教力:${ru.evangelismPower ?? 0} 移動:${ru.movementRemaining ?? ru.movement ?? 0}/${ru.movement ?? 0}`);
+                const ruOwnerText = ru.ownerId === player.id ? tr("§a自分", "§aYou") : tr(`§c${ru.ownerName ?? "不明"}`, `§c${ru.ownerName ?? "Unknown"}`);
+                body.push(tr(`§b宗教ユニット: §f${ru.label ?? ru.id} §7(所有:${ruOwnerText}§7) HP:${Math.max(0, Math.round(ru.hp ?? 0))}/${ru.maxHp ?? 100} 布教力:${ru.evangelismPower ?? 0} 移動:${ru.movementRemaining ?? ru.movement ?? 0}/${ru.movement ?? 0}`, `§bReligious unit: §f${ru.label ?? ru.id} §7(Owner: ${ruOwnerText}§7) HP:${Math.max(0, Math.round(ru.hp ?? 0))}/${ru.maxHp ?? 100} Spread:${ru.evangelismPower ?? 0} Move:${ru.movementRemaining ?? ru.movement ?? 0}/${ru.movement ?? 0}`));
             }
 
             if (currentTile.city) {
@@ -434,10 +437,10 @@ export async function openMainMenu(player) {
                 // 💡 都心のHP/防壁シールドは「攻め落とせるかどうか」の判断に直結する軍事情報のため、
                 //    人口・生産などとは違い、敵国の都市でも常に表示する(§13)。
                 const cityHpText = `§c[HP] ${Math.max(0, Math.round(city.hp ?? CITY_MAX_HP))}/${CITY_MAX_HP}` +
-                    (city.wall ? ` §f| §b[Wall] ${Math.max(0, Math.round(city.wallHp ?? WALL_MAX_HP))}/${WALL_MAX_HP}` : " §7(防壁なし)");
+                    (city.wall ? ` §f| §b[Wall] ${Math.max(0, Math.round(city.wallHp ?? WALL_MAX_HP))}/${WALL_MAX_HP}` : tr(" §7(防壁なし)", " §7(no walls)"));
 
                 if (!isFriendlyCity) {
-                    body.push(`\n§6【${city.isCapital ? "首都" : "地方都市"}: ${city.name}】 §7(他国の都市のため詳細情報は非表示)`);
+                    body.push(tr(`\n§6【${city.isCapital ? "首都" : "地方都市"}: ${city.name}】 §7(他国の都市のため詳細情報は非表示)`, `\n§6[${city.isCapital ? "Capital" : "City"}: ${city.name}] §7(Details hidden for foreign cities)`));
                     body.push(`§f  - ${cityHpText}`);
                 } else {
                 const threshold = 10 + (city.population - 1) * 2;
@@ -445,22 +448,22 @@ export async function openMainMenu(player) {
 
                 const currentYields = getCityCurrentYields(`${tx},${tz}`, allTiles);
 
-                body.push(`\n§6【${city.isCapital ? "首都" : "地方都市"}: ${city.name}】`);
+                body.push(tr(`\n§6【${city.isCapital ? "首都" : "地方都市"}: ${city.name}】`, `\n§6[${city.isCapital ? "Capital" : "City"}: ${city.name}]`));
                 body.push(`§f  - ${cityHpText}`);
-                body.push(`§f  - 人口: §a${city.population} §f/ 住宅上限: §e${city.housing} §f| [Worker] 労働者: §b${getWorkerCount(city)} 人 §7(残り行動:${getTotalWorkerActionsRemaining(city)})`);
-                body.push(`§f  - [Yield] 現市民の選択総出力: §6[Food]x${currentYields.food} §f/ §e[Prod]x${currentYields.production} §f/ §d[Faith]x${currentYields.faith ?? 0} §f/ §7[Iron]x${currentYields.iron ?? 0}${currentYields.science ? ` §f/ §b[Science]x${currentYields.science}` : ""}`);
+                body.push(tr(`§f  - 人口: §a${city.population} §f/ 住宅上限: §e${city.housing} §f| [Worker] 労働者: §b${getWorkerCount(city)} 人 §7(残り行動:${getTotalWorkerActionsRemaining(city)})`, `§f  - Pop: §a${city.population} §f/ Housing: §e${city.housing} §f| [Worker] Workers: §b${getWorkerCount(city)} §7(Actions left: ${getTotalWorkerActionsRemaining(city)})`));
+                body.push(tr(`§f  - [Yield] 現市民の選択総出力: §6[Food]x${currentYields.food} §f/ §e[Prod]x${currentYields.production} §f/ §d[Faith]x${currentYields.faith ?? 0} §f/ §7[Iron]x${currentYields.iron ?? 0}${currentYields.science ? ` §f/ §b[Science]x${currentYields.science}` : ""}`, `§f  - [Yield] Total from worked tiles: §6[Food]x${currentYields.food} §f/ §e[Prod]x${currentYields.production} §f/ §d[Faith]x${currentYields.faith ?? 0} §f/ §7[Iron]x${currentYields.iron ?? 0}${currentYields.science ? ` §f/ §b[Science]x${currentYields.science}` : ""}`));
 
                 // 💡 ゴールド産出の内訳(§23)。
                 if ((currentYields.gold ?? 0) > 0) {
                     const goldBreakdown = getCityGoldBreakdown(`${tx},${tz}`, allTiles);
-                    body.push(`§6  - [Gold] 今の産出: ${currentYields.gold} §7(${formatGoldBreakdownText(goldBreakdown)})`);
+                    body.push(tr(`§6  - [Gold] 今の産出: ${currentYields.gold} §7(${formatGoldBreakdownText(goldBreakdown)})`, `§6  - [Gold] Current yield: ${currentYields.gold} §7(${formatGoldBreakdownText(goldBreakdown)})`));
                 }
 
                 // 💡 電力(§24)。発電所からの受給量がある、またはこの都市が工場を持つ場合のみ表示する
                 //    (工業地帯と無関係な都市の情報欄を電力0の行で埋めないため)。
                 if ((city.powerReceived ?? 0) > 0 || city.factory) {
-                    const sources = (city.powerSources ?? []).map(s => `${s.plantLabel}@${s.fromCityName} +${s.amount}`).join("、");
-                    body.push(`§b  - [Power] 受電量: ${city.powerReceived ?? 0}${sources ? ` §7(内訳: ${sources})` : " §7(電力供給なし)"}`);
+                    const sources = (city.powerSources ?? []).map(s => `${s.plantLabel}@${s.fromCityName} +${s.amount}`).join(tr("、", ", "));
+                    body.push(tr(`§b  - [Power] 受電量: ${city.powerReceived ?? 0}${sources ? ` §7(内訳: ${sources})` : " §7(電力供給なし)"}`, `§b  - [Power] Power received: ${city.powerReceived ?? 0}${sources ? ` §7(Sources: ${sources})` : " §7(no power supply)"}`));
                 }
 
                 // 💡 進行中の生産(ユニット/建造物)を汎用的に表示。新しい生産物を増やしても自動で対応する。
@@ -468,37 +471,37 @@ export async function openMainMenu(player) {
                     const def = PRODUCTION_DEFS[city.production.id];
                     if (def) {
                         const progressText = Math.floor(city.production.progress * 10) / 10;
-                        body.push(`§f  - ${def.icon} ${def.label}: §7生産中 (${progressText}/${city.production.cost})`);
+                        body.push(tr(`§f  - ${def.icon} ${def.label}: §7生産中 (${progressText}/${city.production.cost})`, `§f  - ${def.icon} ${def.label}: §7Producing (${progressText}/${city.production.cost})`));
                     }
                 } else {
-                    body.push(`§f  - §7現在生産中の物はありません`);
+                    body.push(tr(`§f  - §7現在生産中の物はありません`, `§f  - §7Nothing is being produced`));
                 }
 
                 // 💡 進行中の区域建設(city.production とは別枠)も表示する。
                 if (city.districtConstruction) {
                     const districtDef = getDistrictDef(city.districtConstruction.id);
                     const districtProgressText = Math.floor(city.districtConstruction.progress * 10) / 10;
-                    body.push(`§f  - ${districtDef?.icon ?? "[Sacred]"} ${districtDef?.label ?? city.districtConstruction.id}: §7区域建設中 (${districtProgressText}/${city.districtConstruction.cost})`);
+                    body.push(tr(`§f  - ${districtDef?.icon ?? "[Sacred]"} ${districtDef?.label ?? city.districtConstruction.id}: §7区域建設中 (${districtProgressText}/${city.districtConstruction.cost})`, `§f  - ${districtDef?.icon ?? "[Sacred]"} ${districtDef?.label ?? city.districtConstruction.id}: §7District under construction (${districtProgressText}/${city.districtConstruction.cost})`));
                 }
 
                 if (city.tradingPost?.status === "active") {
-                    body.push(`§f  - [Trade] 交易所: §a稼働中`);
+                    body.push(tr(`§f  - [Trade] 交易所: §a稼働中`, `§f  - [Trade] Trading post: §aActive`));
                     if (city.tradingPost.routes && city.tradingPost.routes.length > 0) {
                         for (const r of city.tradingPost.routes) {
-                            const targetName = allTiles[r.targetKey]?.city?.name ?? `未知の都市(${r.targetKey})`;
-                            const scienceText = r.scienceBonus > 0 ? ` §b科学力+${r.scienceBonus}§7` : "";
-                            const goldText = r.goldBonus > 0 ? ` §6ゴールド+${r.goldBonus}§7` : "";
-                            body.push(`    §7-> [Link] 【${targetName}】残:${r.remainingTurns}T (食料 §a+${r.bonus}§7${scienceText}${goldText})`);
+                            const targetName = allTiles[r.targetKey]?.city?.name ?? tr(`未知の都市(${r.targetKey})`, `Unknown city (${r.targetKey})`);
+                            const scienceText = r.scienceBonus > 0 ? tr(` §b科学力+${r.scienceBonus}§7`, ` §bScience +${r.scienceBonus}§7`) : "";
+                            const goldText = r.goldBonus > 0 ? tr(` §6ゴールド+${r.goldBonus}§7`, ` §6Gold +${r.goldBonus}§7`) : "";
+                            body.push(tr(`    §7-> [Link] 【${targetName}】残:${r.remainingTurns}T (食料 §a+${r.bonus}§7${scienceText}${goldText})`, `    §7-> [Link] [${targetName}] ${r.remainingTurns}T left (Food §a+${r.bonus}§7${scienceText}${goldText})`));
                         }
                     } else {
-                        body.push(`    §7-> [Link] 交易路: 接続対象(他の都市)なし`);
+                        body.push(tr(`    §7-> [Link] 交易路: 接続対象(他の都市)なし`, `    §7-> [Link] Trade route: no target city to connect`));
                     }
                 } else {
-                    body.push(`§f  - [Trade] 交易所: §7未建設`);
+                    body.push(tr(`§f  - [Trade] 交易所: §7未建設`, `§f  - [Trade] Trading post: §7Not built`));
                 }
 
-                body.push(`§f  - 貯留食料: [Food] ${city.foodStorage ?? 0} / 成長まで: ${threshold}`);
-                body.push(`§f  - 貯留信仰力: §d[Faith] ${city.faithStorage ?? 0}`);
+                body.push(tr(`§f  - 貯留食料: [Food] ${city.foodStorage ?? 0} / 成長まで: ${threshold}`, `§f  - Stored food: [Food] ${city.foodStorage ?? 0} / Growth at: ${threshold}`));
+                body.push(tr(`§f  - 貯留信仰力: §d[Faith] ${city.faithStorage ?? 0}`, `§f  - Stored faith: §d[Faith] ${city.faithStorage ?? 0}`));
 
                 // 💡 新機能: この都市の宗教的圧力の内訳(どの宗教が何%、信仰者は何人か)を表示する。
                 const pressures = city.religiousPressure ?? {};
@@ -506,34 +509,34 @@ export async function openMainMenu(player) {
                 if (totalPressure > 0) {
                     const dominantCivId = getCityDominantReligion(city);
                     const followers = getCityFollowers(city);
-                    body.push(`§f  - §d[Religion] 宗教的圧力の内訳 (合計: ${Math.floor(totalPressure)}):`);
+                    body.push(tr(`§f  - §d[Religion] 宗教的圧力の内訳 (合計: ${Math.floor(totalPressure)}):`, `§f  - §d[Religion] Religious pressure breakdown (Total: ${Math.floor(totalPressure)}):`));
                     const sortedCivIds = Object.keys(pressures).sort((a, b) => (pressures[b] ?? 0) - (pressures[a] ?? 0));
                     for (const civId of sortedCivIds) {
                         const pressure = pressures[civId] ?? 0;
                         if (pressure <= 0) continue;
-                        const civName = resolveCivName(civId) ?? "不明な国家";
-                        const religionName = getReligionName(getCivStorageHandle(civId)) ?? "無名の宗教";
+                        const civName = resolveCivName(civId) ?? tr("不明な国家", "Unknown civ");
+                        const religionName = getReligionName(getCivStorageHandle(civId)) ?? tr("無名の宗教", "Nameless Religion");
                         const percent = (pressure / totalPressure) * 100;
                         const followerCount = Math.floor(followers[civId] ?? 0);
                         const dominantMark = civId === dominantCivId ? "§a[Dominant]§7 " : "";
-                        body.push(`    §7-> ${dominantMark}【${religionName}】§7(${civName}) 圧力:${Math.floor(pressure)} (${percent.toFixed(1)}%) 信仰者:${followerCount}人`);
+                        body.push(tr(`    §7-> ${dominantMark}【${religionName}】§7(${civName}) 圧力:${Math.floor(pressure)} (${percent.toFixed(1)}%) 信仰者:${followerCount}人`, `    §7-> ${dominantMark}[${religionName}]§7(${civName}) Pressure:${Math.floor(pressure)} (${percent.toFixed(1)}%) Followers:${followerCount}`));
                     }
                 } else {
-                    body.push(`§f  - §d[Religion] 宗教的圧力: §7なし`);
+                    body.push(tr(`§f  - §d[Religion] 宗教的圧力: §7なし`, `§f  - §d[Religion] Religious pressure: §7None`));
                 }
 
-                body.push(`§f  - 不足飢餓: §c${city.starvationTurns ?? 0} / 3 ターン`);
+                body.push(tr(`§f  - 不足飢餓: §c${city.starvationTurns ?? 0} / 3 ターン`, `§f  - Starvation: §c${city.starvationTurns ?? 0} / 3 turns`));
 
                 if ((city.missiles ?? 0) > 0) {
-                    body.push(`§f  - [Missile] 保有ミサイル: §c${city.missiles} 発`);
+                    body.push(tr(`§f  - [Missile] 保有ミサイル: §c${city.missiles} 発`, `§f  - [Missile] Missiles: §c${city.missiles}`));
                 }
                 }
             } else {
                 if (currentTile.ownerId === player.id && currentTile.belongsToCityKey) {
                     const belongsCityTile = allTiles[currentTile.belongsToCityKey];
                     if (belongsCityTile && belongsCityTile.city) {
-                        body.push(`\n§b帰属都市: 【${belongsCityTile.city.name}】`);
-                        body.push(`§7(この領地で稼働できる労働者: [Worker]x${getWorkerCount(belongsCityTile.city)}、残り行動:${getTotalWorkerActionsRemaining(belongsCityTile.city)})`);
+                        body.push(tr(`\n§b帰属都市: 【${belongsCityTile.city.name}】`, `\n§bOwning city: [${belongsCityTile.city.name}]`));
+                        body.push(tr(`§7(この領地で稼働できる労働者: [Worker]x${getWorkerCount(belongsCityTile.city)}、残り行動:${getTotalWorkerActionsRemaining(belongsCityTile.city)})`, `§7(Workers available for this territory: [Worker]x${getWorkerCount(belongsCityTile.city)}, actions left: ${getTotalWorkerActionsRemaining(belongsCityTile.city)})`));
                     }
                 }
             }
@@ -541,155 +544,161 @@ export async function openMainMenu(player) {
     }
 
     const buttons = [];
-    buttons.push({ text: "§b[Help] ルール説明を見る", action: "help" });
+    buttons.push({ text: tr("§b[Help] ルール説明を見る", "§b[Help] View the rules"), action: "help" });
     if (!turn.started) {
-        if (isOp) { buttons.push({ text: "ゲームを開始する", action: "start" });  }
-        buttons.push({ text: "ゲームに参加する", action: "join" });
-        if (isOp) buttons.push({ text: "§d[Join] 【管理者】全プレイヤーを参加待機状態にする", action: "joinall" });
+        if (isOp) { buttons.push({ text: tr("ゲームを開始する", "Start the game"), action: "start" });  }
+        buttons.push({ text: tr("ゲームに参加する", "Join the game"), action: "join" });
+        if (isOp) buttons.push({ text: tr("§d[Join] 【管理者】全プレイヤーを参加待機状態にする", "§d[Join] [Admin] Put all players on the waiting list"), action: "joinall" });
     } else {
-        buttons.push({ text: "§a[Tech] 研究ツリー", action: "technology" });
-        buttons.push({ text: "§d[Civic] 社会制度ツリー", action: "civic" });
+        buttons.push({ text: tr("§a[Tech] 研究ツリー", "§a[Tech] Technology tree"), action: "technology" });
+        buttons.push({ text: tr("§d[Civic] 社会制度ツリー", "§d[Civic] Civic tree"), action: "civic" });
     }
     // 💡 外交メニューはゲーム中(ターン制開始後)ならいつでも開けるようにする。
     //    ("使節団"civicの完了を条件にしていたが、ゲーム参加者との関係確認自体は常にできてよいため撤廃)
     if (turn.started) {
-        buttons.push({ text: "§b[Diplomacy] 外交メニュー", action: "diplomacy" });
-        buttons.push({ text: "§f[Combat] 自分の戦闘ユニット一覧", action: "myunits" });
-        buttons.push({ text: "§9[Airbase] 航空部隊一覧", action: "airunits" });
-        buttons.push({ text: "§d[Religion] 宗教", action: "religion" });
+        buttons.push({ text: tr("§b[Diplomacy] 外交メニュー", "§b[Diplomacy] Diplomacy menu"), action: "diplomacy" });
+        buttons.push({ text: tr("§f[Combat] 自分の戦闘ユニット一覧", "§f[Combat] My combat units"), action: "myunits" });
+        buttons.push({ text: tr("§9[Airbase] 航空部隊一覧", "§9[Airbase] Air units"), action: "airunits" });
+        buttons.push({ text: tr("§d[Religion] 宗教", "§d[Religion] Religion"), action: "religion" });
         // 💡 新機能: 偉人システム。3種別(科学/文化/信仰)のいずれか1つでも閾値に達していれば
         //    メニューに表示する(閾値未満のときは招聘できる偉人がいないため表示しない)。
         const greatPersonPoints = getGreatPersonPoints(player);
         if (Object.values(greatPersonPoints).some((v) => v >= GREAT_PERSON_THRESHOLD)) {
-            buttons.push({ text: "§b[Great] 偉人を招聘する", action: "greatperson" });
+            buttons.push({ text: tr("§b[Great] 偉人を招聘する", "§b[Great] Recruit a great person"), action: "greatperson" });
         }
     }
     
     if (currentTile && !currentTile.ownerId) {
-        buttons.push({ text: "このマスを領有する (人口1消費)", action: "claim" });
+        buttons.push({ text: tr("このマスを領有する (人口1消費)", "Claim this tile (costs 1 population)"), action: "claim" });
     }
     if (hasAnyCity && capitalPopulation >= 3) {
-        buttons.push({ text: `§a開拓権を獲得する (首都人口-2)`, action: "buyrights" });
+        buttons.push({ text: tr(`§a開拓権を獲得する (首都人口-2)`, `§aAcquire a settling right (capital population -2)`), action: "buyrights" });
     }
     if (currentTile && !currentTile.city && (!currentTile.ownerId || currentTile.ownerId === player.id)) {
-        const label = !hasAnyCity ? "最初の都市(首都)を建てる" : "新都市を建設 (開拓権x1消費)";
+        const label = !hasAnyCity ? tr("最初の都市(首都)を建てる", "Found your first city (capital)") : tr("新都市を建設 (開拓権x1消費)", "Found a new city (uses 1 settling right)");
         buttons.push({ text: `§6${label}`, action: "settle" });
     }
 
     // 💡 新機能: 今立っているマスが自分の都市なら「名前変更ボタン」を表示
     if (currentTile && currentTile.city && currentTile.ownerId === player.id) {
-        buttons.push({ text: "[Rename] 都市の名前を変更する", action: "renamecity" });
+        buttons.push({ text: tr("[Rename] 都市の名前を変更する", "[Rename] Rename this city"), action: "renamecity" });
     }
 
     // 💡 新機能: 生産(ユニット/建造物)をまとめたサブメニューへの入口
     if (currentTile && currentTile.city && currentTile.ownerId === player.id) {
-        buttons.push({ text: "§b[Production] 生産メニューを開く", action: "production" });
+        buttons.push({ text: tr("§b[Production] 生産メニューを開く", "§b[Production] Open the production menu"), action: "production" });
 
         if ((currentTile.city.missiles ?? 0) > 0) {
-            buttons.push({ text: `§c[Missile] ミサイルを発射する (在庫:${currentTile.city.missiles})`, action: "launchmissile" });
+            buttons.push({ text: tr(`§c[Missile] ミサイルを発射する (在庫:${currentTile.city.missiles})`, `§c[Missile] Launch a missile (stock: ${currentTile.city.missiles})`), action: "launchmissile" });
         }
 
         if (currentTile.city.production) {
             const remaining = Math.max(0, currentTile.city.production.cost - currentTile.city.production.progress);
             const goldCost = Math.ceil(remaining * RUSH_BUY_GOLD_PER_PRODUCTION);
-            buttons.push({ text: `§6[Gold] ゴールドで即時完成 (必要:${goldCost})`, action: "rushbuy" });
+            buttons.push({ text: tr(`§6[Gold] ゴールドで即時完成 (必要:${goldCost})`, `§6[Gold] Complete instantly with gold (cost: ${goldCost})`), action: "rushbuy" });
         }
     }
 
     if (currentTile && currentTile.ownerId === player.id && (currentTile.type === "forest" || currentTile.type === "rainforest") && !currentTile.isChopped) {
-        buttons.push({ text: "§d[Chop] このマスの森林を伐採する (住宅上限+1)", action: "chop" });
+        buttons.push({ text: tr("§d[Chop] このマスの森林を伐採する (住宅上限+1)", "§d[Chop] Chop this tile's forest (+1 housing)"), action: "chop" });
     }
     if (currentTile && currentTile.ownerId === player.id && !currentTile.city && !currentTile.facility) {
-        buttons.push({ text: "§7[Facility] 施設を設置する", action: "installfacility" });
+        buttons.push({ text: tr("§7[Facility] 施設を設置する", "§7[Facility] Build a facility"), action: "installfacility" });
     }
     if (currentTile && currentTile.ownerId === player.id && !currentTile.city && !currentTile.district && !currentTile.underDistrictConstruction) {
-        buttons.push({ text: "§5[District] 区域を配置する", action: "startdistrict" });
+        buttons.push({ text: tr("§5[District] 区域を配置する", "§5[District] Place a district"), action: "startdistrict" });
     }
     if (currentTile && currentTile.ownerId === player.id && currentTile.district) {
-        buttons.push({ text: "§5[District] 区域専用の建造物を建設する", action: "startdistrictbuilding" });
+        buttons.push({ text: tr("§5[District] 区域専用の建造物を建設する", "§5[District] Build a district building"), action: "startdistrictbuilding" });
     }
     if (currentTile && currentTile.city && currentTile.ownerId === player.id && hasFoundedReligion(player)) {
-        buttons.push({ text: "§d[Faith] 宗教ユニットを購入する", action: "buyreligious" });
+        buttons.push({ text: tr("§d[Faith] 宗教ユニットを購入する", "§d[Faith] Buy a religious unit"), action: "buyreligious" });
     }
     if (currentTile && currentTile.city && currentTile.ownerId === player.id && currentTile.city.wall) {
         if (!currentTile.city.rangedAttackUsedThisTurn) {
-            buttons.push({ text: "§c[Siege] 都市の遠距離攻撃", action: "citychargedattack" });
+            buttons.push({ text: tr("§c[Siege] 都市の遠距離攻撃", "§c[Siege] City ranged attack"), action: "citychargedattack" });
         }
         if ((currentTile.city.wallHp ?? WALL_MAX_HP) < WALL_MAX_HP && !currentTile.city.attackedRecently) {
-            buttons.push({ text: "§a[Repair] 防壁を修理する (労働者の行動回数を1消費)", action: "repairwall" });
+            buttons.push({ text: tr("§a[Repair] 防壁を修理する (労働者の行動回数を1消費)", "§a[Repair] Repair walls (uses 1 worker action)"), action: "repairwall" });
         }
     }
     if (currentTile?.combatUnit?.ownerId === player.id) {
-        buttons.push({ text: "§f ユニットの移動", action: "moveunit" });
-        buttons.push({ text: "§c[Combat] ユニットの攻撃", action: "attackunit" });
+        buttons.push({ text: tr("§f ユニットの移動", "§f Move unit"), action: "moveunit" });
+        buttons.push({ text: tr("§c[Combat] ユニットの攻撃", "§c[Combat] Attack with unit"), action: "attackunit" });
 
         // 💡 都市に自分のユニットが存在し、移動力が最大値のまま(今ターン未行動)なら占領可能。
         const unit = currentTile.combatUnit;
         const isFullMovement = (unit.movementRemaining ?? unit.movement ?? 0) === (unit.movement ?? 0);
         if (currentTile.city && currentTile.ownerId && currentTile.ownerId !== player.id && isFullMovement) {
-            buttons.push({ text: `§6[Capture] 【${currentTile.city.name}】を占領する`, action: "capturecity" });
+            buttons.push({ text: tr(`§6[Capture] 【${currentTile.city.name}】を占領する`, `§6[Capture] Capture [${currentTile.city.name}]`), action: "capturecity" });
         }
         // 💡 同じマスに他国の宗教ユニットがいれば、移動力が最大値のときに排除できる(異教徒の排除)。
         if (currentTile.religiousUnit && currentTile.religiousUnit.ownerId !== player.id && isFullMovement) {
-            buttons.push({ text: `§c[Purge] 異教徒(${currentTile.religiousUnit.label ?? "宗教ユニット"})を排除する`, action: "purgeheretic" });
+            buttons.push({ text: tr(`§c[Purge] 異教徒(${currentTile.religiousUnit.label ?? "宗教ユニット"})を排除する`, `§c[Purge] Remove heretic (${currentTile.religiousUnit.label ?? "religious unit"})`), action: "purgeheretic" });
         }
         // 💡 今ターンまだ行動していない(移動力が最大値のまま)、HPが減っているユニットは、
         //    行動力を全て消費してその場で休息し、最大HPの30%分回復できる。
         if (isFullMovement && (unit.hp ?? unit.maxHp ?? 100) < (unit.maxHp ?? 100)) {
-            buttons.push({ text: `§a[Heal] このユニットを休息させて回復する (最大HPの30%)`, action: "healunit" });
+            buttons.push({ text: tr(`§a[Heal] このユニットを休息させて回復する (最大HPの30%)`, `§a[Heal] Rest this unit to heal (30% of max HP)`), action: "healunit" });
         }
     }
     if (currentTile?.religiousUnit?.ownerId === player.id) {
         const ownUnit = currentTile.religiousUnit;
         const ownDef = getReligiousUnitDef(ownUnit.id);
-        buttons.push({ text: "§d[Missionary] 宗教ユニットの移動", action: "movereligious" });
+        buttons.push({ text: tr("§d[Missionary] 宗教ユニットの移動", "§d[Missionary] Move religious unit"), action: "movereligious" });
         if (ownDef?.canProselytize !== false) {
-            buttons.push({ text: "§d[Faith] 隣接する都市に布教する", action: "proselytize" });
+            buttons.push({ text: tr("§d[Faith] 隣接する都市に布教する", "§d[Faith] Spread religion to an adjacent city"), action: "proselytize" });
         }
         if (ownDef?.canAttack && !ownUnit.hasAttackedThisTurn) {
-            buttons.push({ text: "§4[Faith][Combat] 敵の宗教ユニットを攻撃する", action: "attackreligious" });
+            buttons.push({ text: tr("§4[Faith][Combat] 敵の宗教ユニットを攻撃する", "§4[Faith][Combat] Attack an enemy religious unit"), action: "attackreligious" });
         }
         // 💡 審問の開始は「布教力が満タン(=一度も布教していない)使徒のみ」行える一度きりの能力。
         if (ownDef?.canStartInquisition && !hasStartedInquisition(player)
             && (ownUnit.evangelismPower ?? 0) >= (ownDef.evangelismPower ?? 0)) {
-            buttons.push({ text: "§4[Inquisition] 審問を開始する", action: "startinquisition" });
+            buttons.push({ text: tr("§4[Inquisition] 審問を開始する", "§4[Inquisition] Start the Inquisition"), action: "startinquisition" });
         }
         if (ownDef?.canSuppress && (ownUnit.evangelismPower ?? 0) > 0) {
-            buttons.push({ text: "§4[Inquisition] この都市で弾圧を行う", action: "inquisitorsuppress" });
+            buttons.push({ text: tr("§4[Inquisition] この都市で弾圧を行う", "§4[Inquisition] Suppress religion in this city"), action: "inquisitorsuppress" });
         }
     }
-    if (turn.started) { buttons.push({ text: "ターンを終了する", action: "endturn" }); }
-    if (isOp && turn.started) buttons.push({ text: "§6【管理者】手番を強制スキップ", action: "forceendturn", group: "op" });
-    if (isOp) buttons.push({ text: "§c【管理者】ゲームをリセット", action: "endgame", group: "op" });
-    if (isOp) buttons.push({ text: "§e[Settings] 試合の設定(産出倍率・外交の有無)", action: "matchsettings", group: "op" });
-    if (isOp) buttons.push({ text: "§e[Settings] マップ生成の設定(バイオーム・資源)", action: "mapgensettings", group: "op" });
-    if (isOp && turn.started) buttons.push({ text: "§c[Debug]【デバッグ】指定した国家を即座に勝利させる", action: "debugvictory", group: "op" });
-    if (isOp && currentTile) buttons.push({ text: "§c[Debug]【デバッグ】このマスを編集する", action: "debugtile", group: "op" });
-    if (isOp && turn.started) buttons.push({ text: "§b[Intel]【デバッグ】全国家の情報を閲覧する", action: "debugallcivs", group: "op" });
-    if (isOp && turn.started) buttons.push({ text: "§6[Debug]【デバッグ】国家の資源・ゴールドを編集する", action: "debugresources", group: "op" });
-    if (isOp) buttons.push({ text: "§d[Civs] 国家管理(ソロテスト用)", action: "civmanage", group: "op" });
-    if (isOp && config) buttons.push({ text: "§b[Test] マップを見る(チェストUI)", action: "mapview", group: "op" });
-    if (isOp && config) buttons.push({ text: "§b[Test] マップモニターを見る(勢力図)", action: "mapmonitor", group: "op" });
+    if (turn.started) { buttons.push({ text: tr("ターンを終了する", "End turn"), action: "endturn" }); }
+    if (isOp && turn.started) buttons.push({ text: tr("§6【管理者】手番を強制スキップ", "§6[Admin] Force-skip the current turn"), action: "forceendturn", group: "op" });
+    if (isOp) buttons.push({ text: tr("§c【管理者】ゲームをリセット", "§c[Admin] Reset the game"), action: "endgame", group: "op" });
+    if (isOp) buttons.push({ text: tr("§e[Settings] 試合の設定(産出倍率・外交の有無)", "§e[Settings] Match settings (yield multiplier, diplomacy)"), action: "matchsettings", group: "op" });
+    if (isOp) buttons.push({ text: tr("§e[Settings] マップ生成の設定(バイオーム・資源)", "§e[Settings] Map generation settings (biomes, resources)"), action: "mapgensettings", group: "op" });
+    if (isOp && turn.started) buttons.push({ text: tr("§c[Debug]【デバッグ】指定した国家を即座に勝利させる", "§c[Debug] [Debug] Make selected civs win instantly"), action: "debugvictory", group: "op" });
+    if (isOp && currentTile) buttons.push({ text: tr("§c[Debug]【デバッグ】このマスを編集する", "§c[Debug] [Debug] Edit this tile"), action: "debugtile", group: "op" });
+    if (isOp && turn.started) buttons.push({ text: tr("§b[Intel]【デバッグ】全国家の情報を閲覧する", "§b[Intel] [Debug] View all civs' info"), action: "debugallcivs", group: "op" });
+    if (isOp && turn.started) buttons.push({ text: tr("§6[Debug]【デバッグ】国家の資源・ゴールドを編集する", "§6[Debug] [Debug] Edit a civ's resources/gold"), action: "debugresources", group: "op" });
+    if (isOp) buttons.push({ text: tr("§d[Civs] 国家管理(ソロテスト用)", "§d[Civs] Civ management (solo testing)"), action: "civmanage", group: "op" });
+    if (isOp && config) buttons.push({ text: tr("§b[Test] マップを見る(チェストUI)", "§b[Test] View the map (chest UI)"), action: "mapview", group: "op" });
+    if (isOp && config) buttons.push({ text: tr("§b[Test] マップモニターを見る(勢力図)", "§b[Test] View the map monitor (territory)"), action: "mapmonitor", group: "op" });
     const realPlayer = getRealPlayer(player);
     const menuStyle = getMenuStyle(realPlayer);
     buttons.push({
-        text: menuStyle === "chest" ? "§b[UI] 通常のメニューに切り替える" : "§b[UI] チェストUIに切り替える",
+        text: menuStyle === "chest" ? tr("§b[UI] 通常のメニューに切り替える", "§b[UI] Switch to the normal menu") : tr("§b[UI] チェストUIに切り替える", "§b[UI] Switch to the chest UI"),
         action: "togglemenustyle",
         group: "system",
     });
     const unitActionUiStyle = getUnitActionUiStyle(realPlayer);
     buttons.push({
-        text: unitActionUiStyle === "monitor" ? "§b[UI] ユニット操作をリスト選択に切り替える" : "§b[UI] ユニット操作をモニター選択に切り替える",
+        text: unitActionUiStyle === "monitor" ? tr("§b[UI] ユニット操作をリスト選択に切り替える", "§b[UI] Select unit actions from a list") : tr("§b[UI] ユニット操作をモニター選択に切り替える", "§b[UI] Select unit actions on the monitor"),
         action: "toggleunitactionuistyle",
         group: "system",
     });
-    buttons.push({ text: "閉じる", action: "close", group: "system" });
+    // 💡 表示言語の切り替え。今どちらの言語でも読めるよう、ボタン名は両言語を併記する。
+    buttons.push({
+        text: getPlayerLang(realPlayer) === LANG_EN ? "§b[Language] 言語 / Language: English" : "§b[Language] 言語 / Language: 日本語",
+        action: "togglelanguage",
+        group: "system",
+    });
+    buttons.push({ text: tr("閉じる", "Close"), action: "close", group: "system" });
 
     let selection;
     if (menuStyle === "chest") {
         selection = await showMainMenuChest(realPlayer, body, buttons);
     } else {
-        const form = new ActionFormData().title("Civ Tactics メニュー").body(body.join("\n"));
+        const form = new ActionFormData().title(tr("Civ Tactics メニュー", "Civ Tactics Menu")).body(body.join("\n"));
         for (const btn of buttons) form.button(btn.text);
         const response = await form.show(realPlayer);
         selection = response.canceled ? undefined : response.selection;
@@ -702,13 +711,17 @@ export async function openMainMenu(player) {
             setMenuStyle(realPlayer, menuStyle === "chest" ? "form" : "chest");
             await openMainMenu(player);
             break;
+        case "togglelanguage":
+            setPlayerLang(realPlayer, getPlayerLang(realPlayer) === LANG_EN ? LANG_JA : LANG_EN);
+            await openMainMenu(player);
+            break;
         case "toggleunitactionuistyle":
             setUnitActionUiStyle(realPlayer, unitActionUiStyle === "monitor" ? "list" : "monitor");
             await openMainMenu(player);
             break;
         case "help": await openHelpMenu(player); break;
         case "start": (await import("./bots.js")).startGameAuto(); break;
-        case "join": player.sendMessage(joinGame(player).message); break;
+        case "join": sendLocalized(player, joinGame(player).message); break;
         case "joinall": if (isOp) (await import("./commands.js")).cmdJoinAll(player); break;
         case "claim": (await import("./commands.js")).cmdClaim(player); break;
         case "buyrights": (await import("./commands.js")).cmdBuyRights(player); break;
@@ -782,8 +795,8 @@ export async function openMainMenu(player) {
         case "renamecity":
             if (!currentTile || !currentTile.city) break;
             const renameForm = new ModalFormData()
-                .title("都市名の変更")
-                .textField("都市の名前", "名前を入力", { defaultValue: "" })
+                .title(tr("都市名の変更", "Rename City"))
+                .textField(tr("都市の名前", "City name"), tr("名前を入力", "Enter a name"), { defaultValue: "" })
 
             const renameRes = await renameForm.show(getRealPlayer(player));
             if (renameRes.canceled) break;
@@ -795,15 +808,15 @@ export async function openMainMenu(player) {
             break;
 
         case "endturn": {
-            if (!isPlayersTurn(player)) { player.sendMessage("§c手番ではありません。"); break; }
+            if (!isPlayersTurn(player)) { sendLocalized(player, tr("§c手番ではありません。", "§cIt's not your turn.")); break; }
             const result = (await import("./bots.js")).endTurnAuto(player);
-            if (!result.ok) player.sendMessage(result.message);
+            if (!result.ok) sendLocalized(player, result.message);
             break;
         }
         // 💡 ゲームリセットは勝利メッセージ同様、行動ログの表示設定(logsEnabled)に関わらず
         //    常に表示する(broadcast()を使わずworld.sendMessage()を直接呼ぶ)。
-        case "endgame": if (isOp) world.sendMessage(endGame(getRealPlayer(player).name).message); break;
-        case "forceendturn": if (isOp) { const r = (await import("./bots.js")).forceEndTurnAuto(); if (!r.ok) player.sendMessage(r.message); } break;
+        case "endgame": if (isOp) broadcastLocalized(endGame(getRealPlayer(player).name).message); break;
+        case "forceendturn": if (isOp) { const r = (await import("./bots.js")).forceEndTurnAuto(); if (!r.ok) sendLocalized(player, r.message); } break;
         case "debugvictory": if (isOp) await openDebugVictoryMenu(getRealPlayer(player)); break;
         case "debugtile": if (isOp && currentTile) await openDebugTileMenu(getRealPlayer(player), tx, tz); break;
         case "debugallcivs": if (isOp) await openDebugAllCivsMenu(getRealPlayer(player)); break;
@@ -824,63 +837,63 @@ export async function openMainMenu(player) {
  */
 const HELP_TOPICS = [
     {
-        title: "基本の流れ",
+        title: tr("基本の流れ", "Basic Flow"),
         body: [
-            "・ゲームは参加者が順番に手番を行うターン制です。",
-            "・自分の手番中に、領有・都市建設・生産・研究・戦闘・外交などの行動を行えます。",
-            "・最初は「最初の都市(首都)を建てる」ボタンで首都を建設してください。",
-            "・自分の都市/領地に隣接する未所有マスは「領有」できます(コスト: 最寄り都市の人口-1)。",
-            "・新しい都市を建てるには「開拓権」が必要です(首都の人口を消費して取得できます)。",
-            "・行動が終わったら「ターンを終了する」ボタンを押して次の国家に手番を渡してください。",
+            tr("・ゲームは参加者が順番に手番を行うターン制です。", "- The game is turn-based: participants take turns in order."),
+            tr("・自分の手番中に、領有・都市建設・生産・研究・戦闘・外交などの行動を行えます。", "- During your turn you can claim land, found cities, produce, research, fight, do diplomacy, and more."),
+            tr("・最初は「最初の都市(首都)を建てる」ボタンで首都を建設してください。", "- First, found your capital with the \"Found your first city (capital)\" button."),
+            tr("・自分の都市/領地に隣接する未所有マスは「領有」できます(コスト: 最寄り都市の人口-1)。", "- You can \"claim\" unowned tiles next to your cities/territory (cost: nearest city's population -1)."),
+            tr("・新しい都市を建てるには「開拓権」が必要です(首都の人口を消費して取得できます)。", "- Founding new cities requires a \"settling right\" (acquired by spending capital population)."),
+            tr("・行動が終わったら「ターンを終了する」ボタンを押して次の国家に手番を渡してください。", "- When you're done, press \"End turn\" to pass the turn to the next civ."),
         ],
     },
     {
-        title: "生産と経済",
+        title: tr("生産と経済", "Production and Economy"),
         body: [
-            "・都市は労働者・戦士・弓兵などのユニットや、穀物庫・交易所などの建造物を1つずつ生産できます。",
-            "・人口の多い都市ほど、食料・生産力などの産出量が増えます。",
-            "・食料が不足すると飢餓が進み、3ターン連続で不足が続くと人口が1減ります。",
-            "・食料が十分に貯まると、一定量ごとに人口が1増えます(住宅上限まで)。",
-            "・「施設」はマスを消費して即座に設置できる建造物、「区域」は別のマスを使って複数ターンかけて建てる大型施設です。",
+            tr("・都市は労働者・戦士・弓兵などのユニットや、穀物庫・交易所などの建造物を1つずつ生産できます。", "- Cities produce one item at a time: units like Workers, Warriors, and Archers, or buildings like Granaries and Trading Posts."),
+            tr("・人口の多い都市ほど、食料・生産力などの産出量が増えます。", "- Cities with more population yield more food, production, and so on."),
+            tr("・食料が不足すると飢餓が進み、3ターン連続で不足が続くと人口が1減ります。", "- Food shortages cause starvation; after 3 consecutive turns of shortage, population drops by 1."),
+            tr("・食料が十分に貯まると、一定量ごとに人口が1増えます(住宅上限まで)。", "- When enough food is stored, population grows by 1 at each threshold (up to the housing limit)."),
+            tr("・「施設」はマスを消費して即座に設置できる建造物、「区域」は別のマスを使って複数ターンかけて建てる大型施設です。", "- \"Facilities\" are built instantly on a tile; \"districts\" are large structures built over several turns on a separate tile."),
         ],
     },
     {
-        title: "戦闘",
+        title: tr("戦闘", "Combat"),
         body: [
-            "・ユニットの攻撃や都市の占領は、相手に「宣戦布告」して戦争状態にしてからでないと行えません。",
-            "・「関係なし」の相手が所有するマスには、ユニットが進入すらできません。",
-            "・複数のユニットで敵ユニットを取り囲んでから攻撃すると、包囲ボーナスで有利にダメージを与えられます。",
-            "・今ターンまだ行動していないユニットは、その場で休息してHPを回復できます。",
-            "・戦争は外交メニューの「講和する」でいつでも終了できます(試合の設定で無効化されていない場合)。",
+            tr("・ユニットの攻撃や都市の占領は、相手に「宣戦布告」して戦争状態にしてからでないと行えません。", "- You can only attack units or capture cities after declaring war on that civ."),
+            tr("・「関係なし」の相手が所有するマスには、ユニットが進入すらできません。", "- Units cannot even enter tiles owned by a civ you have no relationship with."),
+            tr("・複数のユニットで敵ユニットを取り囲んでから攻撃すると、包囲ボーナスで有利にダメージを与えられます。", "- Surrounding an enemy unit with several units before attacking gives a flanking bonus to your damage."),
+            tr("・今ターンまだ行動していないユニットは、その場で休息してHPを回復できます。", "- Units that haven't acted this turn can rest in place to recover HP."),
+            tr("・戦争は外交メニューの「講和する」でいつでも終了できます(試合の設定で無効化されていない場合)。", "- Wars can be ended at any time with \"Make peace\" in the diplomacy menu (unless disabled in the match settings)."),
         ],
     },
     {
-        title: "航空戦",
+        title: tr("航空戦", "Air Combat"),
         body: [
-            "・航空ユニット(支援偵察機・支援防御機・戦闘機・戦略爆撃機)は陸海軍と違ってマス上を移動せず、都市の航空基地に配置され、そこから直接出撃・帰投します。",
-            "・都心には常に1枠。飛行場(区域専用建造物)で+8枠、滑走路(施設)で+3枠が追加されます。",
-            "・メインメニューの「航空部隊一覧」から、出撃(攻撃)・略奪(戦略爆撃機のみ)・哨戒の切り替え・別の航空基地への移設ができます。",
-            "・戦闘機・支援防御機は哨戒状態にすると、拠点の周囲1マス以内への敵の空爆を迎撃できます(1ターン1回まで)。対空砲による確実な迎撃とは異なり、撃墜できなければ空爆は実行されます。",
-            "・戦略爆撃機は哨戒できない代わりに、敵国の施設・完成済み区域の建造物を略奪できます(HPが最大値の50%以上必要。戦利品は得られません)。",
-            "・今ターン行動しなかった航空ユニットは、ターン終了時にHPが回復します(飛行場があると回復量が最大になります)。",
+            tr("・航空ユニット(支援偵察機・支援防御機・戦闘機・戦略爆撃機)は陸海軍と違ってマス上を移動せず、都市の航空基地に配置され、そこから直接出撃・帰投します。", "- Air units (Recon Plane, Air Defense Plane, Fighter, Strategic Bomber) don't move across tiles like land/naval units; they are stationed at a city's airbase and sortie/return from there."),
+            tr("・都心には常に1枠。飛行場(区域専用建造物)で+8枠、滑走路(施設)で+3枠が追加されます。", "- Every city center has 1 slot. An Airfield (district building) adds 8 slots and an Airstrip (facility) adds 3."),
+            tr("・メインメニューの「航空部隊一覧」から、出撃(攻撃)・略奪(戦略爆撃機のみ)・哨戒の切り替え・別の航空基地への移設ができます。", "- From \"Air units\" in the main menu you can sortie (attack), pillage (Strategic Bombers only), toggle patrol, and rebase to another airbase."),
+            tr("・戦闘機・支援防御機は哨戒状態にすると、拠点の周囲1マス以内への敵の空爆を迎撃できます(1ターン1回まで)。対空砲による確実な迎撃とは異なり、撃墜できなければ空爆は実行されます。", "- Patrolling Fighters and Air Defense Planes can intercept enemy airstrikes within 1 tile of their base (once per turn). Unlike the guaranteed interception of an Anti-Air Gun, the airstrike still happens if the attacker isn't shot down."),
+            tr("・戦略爆撃機は哨戒できない代わりに、敵国の施設・完成済み区域の建造物を略奪できます(HPが最大値の50%以上必要。戦利品は得られません)。", "- Strategic Bombers cannot patrol, but can pillage enemy facilities and completed district buildings (requires 50%+ of max HP; no loot is gained)."),
+            tr("・今ターン行動しなかった航空ユニットは、ターン終了時にHPが回復します(飛行場があると回復量が最大になります)。", "- Air units that didn't act this turn recover HP at end of turn (an Airfield maximizes the recovery)."),
         ],
     },
     {
-        title: "外交",
+        title: tr("外交", "Diplomacy"),
         body: [
-            "・国家同士の関係は「関係なし」「不可侵条約」「同盟」「戦争」の4種類です。",
-            "・不可侵条約・同盟は、外交メニューから提案し、相手が承認すると成立します(それぞれ専用の社会制度が必要)。",
-            "・宣戦布告は相手の承諾なしに、選んだ瞬間に一方的に成立します。",
-            "・不可侵条約・同盟を結んでいる相手には攻撃できません。",
+            tr("・国家同士の関係は「関係なし」「不可侵条約」「同盟」「戦争」の4種類です。", "- Relations between civs are one of four: \"No relationship\", \"Non-Aggression Pact\", \"Alliance\", and \"War\"."),
+            tr("・不可侵条約・同盟は、外交メニューから提案し、相手が承認すると成立します(それぞれ専用の社会制度が必要)。", "- Pacts and alliances are proposed from the diplomacy menu and take effect when the other side accepts (each requires its own civic)."),
+            tr("・宣戦布告は相手の承諾なしに、選んだ瞬間に一方的に成立します。", "- A declaration of war takes effect unilaterally the moment you choose it, without the other side's consent."),
+            tr("・不可侵条約・同盟を結んでいる相手には攻撃できません。", "- You cannot attack civs you have a pact or alliance with."),
         ],
     },
     {
-        title: "勝利条件",
+        title: tr("勝利条件", "Victory Conditions"),
         body: [
-            "・都市を持つ国家が1つだけになれば、その国家の勝利です。",
-            "・生存している全ての国家が同じ宗教を信仰していれば、その宗教を創始した国家の勝利になります。",
-            "・参加人数が4人以上のとき、生存者全員が互いに同盟していれば、その同盟グループ全体の勝利になります。",
-            "・ミサイルで破壊されたり、飢餓で人口が0になった都市は消滅します。",
+            tr("・都市を持つ国家が1つだけになれば、その国家の勝利です。", "- When only one civ with cities remains, that civ wins."),
+            tr("・生存している全ての国家が同じ宗教を信仰していれば、その宗教を創始した国家の勝利になります。", "- If all surviving civs follow the same religion, the civ that founded it wins."),
+            tr("・参加人数が4人以上のとき、生存者全員が互いに同盟していれば、その同盟グループ全体の勝利になります。", "- With 4 or more participants, if all survivors are allied with each other, that whole alliance wins."),
+            tr("・ミサイルで破壊されたり、飢餓で人口が0になった都市は消滅します。", "- Cities destroyed by missiles or whose population starves to 0 disappear."),
         ],
     },
 ];
@@ -889,13 +902,13 @@ const HELP_TOPICS = [
 async function openHelpMenu(player) {
     const realPlayer = getRealPlayer(player);
     const body = [
-        "§7Civ Tactics の簡単なルール説明です。気になる項目を選んでください。",
-        "§7チャットで /civ:help と入力すると、コマンド一覧も確認できます。",
+        tr("§7Civ Tactics の簡単なルール説明です。気になる項目を選んでください。", "§7A quick guide to the rules of Civ Tactics. Choose a topic."),
+        tr("§7チャットで /civ:help と入力すると、コマンド一覧も確認できます。", "§7Type /civ:help in chat to see the command list too."),
     ];
     const buttons = HELP_TOPICS.map((topic, i) => ({ text: `§b${topic.title}`, action: i }));
-    buttons.push({ text: "戻る", action: null });
+    buttons.push({ text: tr("戻る", "Back"), action: null });
 
-    const form = new ActionFormData().title("[Help] ルール説明").body(body.join("\n"));
+    const form = new ActionFormData().title(tr("[Help] ルール説明", "[Help] Rules")).body(body.join("\n"));
     for (const btn of buttons) form.button(btn.text);
     const result = await form.show(realPlayer);
     if (result.canceled || result.selection === undefined) return;
@@ -912,7 +925,7 @@ async function openHelpTopicMenu(player, topicIndex) {
     if (!topic) { await openHelpMenu(player); return; }
 
     const form = new ActionFormData().title(`[Help] ${topic.title}`).body(topic.body.join("\n"));
-    form.button("戻る");
+    form.button(tr("戻る", "Back"));
     await form.show(realPlayer);
     await openHelpMenu(player);
 }
@@ -958,22 +971,22 @@ async function openMatchSettingsMenu(realPlayer) {
     const defaultSliderValue = Math.round(settings.yieldMultiplier / YIELD_MULTIPLIER_STEP);
     const defaultBotDelay = Math.min(BOT_TURN_DELAY_TICKS_MAX, Math.max(BOT_TURN_DELAY_TICKS_MIN, settings.botTurnDelayTicks));
     const form = new ModalFormData()
-        .title("[Settings] 試合の設定")
+        .title(tr("[Settings] 試合の設定", "[Settings] Match Settings"))
         .slider(
-            `産出の倍率(1段階=x${YIELD_MULTIPLIER_STEP}。食料・生産力・信仰力・鉄などの全産出量に掛ける倍率)`,
+            tr(`産出の倍率(1段階=x${YIELD_MULTIPLIER_STEP}。食料・生産力・信仰力・鉄などの全産出量に掛ける倍率)`, `Yield multiplier (1 step = x${YIELD_MULTIPLIER_STEP}. Applied to all yields such as food, production, faith, iron)`),
             1,
             YIELD_SLIDER_MAX_STEPS,
             { valueStep: 1, defaultValue: Math.min(YIELD_SLIDER_MAX_STEPS, Math.max(1, defaultSliderValue)) },
         )
-        .toggle("不可侵条約・同盟を有効にする", { defaultValue: settings.diplomacyEnabled })
-        .toggle("講和(戦争状態の解消)を有効にする", { defaultValue: settings.peaceEnabled })
+        .toggle(tr("不可侵条約・同盟を有効にする", "Enable non-aggression pacts and alliances"), { defaultValue: settings.diplomacyEnabled })
+        .toggle(tr("講和(戦争状態の解消)を有効にする", "Enable peace (ending wars)"), { defaultValue: settings.peaceEnabled })
         .slider(
-            "Botの手番間隔(tick。20tick=1秒。全員Botの対戦を見やすくする速度調整)",
+            tr("Botの手番間隔(tick。20tick=1秒。全員Botの対戦を見やすくする速度調整)", "Bot turn delay (ticks. 20 ticks = 1 second. Adjusts speed for watching all-Bot matches)"),
             BOT_TURN_DELAY_TICKS_MIN,
             BOT_TURN_DELAY_TICKS_MAX,
             { valueStep: 1, defaultValue: defaultBotDelay },
         )
-        .toggle("行動ログを表示する(領有・生産・戦闘・外交などの通知。勝利/リセットは常に表示)", { defaultValue: settings.logsEnabled });
+        .toggle(tr("行動ログを表示する(領有・生産・戦闘・外交などの通知。勝利/リセットは常に表示)", "Show action logs (claims, production, combat, diplomacy, etc. Victory/reset are always shown)"), { defaultValue: settings.logsEnabled });
 
     const res = await form.show(realPlayer);
     if (res.canceled) { await openMainMenu(realPlayer); return; }
@@ -981,7 +994,7 @@ async function openMatchSettingsMenu(realPlayer) {
     const [sliderValue, diplomacyEnabled, peaceEnabled, botTurnDelayTicks, logsEnabled] = res.formValues;
     const yieldMultiplier = sliderValue * YIELD_MULTIPLIER_STEP;
     setMatchSettings({ yieldMultiplier, diplomacyEnabled, peaceEnabled, botTurnDelayTicks, logsEnabled });
-    realPlayer.sendMessage(`§a試合の設定を更新しました。 §7(産出の倍率: x${yieldMultiplier} / 不可侵条約・同盟: ${diplomacyEnabled ? "有効" : "無効"} / 講和: ${peaceEnabled ? "有効" : "無効"} / Bot手番間隔: ${botTurnDelayTicks}tick / 行動ログ: ${logsEnabled ? "表示" : "非表示"})`);
+    sendLocalized(realPlayer, tr(`§a試合の設定を更新しました。 §7(産出の倍率: x${yieldMultiplier} / 不可侵条約・同盟: ${diplomacyEnabled ? "有効" : "無効"} / 講和: ${peaceEnabled ? "有効" : "無効"} / Bot手番間隔: ${botTurnDelayTicks}tick / 行動ログ: ${logsEnabled ? "表示" : "非表示"})`, `§aMatch settings updated. §7(Yield multiplier: x${yieldMultiplier} / Pacts & alliances: ${diplomacyEnabled ? "On" : "Off"} / Peace: ${peaceEnabled ? "On" : "Off"} / Bot turn delay: ${botTurnDelayTicks} ticks / Action logs: ${logsEnabled ? "Shown" : "Hidden"})`));
     await openMainMenu(realPlayer);
 }
 
@@ -998,11 +1011,11 @@ const MAP_GEN_WEIGHT_MAX = 50;
  */
 async function openMapGenSettingsMenu(realPlayer) {
     const form = new ActionFormData()
-        .title("[Settings] マップ生成の設定")
-        .body("§7各バイオームの生成有無・生成しやすさ(重み)、資源の出現率を設定します。\n§7設定してもマップは自動で再生成されません。反映するには改めて /civ:generate を実行してください。");
-    form.button("§a設定を編集する");
-    form.button("§c初期値に戻す");
-    form.button("戻る");
+        .title(tr("[Settings] マップ生成の設定", "[Settings] Map Generation Settings"))
+        .body(tr("§7各バイオームの生成有無・生成しやすさ(重み)、資源の出現率を設定します。\n§7設定してもマップは自動で再生成されません。反映するには改めて /civ:generate を実行してください。", "§7Set whether each biome is generated, how likely it is (weight), and the resource spawn rate.\n§7The map is not regenerated automatically. Run /civ:generate again to apply."));
+    form.button(tr("§a設定を編集する", "§aEdit settings"));
+    form.button(tr("§c初期値に戻す", "§cReset to defaults"));
+    form.button(tr("戻る", "Back"));
 
     const res = await form.show(realPlayer);
     if (res.canceled || res.selection === undefined || res.selection === 2) { await openMainMenu(realPlayer); return; }
@@ -1011,15 +1024,15 @@ async function openMapGenSettingsMenu(realPlayer) {
 
     // res.selection === 1: 初期値に戻す(確認ダイアログを挟む)。
     new MessageFormData()
-        .title("確認: マップ生成の設定を初期値に戻す")
-        .body("本当にマップ生成の設定(各バイオームの生成有無・重み、資源の出現率)を初期値に戻しますか？\nこの操作は即座に反映されます。")
-        .button1("キャンセル")
-        .button2("初期値に戻す")
+        .title(tr("確認: マップ生成の設定を初期値に戻す", "Confirm: Reset map generation settings"))
+        .body(tr("本当にマップ生成の設定(各バイオームの生成有無・重み、資源の出現率)を初期値に戻しますか？\nこの操作は即座に反映されます。", "Really reset the map generation settings (biome generation and weights, resource spawn rate) to defaults?\nThis takes effect immediately."))
+        .button1(tr("キャンセル", "Cancel"))
+        .button2(tr("初期値に戻す", "Reset to defaults"))
         .show(realPlayer)
         .then(async (confirmRes) => {
             if (confirmRes.selection === 1) {
                 resetMapGenSettings();
-                realPlayer.sendMessage("§aマップ生成の設定を初期値に戻しました。");
+                sendLocalized(realPlayer, tr("§aマップ生成の設定を初期値に戻しました。", "§aMap generation settings reset to defaults."));
             }
             await openMapGenSettingsMenu(realPlayer);
         });
@@ -1033,19 +1046,19 @@ async function openMapGenSettingsMenu(realPlayer) {
  */
 async function openMapGenSettingsEditMenu(realPlayer) {
     const settings = getMapGenSettings();
-    const form = new ModalFormData().title("[Settings] マップ生成の設定");
+    const form = new ModalFormData().title(tr("[Settings] マップ生成の設定", "[Settings] Map Generation Settings"));
     for (const id of MAP_GEN_BIOME_ORDER) {
         const label = TERRAIN_TYPES[id]?.label ?? id;
         const biome = settings.biomes[id] ?? { enabled: true, weight: TERRAIN_TYPES[id]?.weight ?? 10 };
-        form.toggle(`${label}を生成する`, { defaultValue: biome.enabled });
+        form.toggle(tr(`${label}を生成する`, `Generate ${label}`), { defaultValue: biome.enabled });
         form.slider(
-            `${label}の生成しやすさ(重みが大きいほど出現しやすい)`,
+            tr(`${label}の生成しやすさ(重みが大きいほど出現しやすい)`, `${label} likelihood (higher weight = more common)`),
             0, MAP_GEN_WEIGHT_MAX,
             { valueStep: 1, defaultValue: Math.max(0, Math.min(MAP_GEN_WEIGHT_MAX, biome.weight)) },
         );
     }
     form.slider(
-        "資源の出現率(%。各マスに戦略・高級・ボーナス資源のいずれかが生成される確率)",
+        tr("資源の出現率(%。各マスに戦略・高級・ボーナス資源のいずれかが生成される確率)", "Resource spawn rate (%. Chance that each tile gets a strategic, luxury, or bonus resource)"),
         0, 100,
         { valueStep: 5, defaultValue: Math.max(0, Math.min(100, settings.resourceChance)) },
     );
@@ -1061,11 +1074,11 @@ async function openMapGenSettingsEditMenu(realPlayer) {
         const enabled = values[i * 2];
         const weight = values[i * 2 + 1];
         biomesPartial[id] = { enabled, weight };
-        summaryParts.push(`${TERRAIN_TYPES[id]?.label ?? id}: ${enabled ? `有効(重み${weight})` : "無効"}`);
+        summaryParts.push(tr(`${TERRAIN_TYPES[id]?.label ?? id}: ${enabled ? `有効(重み${weight})` : "無効"}`, `${TERRAIN_TYPES[id]?.label ?? id}: ${enabled ? `On (weight ${weight})` : "Off"}`));
     }
     const resourceChance = values[MAP_GEN_BIOME_ORDER.length * 2];
     setMapGenSettings({ biomes: biomesPartial, resourceChance });
-    realPlayer.sendMessage(`§aマップ生成の設定を更新しました。次回の /civ:generate から反映されます。 §7(${summaryParts.join(" / ")} / 資源出現率: ${resourceChance}%)`);
+    sendLocalized(realPlayer, tr(`§aマップ生成の設定を更新しました。次回の /civ:generate から反映されます。 §7(${summaryParts.join(" / ")} / 資源出現率: ${resourceChance}%)`, `§aMap generation settings updated. They apply from the next /civ:generate. §7(${summaryParts.join(" / ")} / Resource rate: ${resourceChance}%)`));
     await openMapGenSettingsMenu(realPlayer);
 }
 
@@ -1079,21 +1092,21 @@ async function openCivManagementMenu(realPlayer) {
     const activeId = getActiveCivId(realPlayer);
 
     const body = [
-        "§7ソロでもテストプレイできるよう、自分で操作できる国家を追加・切替できます。",
-        "§7テスト国家として行動したいマスには、実際に歩いて移動してから操作してください。",
+        tr("§7ソロでもテストプレイできるよう、自分で操作できる国家を追加・切替できます。", "§7Add and switch between civs you control, so you can test-play solo."),
+        tr("§7テスト国家として行動したいマスには、実際に歩いて移動してから操作してください。", "§7To act as a test civ on a tile, actually walk to that tile before acting."),
     ];
     const buttons = civs.map(c => ({
-        text: `${c.id === activeId ? "§a> " : "§f"}${c.name}${c.isBot ? " §7(Bot)" : c.isVirtual ? " §7(テスト国家)" : " §7(あなた自身)"}`,
+        text: tr(`${c.id === activeId ? "§a> " : "§f"}${c.name}${c.isBot ? " §7(Bot)" : c.isVirtual ? " §7(テスト国家)" : " §7(あなた自身)"}`, `${c.id === activeId ? "§a> " : "§f"}${c.name}${c.isBot ? " §7(Bot)" : c.isVirtual ? " §7(test civ)" : " §7(you)"}`),
         action: { type: "switch", civId: c.id },
     }));
-    buttons.push({ text: "§b[Add] テスト国家を追加する", action: { type: "add" } });
-    buttons.push({ text: "§b[Add] Botを追加する(自動でゲームに参加)", action: { type: "addbot" } });
+    buttons.push({ text: tr("§b[Add] テスト国家を追加する", "§b[Add] Add a test civ"), action: { type: "add" } });
+    buttons.push({ text: tr("§b[Add] Botを追加する(自動でゲームに参加)", "§b[Add] Add a Bot (joins the game automatically)"), action: { type: "addbot" } });
     if (civs.some(c => c.isVirtual)) {
-        buttons.push({ text: "§c[Remove] 国家を削除する", action: { type: "remove" } });
+        buttons.push({ text: tr("§c[Remove] 国家を削除する", "§c[Remove] Remove civs"), action: { type: "remove" } });
     }
-    buttons.push({ text: "戻る", action: { type: "back" } });
+    buttons.push({ text: tr("戻る", "Back"), action: { type: "back" } });
 
-    const form = new ActionFormData().title("[Civs] 国家管理(ソロテスト用)").body(body.join("\n"));
+    const form = new ActionFormData().title(tr("[Civs] 国家管理(ソロテスト用)", "[Civs] Civ Management (solo testing)")).body(body.join("\n"));
     for (const button of buttons) form.button(button.text);
     const result = await form.show(realPlayer);
     if (result.canceled || result.selection === undefined) return;
@@ -1105,9 +1118,9 @@ async function openCivManagementMenu(realPlayer) {
 
     if (action.type === "switch") {
         const switchResult = setActiveCivId(realPlayer, action.civId);
-        if (!switchResult.ok) { realPlayer.sendMessage(switchResult.message); await openCivManagementMenu(realPlayer); return; }
+        if (!switchResult.ok) { sendLocalized(realPlayer, switchResult.message); await openCivManagementMenu(realPlayer); return; }
         const civ = civs.find(c => c.id === action.civId);
-        realPlayer.sendMessage(`§a操作中の国家を【${civ?.name}】に切り替えました。`);
+        sendLocalized(realPlayer, tr(`§a操作中の国家を【${civ?.name}】に切り替えました。`, `§aNow controlling [${civ?.name}].`));
         await openMainMenu(realPlayer);
         return;
     }
@@ -1115,17 +1128,17 @@ async function openCivManagementMenu(realPlayer) {
     if (action.type === "add") {
         const turn = getTurnState();
         if (turn.started) {
-            realPlayer.sendMessage("§cゲーム開始後は国家を追加できません。次のゲームリセット後に追加してください。");
+            sendLocalized(realPlayer, tr("§cゲーム開始後は国家を追加できません。次のゲームリセット後に追加してください。", "§cCivs cannot be added after the game has started. Add them after the next game reset."));
             await openCivManagementMenu(realPlayer);
             return;
         }
 
-        const nameForm = new ModalFormData().title("テスト国家を追加").textField("国家名", "例: テスト国家2");
+        const nameForm = new ModalFormData().title(tr("テスト国家を追加", "Add Test Civ")).textField(tr("国家名", "Civ name"), tr("例: テスト国家2", "e.g. Test Civ 2"));
         const nameResult = await nameForm.show(realPlayer);
         if (nameResult.canceled) { await openCivManagementMenu(realPlayer); return; }
 
         const civ = addVirtualCiv(realPlayer, nameResult.formValues?.[0]);
-        realPlayer.sendMessage(`§aテスト国家【${civ.name}】を追加しました。§e/civ:join§aで参加させてください。`);
+        sendLocalized(realPlayer, tr(`§aテスト国家【${civ.name}】を追加しました。§e/civ:join§aで参加させてください。`, `§aAdded test civ [${civ.name}]. Have it join with §e/civ:join§a.`));
         await openCivManagementMenu(realPlayer);
         return;
     }
@@ -1133,17 +1146,17 @@ async function openCivManagementMenu(realPlayer) {
     if (action.type === "addbot") {
         const turn = getTurnState();
         if (turn.started) {
-            realPlayer.sendMessage("§cゲーム開始後はBotを追加できません。次のゲームリセット後に追加してください。");
+            sendLocalized(realPlayer, tr("§cゲーム開始後はBotを追加できません。次のゲームリセット後に追加してください。", "§cBots cannot be added after the game has started. Add them after the next game reset."));
             await openCivManagementMenu(realPlayer);
             return;
         }
 
-        const nameForm = new ModalFormData().title("Botを追加").textField("Bot名", "例: Bot1");
+        const nameForm = new ModalFormData().title(tr("Botを追加", "Add Bot")).textField(tr("Bot名", "Bot name"), tr("例: Bot1", "e.g. Bot1"));
         const nameResult = await nameForm.show(realPlayer);
         if (nameResult.canceled) { await openCivManagementMenu(realPlayer); return; }
 
         const result = (await import("./bots.js")).addBot(realPlayer, nameResult.formValues?.[0]);
-        realPlayer.sendMessage(result.message);
+        sendLocalized(realPlayer, result.message);
         await openCivManagementMenu(realPlayer);
         return;
     }
@@ -1162,14 +1175,14 @@ async function openCivManagementMenu(realPlayer) {
 async function openCivRemoveMenu(realPlayer) {
     const removable = getControllableCivs(realPlayer).filter(c => c.isVirtual);
     if (removable.length === 0) {
-        realPlayer.sendMessage("§c削除できる国家がありません。");
+        sendLocalized(realPlayer, tr("§c削除できる国家がありません。", "§cThere are no civs that can be removed."));
         await openCivManagementMenu(realPlayer);
         return;
     }
 
-    const form = new ModalFormData().title("[Civs] 国家を削除(複数選択可)");
+    const form = new ModalFormData().title(tr("[Civs] 国家を削除(複数選択可)", "[Civs] Remove Civs (multiple choice)"));
     for (const c of removable) {
-        form.toggle(`${c.name}${c.isBot ? " §7(Bot)" : " §7(テスト国家)"}`, { defaultValue: false });
+        form.toggle(tr(`${c.name}${c.isBot ? " §7(Bot)" : " §7(テスト国家)"}`, `${c.name}${c.isBot ? " §7(Bot)" : " §7(test civ)"}`), { defaultValue: false });
     }
 
     const result = await form.show(realPlayer);
@@ -1177,23 +1190,23 @@ async function openCivRemoveMenu(realPlayer) {
 
     const targets = removable.filter((_, i) => result.formValues[i] === true);
     if (targets.length === 0) {
-        realPlayer.sendMessage("§c削除する国家が選択されていません。");
+        sendLocalized(realPlayer, tr("§c削除する国家が選択されていません。", "§cNo civs selected for removal."));
         await openCivManagementMenu(realPlayer);
         return;
     }
 
     const turn = getTurnState();
     if (turn.started) {
-        realPlayer.sendMessage("§cゲーム開始後は国家を削除できません。次のゲームリセット後に削除してください。");
+        sendLocalized(realPlayer, tr("§cゲーム開始後は国家を削除できません。次のゲームリセット後に削除してください。", "§cCivs cannot be removed after the game has started. Remove them after the next game reset."));
         await openCivManagementMenu(realPlayer);
         return;
     }
 
     new MessageFormData()
-        .title("確認: 国家の削除")
-        .body(`本当に次の${targets.length}件を削除しますか？\n${targets.map(t => `・${t.name}`).join("\n")}\nこの操作は取り消せません。`)
-        .button1("キャンセル")
-        .button2(`削除する(${targets.length}件)`)
+        .title(tr("確認: 国家の削除", "Confirm: Remove Civs"))
+        .body(tr(`本当に次の${targets.length}件を削除しますか？\n${targets.map(t => `・${t.name}`).join("\n")}\nこの操作は取り消せません。`, `Really remove the following ${targets.length}?\n${targets.map(t => `- ${t.name}`).join("\n")}\nThis cannot be undone.`))
+        .button1(tr("キャンセル", "Cancel"))
+        .button2(tr(`削除する(${targets.length}件)`, `Remove (${targets.length})`))
         .show(realPlayer)
         .then(async (confirmRes) => {
             if (confirmRes.selection === 1) {
@@ -1213,7 +1226,7 @@ async function openCivRemoveMenu(realPlayer) {
                     }
                 }
                 if (playerOrderChanged) setTurnState(latestTurn);
-                realPlayer.sendMessage(`§a${removedNames.length}件の国家を削除しました。§7(${removedNames.join("、")})`);
+                sendLocalized(realPlayer, tr(`§a${removedNames.length}件の国家を削除しました。§7(${removedNames.join("、")})`, `§aRemoved ${removedNames.length} civs. §7(${removedNames.join(", ")})`));
             }
             await openCivManagementMenu(realPlayer);
         });
@@ -1227,12 +1240,12 @@ async function openCivRemoveMenu(realPlayer) {
 async function openDebugVictoryMenu(realPlayer) {
     const turn = getTurnState();
     if (!turn.started || !turn.playerOrder.length) {
-        realPlayer.sendMessage("§cゲームが開始されていないため、デバッグ勝利を実行できません。");
+        sendLocalized(realPlayer, tr("§cゲームが開始されていないため、デバッグ勝利を実行できません。", "§cThe game has not started, so a debug victory cannot be executed."));
         await openMainMenu(realPlayer);
         return;
     }
 
-    const form = new ModalFormData().title("§c[Debug] デバッグ: 即座に勝利させる");
+    const form = new ModalFormData().title(tr("§c[Debug] デバッグ: 即座に勝利させる", "§c[Debug] Debug: Instant Victory"));
     for (const civId of turn.playerOrder) {
         form.toggle(resolveCivName(civId) ?? civId, { defaultValue: false });
     }
@@ -1242,13 +1255,13 @@ async function openDebugVictoryMenu(realPlayer) {
 
     const selectedIds = turn.playerOrder.filter((_, i) => res.formValues[i] === true);
     if (!selectedIds.length) {
-        realPlayer.sendMessage("§c国家が選択されていません。1つ以上トグルをONにしてください。");
+        sendLocalized(realPlayer, tr("§c国家が選択されていません。1つ以上トグルをONにしてください。", "§cNo civs selected. Turn on at least one toggle."));
         await openMainMenu(realPlayer);
         return;
     }
 
     const result = debugForceVictory(selectedIds);
-    realPlayer.sendMessage(result.message);
+    sendLocalized(realPlayer, result.message);
 }
 
 /**
@@ -1260,21 +1273,21 @@ async function openDebugAllCivsMenu(realPlayer) {
     const turn = getTurnState();
     const civIds = Array.isArray(turn?.playerOrder) ? turn.playerOrder : [];
     if (civIds.length === 0) {
-        realPlayer.sendMessage("§7参加している国家がいません。");
+        sendLocalized(realPlayer, tr("§7参加している国家がいません。", "§7No civs are participating."));
         await openMainMenu(realPlayer);
         return;
     }
 
     const items = civIds.map((civId) => {
         const virtualCiv = getVirtualCivById(civId);
-        const typeTag = virtualCiv?.isBot ? "§7(Bot)" : virtualCiv ? "§7(テスト国家)" : "§7(プレイヤー)";
+        const typeTag = virtualCiv?.isBot ? "§7(Bot)" : virtualCiv ? tr("§7(テスト国家)", "§7(test civ)") : tr("§7(プレイヤー)", "§7(player)");
         return { text: `${resolveCivName(civId) ?? civId} ${typeTag}`, action: civId };
     });
 
     await showPaginatedMenu(
         realPlayer,
-        "[Intel] 全国家の情報閲覧",
-        "§7情報を見る国家を選択してください。(OP専用のデバッグ機能です)",
+        tr("[Intel] 全国家の情報閲覧", "[Intel] All Civs' Info"),
+        tr("§7情報を見る国家を選択してください。(OP専用のデバッグ機能です)", "§7Choose a civ to view. (OP-only debug feature)"),
         items,
         async (civId) => await openDebugCivDetailMenu(realPlayer, civId),
         async () => await openMainMenu(realPlayer),
@@ -1291,17 +1304,17 @@ async function openDebugAllCivsMenu(realPlayer) {
 async function openDebugCivDetailMenu(realPlayer, civId) {
     const handle = getCivStorageHandle(civId);
     if (!handle) {
-        realPlayer.sendMessage("§cこの国家の情報を取得できませんでした。(オフラインの人間プレイヤーの可能性があります)");
+        sendLocalized(realPlayer, tr("§cこの国家の情報を取得できませんでした。(オフラインの人間プレイヤーの可能性があります)", "§cCould not get this civ's info. (It may be an offline human player)"));
         await openDebugAllCivsMenu(realPlayer);
         return;
     }
 
     const virtualCiv = getVirtualCivById(civId);
-    const typeLabel = virtualCiv?.isBot ? "Bot" : virtualCiv ? "テスト国家" : "プレイヤー";
+    const typeLabel = virtualCiv?.isBot ? "Bot" : virtualCiv ? tr("テスト国家", "Test civ") : tr("プレイヤー", "Player");
     const turn = getTurnState();
     const tiles = getTiles();
 
-    const lines = [`§6=== 【${handle.name}】(${typeLabel}) ===`];
+    const lines = [tr(`§6=== 【${handle.name}】(${typeLabel}) ===`, `§6=== [${handle.name}] (${typeLabel}) ===`)];
 
     // 資源・開拓権
     const oil = handle.getDynamicProperty?.("strategic_oil") ?? 0;
@@ -1313,19 +1326,19 @@ async function openDebugCivDetailMenu(realPlayer, civId) {
     const co2 = handle.getDynamicProperty?.("strategic_co2") ?? 0;
     const victoryPoints = handle.getDynamicProperty?.("civ:victoryPoints") ?? 0;
     const rights = turn?.playerRights?.[civId] ?? 0;
-    lines.push(`§b[Resource] 石油: ${oil} §f| 鉄: ${iron} §f| 馬: ${horse} §f| §6ゴールド: ${gold} §f| §8石炭: ${coal} §f| §aウラン: ${uranium} §f| 開拓権: ${rights} §f| §6勝利ポイント: ${victoryPoints}`);
-    lines.push(`§7[CO2] 累計排出量: ${co2}(現時点では未使用の値です)`);
+    lines.push(tr(`§b[Resource] 石油: ${oil} §f| 鉄: ${iron} §f| 馬: ${horse} §f| §6ゴールド: ${gold} §f| §8石炭: ${coal} §f| §aウラン: ${uranium} §f| 開拓権: ${rights} §f| §6勝利ポイント: ${victoryPoints}`, `§b[Resource] Oil: ${oil} §f| Iron: ${iron} §f| Horses: ${horse} §f| §6Gold: ${gold} §f| §8Coal: ${coal} §f| §aUranium: ${uranium} §f| Settling rights: ${rights} §f| §6Victory points: ${victoryPoints}`));
+    lines.push(tr(`§7[CO2] 累計排出量: ${co2}(現時点では未使用の値です)`, `§7[CO2] Total emissions: ${co2} (not used yet)`));
 
     // 研究・社会制度
     const techState = getProgressState(handle, "technology");
     const civicState = getProgressState(handle, "civic");
     const techDef = techState.activeId ? getDefinition("technology", techState.activeId) : null;
     const civicDef = civicState.activeId ? getDefinition("civic", civicState.activeId) : null;
-    lines.push(`§a研究: ${techDef ? `${techDef.label} (${Math.floor(techState.progress)}/${techDef.cost})` : "未選択"} §f| §d社会制度: ${civicDef ? `${civicDef.label} (${Math.floor(civicState.progress)}/${civicDef.cost})` : "未選択"}`);
+    lines.push(tr(`§a研究: ${techDef ? `${techDef.label} (${Math.floor(techState.progress)}/${techDef.cost})` : "未選択"} §f| §d社会制度: ${civicDef ? `${civicDef.label} (${Math.floor(civicState.progress)}/${civicDef.cost})` : "未選択"}`, `§aResearch: ${techDef ? `${techDef.label} (${Math.floor(techState.progress)}/${techDef.cost})` : "None"} §f| §dCivic: ${civicDef ? `${civicDef.label} (${Math.floor(civicState.progress)}/${civicDef.cost})` : "None"}`));
     const completedTech = techState.completed.map((id) => getDefinition("technology", id)?.label ?? id);
     const completedCivic = civicState.completed.map((id) => getDefinition("civic", id)?.label ?? id);
-    lines.push(`§7  取得済み技術: ${completedTech.length ? completedTech.join("、") : "なし"}`);
-    lines.push(`§7  取得済み社会制度: ${completedCivic.length ? completedCivic.join("、") : "なし"}`);
+    lines.push(tr(`§7  取得済み技術: ${completedTech.length ? completedTech.join("、") : "なし"}`, `§7  Technologies acquired: ${completedTech.length ? completedTech.join(", ") : "None"}`));
+    lines.push(tr(`§7  取得済み社会制度: ${completedCivic.length ? completedCivic.join("、") : "なし"}`, `§7  Civics acquired: ${completedCivic.length ? completedCivic.join(", ") : "None"}`));
 
     // 都市(先に集計しておき、宗教セクションの総信仰力計算にも使う)
     const cityEntries = [];
@@ -1336,34 +1349,34 @@ async function openDebugCivDetailMenu(realPlayer, civId) {
 
     // 宗教
     if (hasFoundedReligion(handle)) {
-        lines.push(`§d[Religion] 創始した宗教: 【${getReligionName(handle)}】 §f(総信仰力: ${Math.floor(getTotalCivFaith(cityEntries))})`);
+        lines.push(tr(`§d[Religion] 創始した宗教: 【${getReligionName(handle)}】 §f(総信仰力: ${Math.floor(getTotalCivFaith(cityEntries))})`, `§d[Religion] Founded religion: [${getReligionName(handle)}] §f(Total faith: ${Math.floor(getTotalCivFaith(cityEntries))})`));
     } else {
-        lines.push(`§7宗教: 未創始`);
+        lines.push(tr(`§7宗教: 未創始`, `§7Religion: Not founded`));
     }
 
     // 都市
-    lines.push(`\n§6[City] 都市 (${cityEntries.length}件):`);
+    lines.push(tr(`\n§6[City] 都市 (${cityEntries.length}件):`, `\n§6[City] Cities (${cityEntries.length}):`));
     if (cityEntries.length === 0) {
-        lines.push("§7  なし");
+        lines.push(tr("§7  なし", "§7  None"));
     } else {
         for (const { key, tile } of cityEntries) {
             const city = tile.city;
             const yields = getCityCurrentYields(key, tiles);
             const prodText = city.production
                 ? `${PRODUCTION_DEFS[city.production.id]?.label ?? city.production.id} (${Math.floor(city.production.progress)}/${city.production.cost})`
-                : "なし";
+                : tr("なし", "None");
             const districtText = city.districtConstruction
                 ? `${getDistrictDef(city.districtConstruction.id)?.label ?? city.districtConstruction.id} (${Math.floor(city.districtConstruction.progress)}/${city.districtConstruction.cost})`
-                : "なし";
-            lines.push(`§f  ${city.isCapital ? "[首都]" : "[都市]"} ${city.name} (${key}) §7- 人口:${city.population}/住宅:${city.housing}`);
-            lines.push(`§7    産出: [Food]${yields.food} [Prod]${yields.production} [Faith]${yields.faith ?? 0} [Iron]${yields.iron ?? 0} [Science]${yields.science ?? 0} [Gold]${yields.gold ?? 0} §7| 生産中: ${prodText} §7| 区域建設中: ${districtText}`);
+                : tr("なし", "None");
+            lines.push(tr(`§f  ${city.isCapital ? "[首都]" : "[都市]"} ${city.name} (${key}) §7- 人口:${city.population}/住宅:${city.housing}`, `§f  ${city.isCapital ? "[Capital]" : "[City]"} ${city.name} (${key}) §7- Pop:${city.population}/Housing:${city.housing}`));
+            lines.push(tr(`§7    産出: [Food]${yields.food} [Prod]${yields.production} [Faith]${yields.faith ?? 0} [Iron]${yields.iron ?? 0} [Science]${yields.science ?? 0} [Gold]${yields.gold ?? 0} §7| 生産中: ${prodText} §7| 区域建設中: ${districtText}`, `§7    Yield: [Food]${yields.food} [Prod]${yields.production} [Faith]${yields.faith ?? 0} [Iron]${yields.iron ?? 0} [Science]${yields.science ?? 0} [Gold]${yields.gold ?? 0} §7| Producing: ${prodText} §7| District: ${districtText}`));
             if ((yields.gold ?? 0) > 0) {
-                lines.push(`§7    ゴールド内訳: ${formatGoldBreakdownText(getCityGoldBreakdown(key, tiles))}`);
+                lines.push(tr(`§7    ゴールド内訳: ${formatGoldBreakdownText(getCityGoldBreakdown(key, tiles))}`, `§7    Gold breakdown: ${formatGoldBreakdownText(getCityGoldBreakdown(key, tiles))}`));
             }
             // 💡 電力(§24)。発電所からの受給がある、またはこの都市が工場を持つ場合のみ表示。
             if ((city.powerReceived ?? 0) > 0 || city.factory) {
-                const sources = (city.powerSources ?? []).map(s => `${s.plantLabel}@${s.fromCityName} +${s.amount}`).join("、");
-                lines.push(`§7    電力受給: ${city.powerReceived ?? 0}${sources ? ` (${sources})` : " (供給なし)"}`);
+                const sources = (city.powerSources ?? []).map(s => `${s.plantLabel}@${s.fromCityName} +${s.amount}`).join(tr("、", ", "));
+                lines.push(tr(`§7    電力受給: ${city.powerReceived ?? 0}${sources ? ` (${sources})` : " (供給なし)"}`, `§7    Power received: ${city.powerReceived ?? 0}${sources ? ` (${sources})` : " (no supply)"}`));
             }
 
             // 💡 この都市の宗教的圧力の内訳(通常のメニューの都市詳細と同じ表示。§18参照)。
@@ -1376,14 +1389,14 @@ async function openDebugCivDetailMenu(realPlayer, civId) {
                 for (const pressureCivId of sortedCivIds) {
                     const pressure = pressures[pressureCivId] ?? 0;
                     if (pressure <= 0) continue;
-                    const religionName = getReligionName(getCivStorageHandle(pressureCivId)) ?? "無名の宗教";
+                    const religionName = getReligionName(getCivStorageHandle(pressureCivId)) ?? tr("無名の宗教", "Nameless Religion");
                     const percent = (pressure / totalPressure) * 100;
                     const followerCount = Math.floor(followers[pressureCivId] ?? 0);
                     const dominantMark = pressureCivId === dominantCivId ? "§a[Dominant]§7 " : "";
-                    lines.push(`§7    宗教的圧力: ${dominantMark}【${religionName}】(${resolveCivName(pressureCivId) ?? pressureCivId}) 圧力:${Math.floor(pressure)} (${percent.toFixed(1)}%) 信仰者:${followerCount}人`);
+                    lines.push(tr(`§7    宗教的圧力: ${dominantMark}【${religionName}】(${resolveCivName(pressureCivId) ?? pressureCivId}) 圧力:${Math.floor(pressure)} (${percent.toFixed(1)}%) 信仰者:${followerCount}人`, `§7    Religious pressure: ${dominantMark}[${religionName}](${resolveCivName(pressureCivId) ?? pressureCivId}) Pressure:${Math.floor(pressure)} (${percent.toFixed(1)}%) Followers:${followerCount}`));
                 }
             } else {
-                lines.push(`§7    宗教的圧力: なし`);
+                lines.push(tr(`§7    宗教的圧力: なし`, `§7    Religious pressure: None`));
             }
         }
     }
@@ -1394,27 +1407,27 @@ async function openDebugCivDetailMenu(realPlayer, civId) {
         const t = tiles[key];
         if (t.combatUnit?.ownerId === civId) unitEntries.push({ key, unit: t.combatUnit });
     }
-    lines.push(`\n§6[Combat] 戦闘ユニット (${unitEntries.length}件):`);
+    lines.push(tr(`\n§6[Combat] 戦闘ユニット (${unitEntries.length}件):`, `\n§6[Combat] Combat units (${unitEntries.length}):`));
     if (unitEntries.length === 0) {
-        lines.push("§7  なし");
+        lines.push(tr("§7  なし", "§7  None"));
     } else {
         for (const { key, unit } of unitEntries) {
             const strengthText = isRangedUnit(unit)
-                ? `遠距離${getEffectiveRangedStrength(unit)}/近距離${getEffectiveCombatStrength(unit)}`
+                ? tr(`遠距離${getEffectiveRangedStrength(unit)}/近距離${getEffectiveCombatStrength(unit)}`, `Ranged ${getEffectiveRangedStrength(unit)} / Melee ${getEffectiveCombatStrength(unit)}`)
                 : `${getEffectiveCombatStrength(unit)}`;
-            lines.push(`§f  ${unit.label ?? unit.id} (${key}) §7- HP:${Math.max(0, Math.round(unit.hp ?? 0))}/${unit.maxHp ?? 100} 戦闘力:${strengthText} 移動:${unit.movementRemaining ?? unit.movement ?? 0}/${unit.movement ?? 0}`);
+            lines.push(tr(`§f  ${unit.label ?? unit.id} (${key}) §7- HP:${Math.max(0, Math.round(unit.hp ?? 0))}/${unit.maxHp ?? 100} 戦闘力:${strengthText} 移動:${unit.movementRemaining ?? unit.movement ?? 0}/${unit.movement ?? 0}`, `§f  ${unit.label ?? unit.id} (${key}) §7- HP:${Math.max(0, Math.round(unit.hp ?? 0))}/${unit.maxHp ?? 100} Strength:${strengthText} Move:${unit.movementRemaining ?? unit.movement ?? 0}/${unit.movement ?? 0}`));
         }
     }
 
     // 外交関係
     const otherCivIds = (Array.isArray(turn?.playerOrder) ? turn.playerOrder : []).filter((id) => id !== civId);
-    lines.push(`\n§6[Diplomacy] 外交関係:`);
+    lines.push(tr(`\n§6[Diplomacy] 外交関係:`, `\n§6[Diplomacy] Relations:`));
     if (otherCivIds.length === 0) {
-        lines.push("§7  他に参加国家がいません");
+        lines.push(tr("§7  他に参加国家がいません", "§7  No other participating civs"));
     } else {
         for (const otherId of otherCivIds) {
             const rel = getRelation(handle, otherId);
-            const relLabel = rel === "alliance" ? "§b同盟" : rel === "pact" ? "§a不可侵条約" : rel === "war" ? "§4戦争中" : "§7関係なし";
+            const relLabel = rel === "alliance" ? tr("§b同盟", "§bAlliance") : rel === "pact" ? tr("§a不可侵条約", "§aNon-Aggression Pact") : rel === "war" ? tr("§4戦争中", "§4At war") : tr("§7関係なし", "§7No relationship");
             lines.push(`§f  ${resolveCivName(otherId) ?? otherId}: ${relLabel}`);
         }
     }
@@ -1422,8 +1435,8 @@ async function openDebugCivDetailMenu(realPlayer, civId) {
     const form = new ActionFormData()
         .title(`[Intel] ${handle.name}`)
         .body(lines.join("\n"))
-        .button("§6[Debug] 資源・ゴールドを編集する")
-        .button("戻る");
+        .button(tr("§6[Debug] 資源・ゴールドを編集する", "§6[Debug] Edit resources/gold"))
+        .button(tr("戻る", "Back"));
     const res = await form.show(realPlayer);
     if (!res.canceled && res.selection === 0) {
         await openDebugResourceEditMenu(realPlayer, civId, async () => await openDebugCivDetailMenu(realPlayer, civId));
@@ -1441,22 +1454,22 @@ async function openDebugResourceCivMenu(realPlayer) {
     const turn = getTurnState();
     const civIds = Array.isArray(turn?.playerOrder) ? turn.playerOrder : [];
     if (civIds.length === 0) {
-        realPlayer.sendMessage("§7参加している国家がいません。");
+        sendLocalized(realPlayer, tr("§7参加している国家がいません。", "§7No civs are participating."));
         await openMainMenu(realPlayer);
         return;
     }
 
     const items = civIds.map((civId) => {
         const virtualCiv = getVirtualCivById(civId);
-        const typeTag = virtualCiv?.isBot ? "§7(Bot)" : virtualCiv ? "§7(テスト国家)" : "§7(プレイヤー)";
+        const typeTag = virtualCiv?.isBot ? "§7(Bot)" : virtualCiv ? tr("§7(テスト国家)", "§7(test civ)") : tr("§7(プレイヤー)", "§7(player)");
         const gold = getCivStorageHandle(civId)?.getDynamicProperty?.("strategic_gold") ?? 0;
         return { text: `${resolveCivName(civId) ?? civId} ${typeTag} §6[Gold]${gold}`, action: civId };
     });
 
     await showPaginatedMenu(
         realPlayer,
-        "[Debug] 資源・ゴールドを編集",
-        "§7在庫を編集する国家を選択してください。(OP専用のデバッグ機能です)",
+        tr("[Debug] 資源・ゴールドを編集", "[Debug] Edit Resources/Gold"),
+        tr("§7在庫を編集する国家を選択してください。(OP専用のデバッグ機能です)", "§7Choose a civ whose stock to edit. (OP-only debug feature)"),
         items,
         async (civId) => await openDebugResourceEditMenu(realPlayer, civId, async () => await openDebugResourceCivMenu(realPlayer)),
         async () => await openMainMenu(realPlayer),
@@ -1476,7 +1489,7 @@ async function openDebugResourceCivMenu(realPlayer) {
 async function openDebugResourceEditMenu(realPlayer, civId, back) {
     const handle = getCivStorageHandle(civId);
     if (!handle) {
-        realPlayer.sendMessage("§cこの国家の情報を取得できませんでした。(オフラインの人間プレイヤーの可能性があります)");
+        sendLocalized(realPlayer, tr("§cこの国家の情報を取得できませんでした。(オフラインの人間プレイヤーの可能性があります)", "§cCould not get this civ's info. (It may be an offline human player)"));
         await back();
         return;
     }
@@ -1486,13 +1499,13 @@ async function openDebugResourceEditMenu(realPlayer, civId, back) {
     //    他は「在庫の個数」なので0未満には落とさない。
     const fields = [
         ...STRATEGIC_RESOURCES.map((r) => ({ prop: r.prop, label: r.label, allowNegative: r.key === "gold" })),
-        { prop: "strategic_co2", label: "累計CO2排出量", allowNegative: false },
+        { prop: "strategic_co2", label: tr("累計CO2排出量", "Total CO2 emissions"), allowNegative: false },
     ];
 
     // 💡 ModalFormDataには説明文(body)を置けないため、対象国家名はタイトルに入れておく。
-    const form = new ModalFormData().title(`§c[Debug] 資源編集: ${handle.name}`);
+    const form = new ModalFormData().title(tr(`§c[Debug] 資源編集: ${handle.name}`, `§c[Debug] Edit Resources: ${handle.name}`));
     for (const f of fields) {
-        form.textField(`${f.label} (${f.prop})`, "例: 10", { defaultValue: String(handle.getDynamicProperty?.(f.prop) ?? 0) });
+        form.textField(`${f.label} (${f.prop})`, tr("例: 10", "e.g. 10"), { defaultValue: String(handle.getDynamicProperty?.(f.prop) ?? 0) });
     }
 
     const res = await form.show(realPlayer);
@@ -1513,9 +1526,9 @@ async function openDebugResourceEditMenu(realPlayer, civId, back) {
         changes.push(`${f.label}: ${current} → ${next}`);
     });
 
-    realPlayer.sendMessage(changes.length
-        ? `§a【${handle.name}】の在庫を更新しました。 §7(${changes.join(" / ")})`
-        : `§7【${handle.name}】の在庫に変更はありませんでした。`);
+    sendLocalized(realPlayer, changes.length
+        ? tr(`§a【${handle.name}】の在庫を更新しました。 §7(${changes.join(" / ")})`, `§aUpdated the stock of [${handle.name}]. §7(${changes.join(" / ")})`)
+        : tr(`§7【${handle.name}】の在庫に変更はありませんでした。`, `§7No changes to the stock of [${handle.name}].`));
     await back();
 }
 
@@ -1527,31 +1540,31 @@ async function openDebugResourceEditMenu(realPlayer, civId, back) {
  */
 async function openDebugTileMenu(realPlayer, tx, tz) {
     const tile = getTile(tx, tz);
-    if (!tile) { realPlayer.sendMessage("§cこのマスの情報が取得できません。"); await openMainMenu(realPlayer); return; }
+    if (!tile) { sendLocalized(realPlayer, tr("§cこのマスの情報が取得できません。", "§cCould not get this tile's info.")); await openMainMenu(realPlayer); return; }
 
     const body = [
-        `§7座標: (${tx}, ${tz})`,
-        `§7地形: ${TERRAIN_TYPES[tile.type]?.label ?? tile.type} §7| 資源: ${tile.resource ? (RESOURCE_TYPES[tile.resource]?.label ?? tile.resource) : "なし"}${isLuxuryResource(tile.resource) ? ` §6[Gold]x${GOLD_PER_LUXURY_RESOURCE}§7(労働時)` : ""}`,
-        `§7基礎産出量: [Food]x${tile.foodYield ?? 0} [Prod]x${tile.productionYield ?? 0}`,
-        `§7所有者: ${tile.ownerName ?? "未所有"}`,
-        `§7都市: ${tile.city ? tile.city.name : "なし"} §7| 施設: ${tile.facility?.label ?? "なし"} §7| 区域: ${tile.district?.label ?? (tile.underDistrictConstruction ? "建設中" : "なし")}`,
-        `§7戦闘ユニット: ${tile.combatUnit?.label ?? "なし"} §7| 宗教ユニット: ${tile.religiousUnit?.label ?? "なし"}`,
+        tr(`§7座標: (${tx}, ${tz})`, `§7Coords: (${tx}, ${tz})`),
+        tr(`§7地形: ${TERRAIN_TYPES[tile.type]?.label ?? tile.type} §7| 資源: ${tile.resource ? (RESOURCE_TYPES[tile.resource]?.label ?? tile.resource) : "なし"}${isLuxuryResource(tile.resource) ? ` §6[Gold]x${GOLD_PER_LUXURY_RESOURCE}§7(労働時)` : ""}`, `§7Terrain: ${TERRAIN_TYPES[tile.type]?.label ?? tile.type} §7| Resource: ${tile.resource ? (RESOURCE_TYPES[tile.resource]?.label ?? tile.resource) : "None"}${isLuxuryResource(tile.resource) ? ` §6[Gold]x${GOLD_PER_LUXURY_RESOURCE}§7(when worked)` : ""}`),
+        tr(`§7基礎産出量: [Food]x${tile.foodYield ?? 0} [Prod]x${tile.productionYield ?? 0}`, `§7Base yield: [Food]x${tile.foodYield ?? 0} [Prod]x${tile.productionYield ?? 0}`),
+        tr(`§7所有者: ${tile.ownerName ?? "未所有"}`, `§7Owner: ${tile.ownerName ?? "Unowned"}`),
+        tr(`§7都市: ${tile.city ? tile.city.name : "なし"} §7| 施設: ${tile.facility?.label ?? "なし"} §7| 区域: ${tile.district?.label ?? (tile.underDistrictConstruction ? "建設中" : "なし")}`, `§7City: ${tile.city ? tile.city.name : "None"} §7| Facility: ${tile.facility?.label ?? "None"} §7| District: ${tile.district?.label ?? (tile.underDistrictConstruction ? "Under construction" : "None")}`),
+        tr(`§7戦闘ユニット: ${tile.combatUnit?.label ?? "なし"} §7| 宗教ユニット: ${tile.religiousUnit?.label ?? "なし"}`, `§7Combat unit: ${tile.combatUnit?.label ?? "None"} §7| Religious unit: ${tile.religiousUnit?.label ?? "None"}`),
     ];
 
     const buttons = [
-        { text: "§f[Map] 地形・資源・基礎産出量を編集", action: "terrain" },
-        { text: "§f[Owner] 所有者を編集", action: "owner" },
+        { text: tr("§f[Map] 地形・資源・基礎産出量を編集", "§f[Map] Edit terrain/resource/base yield"), action: "terrain" },
+        { text: tr("§f[Owner] 所有者を編集", "§f[Owner] Edit owner"), action: "owner" },
     ];
-    if (tile.city) buttons.push({ text: "§6[City] 都市を編集", action: "city" });
-    if (tile.ownerId) buttons.push({ text: "§a[Science] 研究/社会制度を編集", action: "progress" });
-    buttons.push({ text: "§7[Facility] 施設を編集", action: "facility" });
-    buttons.push({ text: "§5[District] 区域を編集", action: "district" });
-    buttons.push({ text: "§c[Combat] 戦闘ユニットを編集", action: "combatunit" });
-    buttons.push({ text: "§d[Faith] 宗教ユニットを編集", action: "religiousunit" });
-    if (tile.city) buttons.push({ text: "§d[Religion] 宗教的圧力を編集", action: "pressure" });
-    buttons.push({ text: "戻る", action: "back" });
+    if (tile.city) buttons.push({ text: tr("§6[City] 都市を編集", "§6[City] Edit city"), action: "city" });
+    if (tile.ownerId) buttons.push({ text: tr("§a[Science] 研究/社会制度を編集", "§a[Science] Edit technologies/civics"), action: "progress" });
+    buttons.push({ text: tr("§7[Facility] 施設を編集", "§7[Facility] Edit facility"), action: "facility" });
+    buttons.push({ text: tr("§5[District] 区域を編集", "§5[District] Edit district"), action: "district" });
+    buttons.push({ text: tr("§c[Combat] 戦闘ユニットを編集", "§c[Combat] Edit combat unit"), action: "combatunit" });
+    buttons.push({ text: tr("§d[Faith] 宗教ユニットを編集", "§d[Faith] Edit religious unit"), action: "religiousunit" });
+    if (tile.city) buttons.push({ text: tr("§d[Religion] 宗教的圧力を編集", "§d[Religion] Edit religious pressure"), action: "pressure" });
+    buttons.push({ text: tr("戻る", "Back"), action: "back" });
 
-    const form = new ActionFormData().title("§c[Debug] デバッグ: マス編集").body(body.join("\n"));
+    const form = new ActionFormData().title(tr("§c[Debug] デバッグ: マス編集", "§c[Debug] Debug: Edit Tile")).body(body.join("\n"));
     for (const b of buttons) form.button(b.text);
     const res = await form.show(realPlayer);
     if (res.canceled || res.selection === undefined) { await openMainMenu(realPlayer); return; }
@@ -1577,11 +1590,11 @@ async function openDebugProgressCategoryMenu(realPlayer, tx, tz) {
     if (!tile?.ownerId) { await openDebugTileMenu(realPlayer, tx, tz); return; }
 
     const form = new ActionFormData()
-        .title("§c[Debug] 研究/社会制度を編集")
-        .body(`§7対象国家: §f${resolveCivName(tile.ownerId) ?? tile.ownerId}`);
-    form.button("§a[Science] 技術ツリー");
-    form.button("§d[Culture] 社会制度ツリー");
-    form.button("戻る");
+        .title(tr("§c[Debug] 研究/社会制度を編集", "§c[Debug] Edit Technologies/Civics"))
+        .body(tr(`§7対象国家: §f${resolveCivName(tile.ownerId) ?? tile.ownerId}`, `§7Target civ: §f${resolveCivName(tile.ownerId) ?? tile.ownerId}`));
+    form.button(tr("§a[Science] 技術ツリー", "§a[Science] Technology tree"));
+    form.button(tr("§d[Culture] 社会制度ツリー", "§d[Culture] Civic tree"));
+    form.button(tr("戻る", "Back"));
     const res = await form.show(realPlayer);
     if (res.canceled || res.selection === undefined || res.selection === 2) { await openDebugTileMenu(realPlayer, tx, tz); return; }
 
@@ -1595,20 +1608,20 @@ async function openDebugProgressCategoryMenu(realPlayer, tx, tz) {
  */
 async function openDebugProgressMenu(realPlayer, tx, tz, ownerId, kind) {
     const handle = getCivStorageHandle(ownerId);
-    if (!handle) { realPlayer.sendMessage("§cこの国家の情報を取得できませんでした。(オフラインの人間プレイヤーの可能性があります)"); await openDebugTileMenu(realPlayer, tx, tz); return; }
+    if (!handle) { sendLocalized(realPlayer, tr("§cこの国家の情報を取得できませんでした。(オフラインの人間プレイヤーの可能性があります)", "§cCould not get this civ's info. (It may be an offline human player)")); await openDebugTileMenu(realPlayer, tx, tz); return; }
 
     const state = getProgressState(handle, kind);
     const defs = getDefinitions(kind);
     const items = Object.keys(defs).map((id) => {
         const done = state.completed.includes(id);
         const active = state.activeId === id;
-        const tag = done ? "§a[Done]" : active ? "§e[進行中]" : "§7[未取得]";
+        const tag = done ? "§a[Done]" : active ? tr("§e[進行中]", "§e[In progress]") : tr("§7[未取得]", "§7[Not acquired]");
         return { text: `${tag} ${defs[id].label}`, action: id };
     });
 
     await showPaginatedMenu(
-        realPlayer, `[Debug] ${getKindLabel(kind)}ツリーを直接編集`,
-        `§7対象国家: §f${resolveCivName(ownerId) ?? ownerId}\n§7タップで取得済み⇔未取得を切り替えます(前提条件は無視されます)。`,
+        realPlayer, tr(`[Debug] ${getKindLabel(kind)}ツリーを直接編集`, `[Debug] Edit ${getKindLabel(kind)} Tree Directly`),
+        tr(`§7対象国家: §f${resolveCivName(ownerId) ?? ownerId}\n§7タップで取得済み⇔未取得を切り替えます(前提条件は無視されます)。`, `§7Target civ: §f${resolveCivName(ownerId) ?? ownerId}\n§7Tap to toggle acquired/not acquired (prerequisites are ignored).`),
         items,
         async (id) => {
             const nowDone = state.completed.includes(id);
@@ -1619,7 +1632,7 @@ async function openDebugProgressMenu(realPlayer, tx, tz, ownerId, kind) {
                 if (state.activeId === id) { state.activeId = null; state.progress = 0; }
             }
             saveProgressState(handle, kind, state);
-            realPlayer.sendMessage(`§a【${defs[id].label}】を${nowDone ? "未取得に戻しました" : "取得済みにしました"}。`);
+            sendLocalized(realPlayer, tr(`§a【${defs[id].label}】を${nowDone ? "未取得に戻しました" : "取得済みにしました"}。`, `§a[${defs[id].label}] ${nowDone ? "set back to not acquired" : "marked as acquired"}.`));
             await openDebugProgressMenu(realPlayer, tx, tz, ownerId, kind);
         },
         async () => await openDebugProgressCategoryMenu(realPlayer, tx, tz),
@@ -1635,15 +1648,15 @@ async function openDebugTerrainMenu(realPlayer, tx, tz) {
     const terrainIds = Object.keys(TERRAIN_TYPES);
     const terrainLabels = terrainIds.map(id => TERRAIN_TYPES[id].label);
     const resourceIds = ["none", ...Object.keys(RESOURCE_TYPES)];
-    const resourceLabels = ["なし", ...Object.keys(RESOURCE_TYPES).map(id => RESOURCE_TYPES[id].label)];
+    const resourceLabels = [tr("なし", "None"), ...Object.keys(RESOURCE_TYPES).map(id => RESOURCE_TYPES[id].label)];
 
     const form = new ModalFormData()
-        .title("[Map] 地形・資源・基礎産出量を編集")
-        .dropdown("地形タイプ", terrainLabels, { defaultValueIndex: Math.max(0, terrainIds.indexOf(tile.type)) })
-        .dropdown("資源", resourceLabels, { defaultValueIndex: Math.max(0, resourceIds.indexOf(tile.resource ?? "none")) })
-        .textField("基礎食料産出量 (foodYield)", "例: 3", { defaultValue: String(tile.foodYield ?? 0) })
-        .textField("基礎生産力産出量 (productionYield)", "例: 2", { defaultValue: String(tile.productionYield ?? 0) })
-        .toggle("伐採済み扱いにする (isChopped)", { defaultValue: !!tile.isChopped });
+        .title(tr("[Map] 地形・資源・基礎産出量を編集", "[Map] Edit Terrain/Resource/Base Yield"))
+        .dropdown(tr("地形タイプ", "Terrain type"), terrainLabels, { defaultValueIndex: Math.max(0, terrainIds.indexOf(tile.type)) })
+        .dropdown(tr("資源", "Resource"), resourceLabels, { defaultValueIndex: Math.max(0, resourceIds.indexOf(tile.resource ?? "none")) })
+        .textField(tr("基礎食料産出量 (foodYield)", "Base food yield (foodYield)"), tr("例: 3", "e.g. 3"), { defaultValue: String(tile.foodYield ?? 0) })
+        .textField(tr("基礎生産力産出量 (productionYield)", "Base production yield (productionYield)"), tr("例: 2", "e.g. 2"), { defaultValue: String(tile.productionYield ?? 0) })
+        .toggle(tr("伐採済み扱いにする (isChopped)", "Treat as chopped (isChopped)"), { defaultValue: !!tile.isChopped });
 
     const res = await form.show(realPlayer);
     if (res.canceled) { await openDebugTileMenu(realPlayer, tx, tz); return; }
@@ -1657,7 +1670,7 @@ async function openDebugTerrainMenu(realPlayer, tx, tz) {
     tile.isChopped = !!chopped;
 
     setTiles(tiles);
-    realPlayer.sendMessage(`§a(${tx}, ${tz}) の地形・資源・基礎産出量を更新しました。`);
+    sendLocalized(realPlayer, tr(`§a(${tx}, ${tz}) の地形・資源・基礎産出量を更新しました。`, `§aUpdated terrain/resource/base yield of (${tx}, ${tz}).`));
     await openDebugTileMenu(realPlayer, tx, tz);
 }
 
@@ -1670,10 +1683,10 @@ async function openDebugOwnerMenu(realPlayer, tx, tz) {
     const civIds = Array.isArray(turn.playerOrder) ? turn.playerOrder : [];
 
     const buttons = civIds.map(civId => ({ text: `${tile.ownerId === civId ? "§a> " : "§f"}${resolveCivName(civId) ?? civId}`, civId }));
-    buttons.push({ text: `${!tile.ownerId ? "§a> " : "§7"}未所有にする`, civId: "__none__" });
-    buttons.push({ text: "戻る", civId: "__back__" });
+    buttons.push({ text: tr(`${!tile.ownerId ? "§a> " : "§7"}未所有にする`, `${!tile.ownerId ? "§a> " : "§7"}Make unowned`), civId: "__none__" });
+    buttons.push({ text: tr("戻る", "Back"), civId: "__back__" });
 
-    const form = new ActionFormData().title("[Owner] 所有者を編集").body(`§7現在の所有者: ${tile.ownerName ?? "未所有"}`);
+    const form = new ActionFormData().title(tr("[Owner] 所有者を編集", "[Owner] Edit Owner")).body(tr(`§7現在の所有者: ${tile.ownerName ?? "未所有"}`, `§7Current owner: ${tile.ownerName ?? "Unowned"}`));
     for (const b of buttons) form.button(b.text);
     const res = await form.show(realPlayer);
     if (res.canceled || res.selection === undefined) { await openDebugTileMenu(realPlayer, tx, tz); return; }
@@ -1689,7 +1702,7 @@ async function openDebugOwnerMenu(realPlayer, tx, tz) {
         tile.ownerName = resolveCivName(picked.civId) ?? picked.civId;
     }
     setTiles(tiles);
-    realPlayer.sendMessage(`§a(${tx}, ${tz}) の所有者を更新しました。`);
+    sendLocalized(realPlayer, tr(`§a(${tx}, ${tz}) の所有者を更新しました。`, `§aUpdated the owner of (${tx}, ${tz}).`));
     await openDebugTileMenu(realPlayer, tx, tz);
 }
 
@@ -1703,19 +1716,19 @@ async function openDebugCityMenu(realPlayer, tx, tz) {
     const wasTradingActive = city.tradingPost?.status === "active";
 
     const form = new ModalFormData()
-        .title("[City] 都市を編集")
-        .textField("都市名", "都市名", { defaultValue: city.name ?? "" })
-        .textField("人口 (population)", "例: 4", { defaultValue: String(city.population ?? 1) })
-        .textField("住宅上限 (housing)", "例: 5", { defaultValue: String(city.housing ?? 2) })
-        .textField("労働者数 (workers)", "例: 2", { defaultValue: String(getWorkerCount(city)) })
-        .textField("貯留食料 (foodStorage)", "例: 0", { defaultValue: String(city.foodStorage ?? 0) })
-        .textField("貯留信仰力 (faithStorage)", "例: 0", { defaultValue: String(city.faithStorage ?? 0) })
-        .textField("保有ミサイル数 (missiles)", "例: 0", { defaultValue: String(city.missiles ?? 0) })
-        .toggle("首都にする (isCapital)", { defaultValue: wasCapital })
-        .toggle("穀物庫 (granary)", { defaultValue: !!city.granary })
-        .toggle("オベリスク (obelisk)", { defaultValue: !!city.obelisk })
-        .toggle("社 (shrine)", { defaultValue: !!city.shrine })
-        .toggle("交易所を稼働させる (tradingPost)", { defaultValue: wasTradingActive });
+        .title(tr("[City] 都市を編集", "[City] Edit City"))
+        .textField(tr("都市名", "City name"), tr("都市名", "City name"), { defaultValue: city.name ?? "" })
+        .textField(tr("人口 (population)", "Population (population)"), tr("例: 4", "e.g. 4"), { defaultValue: String(city.population ?? 1) })
+        .textField(tr("住宅上限 (housing)", "Housing limit (housing)"), tr("例: 5", "e.g. 5"), { defaultValue: String(city.housing ?? 2) })
+        .textField(tr("労働者数 (workers)", "Workers (workers)"), tr("例: 2", "e.g. 2"), { defaultValue: String(getWorkerCount(city)) })
+        .textField(tr("貯留食料 (foodStorage)", "Stored food (foodStorage)"), tr("例: 0", "e.g. 0"), { defaultValue: String(city.foodStorage ?? 0) })
+        .textField(tr("貯留信仰力 (faithStorage)", "Stored faith (faithStorage)"), tr("例: 0", "e.g. 0"), { defaultValue: String(city.faithStorage ?? 0) })
+        .textField(tr("保有ミサイル数 (missiles)", "Missiles (missiles)"), tr("例: 0", "e.g. 0"), { defaultValue: String(city.missiles ?? 0) })
+        .toggle(tr("首都にする (isCapital)", "Make capital (isCapital)"), { defaultValue: wasCapital })
+        .toggle(tr("穀物庫 (granary)", "Granary (granary)"), { defaultValue: !!city.granary })
+        .toggle(tr("オベリスク (obelisk)", "Obelisk (obelisk)"), { defaultValue: !!city.obelisk })
+        .toggle(tr("社 (shrine)", "Shrine (shrine)"), { defaultValue: !!city.shrine })
+        .toggle(tr("交易所を稼働させる (tradingPost)", "Activate trading post (tradingPost)"), { defaultValue: wasTradingActive });
 
     const res = await form.show(realPlayer);
     if (res.canceled) { await openDebugTileMenu(realPlayer, tx, tz); return; }
@@ -1755,7 +1768,7 @@ async function openDebugCityMenu(realPlayer, tx, tz) {
     }
 
     setTiles(tiles);
-    realPlayer.sendMessage(`§a【${city.name}】のデータを更新しました。`);
+    sendLocalized(realPlayer, tr(`§a【${city.name}】のデータを更新しました。`, `§aUpdated the data of [${city.name}].`));
     await openDebugTileMenu(realPlayer, tx, tz);
 }
 
@@ -1766,11 +1779,11 @@ async function openDebugFacilityMenu(realPlayer, tx, tz) {
     if (!tile) { await openMainMenu(realPlayer); return; }
 
     const facilityIds = getFacilityIds();
-    const buttons = facilityIds.map(id => ({ text: `${getFacilityDef(id)?.icon ?? ""} ${getFacilityDef(id)?.label ?? id}を設置する`, facilityId: id }));
-    if (tile.facility) buttons.push({ text: "§c施設を削除する", facilityId: "__remove__" });
-    buttons.push({ text: "戻る", facilityId: "__back__" });
+    const buttons = facilityIds.map(id => ({ text: tr(`${getFacilityDef(id)?.icon ?? ""} ${getFacilityDef(id)?.label ?? id}を設置する`, `Build ${getFacilityDef(id)?.icon ?? ""} ${getFacilityDef(id)?.label ?? id}`), facilityId: id }));
+    if (tile.facility) buttons.push({ text: tr("§c施設を削除する", "§cRemove facility"), facilityId: "__remove__" });
+    buttons.push({ text: tr("戻る", "Back"), facilityId: "__back__" });
 
-    const form = new ActionFormData().title("[Facility] 施設を編集").body(`§7現在: ${tile.facility?.label ?? "なし"}`);
+    const form = new ActionFormData().title(tr("[Facility] 施設を編集", "[Facility] Edit Facility")).body(tr(`§7現在: ${tile.facility?.label ?? "なし"}`, `§7Current: ${tile.facility?.label ?? "None"}`));
     for (const b of buttons) form.button(b.text);
     const res = await form.show(realPlayer);
     if (res.canceled || res.selection === undefined) { await openDebugTileMenu(realPlayer, tx, tz); return; }
@@ -1785,7 +1798,7 @@ async function openDebugFacilityMenu(realPlayer, tx, tz) {
         tile.facility = { id: picked.facilityId, label: def?.label ?? picked.facilityId, ownerId: tile.ownerId, ownerName: tile.ownerName };
     }
     setTiles(tiles);
-    realPlayer.sendMessage(`§a(${tx}, ${tz}) の施設を更新しました。`);
+    sendLocalized(realPlayer, tr(`§a(${tx}, ${tz}) の施設を更新しました。`, `§aUpdated the facility at (${tx}, ${tz}).`));
     await openDebugTileMenu(realPlayer, tx, tz);
 }
 
@@ -1796,11 +1809,11 @@ async function openDebugDistrictMenu(realPlayer, tx, tz) {
     if (!tile) { await openMainMenu(realPlayer); return; }
 
     const districtIds = getDistrictIds();
-    const buttons = districtIds.map(id => ({ text: `${getDistrictDef(id)?.icon ?? ""} ${getDistrictDef(id)?.label ?? id}を配置する`, districtId: id }));
-    if (tile.district || tile.underDistrictConstruction) buttons.push({ text: "§c区域を削除する", districtId: "__remove__" });
-    buttons.push({ text: "戻る", districtId: "__back__" });
+    const buttons = districtIds.map(id => ({ text: tr(`${getDistrictDef(id)?.icon ?? ""} ${getDistrictDef(id)?.label ?? id}を配置する`, `Place ${getDistrictDef(id)?.icon ?? ""} ${getDistrictDef(id)?.label ?? id}`), districtId: id }));
+    if (tile.district || tile.underDistrictConstruction) buttons.push({ text: tr("§c区域を削除する", "§cRemove district"), districtId: "__remove__" });
+    buttons.push({ text: tr("戻る", "Back"), districtId: "__back__" });
 
-    const form = new ActionFormData().title("[District] 区域を編集").body(`§7現在: ${tile.district?.label ?? (tile.underDistrictConstruction ? "建設中" : "なし")}`);
+    const form = new ActionFormData().title(tr("[District] 区域を編集", "[District] Edit District")).body(tr(`§7現在: ${tile.district?.label ?? (tile.underDistrictConstruction ? "建設中" : "なし")}`, `§7Current: ${tile.district?.label ?? (tile.underDistrictConstruction ? "Under construction" : "None")}`));
     for (const b of buttons) form.button(b.text);
     const res = await form.show(realPlayer);
     if (res.canceled || res.selection === undefined) { await openDebugTileMenu(realPlayer, tx, tz); return; }
@@ -1817,7 +1830,7 @@ async function openDebugDistrictMenu(realPlayer, tx, tz) {
         delete tile.underDistrictConstruction;
     }
     setTiles(tiles);
-    realPlayer.sendMessage(`§a(${tx}, ${tz}) の区域を更新しました。`);
+    sendLocalized(realPlayer, tr(`§a(${tx}, ${tz}) の区域を更新しました。`, `§aUpdated the district at (${tx}, ${tz}).`));
     await openDebugTileMenu(realPlayer, tx, tz);
 }
 
@@ -1828,12 +1841,12 @@ async function openDebugCombatUnitMenu(realPlayer, tx, tz) {
     if (!tile) { await openMainMenu(realPlayer); return; }
     const unit = tile.combatUnit;
 
-    const actionButtons = [{ text: unit ? "[Edit] 編集する" : "[Add] 配置する", act: "edit" }];
-    if (unit) actionButtons.push({ text: "§c削除する", act: "remove" });
-    actionButtons.push({ text: "戻る", act: "back" });
+    const actionButtons = [{ text: unit ? tr("[Edit] 編集する", "[Edit] Edit") : tr("[Add] 配置する", "[Add] Place"), act: "edit" }];
+    if (unit) actionButtons.push({ text: tr("§c削除する", "§cRemove"), act: "remove" });
+    actionButtons.push({ text: tr("戻る", "Back"), act: "back" });
 
-    const form = new ActionFormData().title("[Combat] 戦闘ユニットを編集")
-        .body(`§7現在: ${unit ? `${unit.label} (兵種:${unit.unitClass ? getUnitClassLabel(unit.unitClass) : "未分類"} HP:${Math.round(unit.hp ?? 0)}/${unit.maxHp ?? 100} 戦闘力:${unit.combatStrength ?? 0} 所有:${unit.ownerName})` : "なし"}`);
+    const form = new ActionFormData().title(tr("[Combat] 戦闘ユニットを編集", "[Combat] Edit Combat Unit"))
+        .body(tr(`§7現在: ${unit ? `${unit.label} (兵種:${unit.unitClass ? getUnitClassLabel(unit.unitClass) : "未分類"} HP:${Math.round(unit.hp ?? 0)}/${unit.maxHp ?? 100} 戦闘力:${unit.combatStrength ?? 0} 所有:${unit.ownerName})` : "なし"}`, `§7Current: ${unit ? `${unit.label} (Class:${unit.unitClass ? getUnitClassLabel(unit.unitClass) : "Unclassified"} HP:${Math.round(unit.hp ?? 0)}/${unit.maxHp ?? 100} Strength:${unit.combatStrength ?? 0} Owner:${unit.ownerName})` : "None"}`));
     for (const b of actionButtons) form.button(b.text);
     const res = await form.show(realPlayer);
     if (res.canceled || res.selection === undefined) { await openDebugTileMenu(realPlayer, tx, tz); return; }
@@ -1844,7 +1857,7 @@ async function openDebugCombatUnitMenu(realPlayer, tx, tz) {
         tile.combatUnit = null;
         setTiles(tiles);
         refreshUnitLabelAt(tx, tz);
-        realPlayer.sendMessage(`§a(${tx}, ${tz}) の戦闘ユニットを削除しました。`);
+        sendLocalized(realPlayer, tr(`§a(${tx}, ${tz}) の戦闘ユニットを削除しました。`, `§aRemoved the combat unit at (${tx}, ${tz}).`));
         await openDebugTileMenu(realPlayer, tx, tz);
         return;
     }
@@ -1858,22 +1871,22 @@ async function openDebugCombatUnitMenu(realPlayer, tx, tz) {
     //    近接系判定(isMeleeUnitClass)・防壁の被ダメージ倍率などの判定に使われる(§13参照)。
     //    先頭に「未分類」を挟み、デバッグ配置ユニットを兵種無しのままにもできるようにする。
     const classIds = ["", ...Object.keys(UNIT_CLASS_LABELS)];
-    const classLabels = classIds.map(id => id ? getUnitClassLabel(id) : "(未分類)");
+    const classLabels = classIds.map(id => id ? getUnitClassLabel(id) : tr("(未分類)", "(Unclassified)"));
 
     const modal = new ModalFormData()
-        .title("[Combat] 戦闘ユニットを配置/編集")
-        .textField("ラベル", "例: 戦士", { defaultValue: unit?.label ?? "戦士" })
-        .dropdown("所属国家", ownerNames.length ? ownerNames : ["(参加国家なし)"], { defaultValueIndex: Math.max(0, civIds.indexOf(ownerCivId)) })
-        .dropdown("兵科", ["陸軍", "海軍"], { defaultValueIndex: unit?.domain === "naval" ? 1 : 0 })
-        .dropdown("兵種 (unitClass)", classLabels, { defaultValueIndex: Math.max(0, classIds.indexOf(unit?.unitClass ?? "")) })
-        .textField("HP", "例: 100", { defaultValue: String(unit?.hp ?? 100) })
-        .textField("最大HP (maxHp)", "例: 100", { defaultValue: String(unit?.maxHp ?? 100) })
-        .textField("戦闘力 (combatStrength)", "例: 20", { defaultValue: String(unit?.combatStrength ?? 20) })
-        .textField("遠距離戦闘力 (rangedCombatStrength、空欄なら近距離専用ユニット扱い)", "例: 20", { defaultValue: unit?.rangedCombatStrength !== undefined ? String(unit.rangedCombatStrength) : "" })
-        .textField("近距離戦闘力 (meleeCombatStrength、空欄なら戦闘力と同じ)", "例: 15", { defaultValue: unit?.meleeCombatStrength !== undefined ? String(unit.meleeCombatStrength) : "" })
-        .textField("移動力 (movement)", "例: 1", { defaultValue: String(unit?.movement ?? 1) })
-        .textField("残り移動力 (movementRemaining)", "例: 1", { defaultValue: String(unit?.movementRemaining ?? unit?.movement ?? 1) })
-        .textField("攻撃距離 (attackRange)", "例: 1", { defaultValue: String(unit?.attackRange ?? 1) });
+        .title(tr("[Combat] 戦闘ユニットを配置/編集", "[Combat] Place/Edit Combat Unit"))
+        .textField(tr("ラベル", "Label"), tr("例: 戦士", "e.g. Warrior"), { defaultValue: unit?.label ?? tr("戦士", "Warrior") })
+        .dropdown(tr("所属国家", "Owner civ"), ownerNames.length ? ownerNames : [tr("(参加国家なし)", "(no participating civs)")], { defaultValueIndex: Math.max(0, civIds.indexOf(ownerCivId)) })
+        .dropdown(tr("兵科", "Branch"), [tr("陸軍", "Land"), tr("海軍", "Naval")], { defaultValueIndex: unit?.domain === "naval" ? 1 : 0 })
+        .dropdown(tr("兵種 (unitClass)", "Unit class (unitClass)"), classLabels, { defaultValueIndex: Math.max(0, classIds.indexOf(unit?.unitClass ?? "")) })
+        .textField("HP", tr("例: 100", "e.g. 100"), { defaultValue: String(unit?.hp ?? 100) })
+        .textField(tr("最大HP (maxHp)", "Max HP (maxHp)"), tr("例: 100", "e.g. 100"), { defaultValue: String(unit?.maxHp ?? 100) })
+        .textField(tr("戦闘力 (combatStrength)", "Combat strength (combatStrength)"), tr("例: 20", "e.g. 20"), { defaultValue: String(unit?.combatStrength ?? 20) })
+        .textField(tr("遠距離戦闘力 (rangedCombatStrength、空欄なら近距離専用ユニット扱い)", "Ranged strength (rangedCombatStrength; leave blank for a melee-only unit)"), tr("例: 20", "e.g. 20"), { defaultValue: unit?.rangedCombatStrength !== undefined ? String(unit.rangedCombatStrength) : "" })
+        .textField(tr("近距離戦闘力 (meleeCombatStrength、空欄なら戦闘力と同じ)", "Melee strength (meleeCombatStrength; blank = same as combat strength)"), tr("例: 15", "e.g. 15"), { defaultValue: unit?.meleeCombatStrength !== undefined ? String(unit.meleeCombatStrength) : "" })
+        .textField(tr("移動力 (movement)", "Movement (movement)"), tr("例: 1", "e.g. 1"), { defaultValue: String(unit?.movement ?? 1) })
+        .textField(tr("残り移動力 (movementRemaining)", "Remaining movement (movementRemaining)"), tr("例: 1", "e.g. 1"), { defaultValue: String(unit?.movementRemaining ?? unit?.movement ?? 1) })
+        .textField(tr("攻撃距離 (attackRange)", "Attack range (attackRange)"), tr("例: 1", "e.g. 1"), { defaultValue: String(unit?.attackRange ?? 1) });
 
     const modalRes = await modal.show(realPlayer);
     if (modalRes.canceled) { await openDebugTileMenu(realPlayer, tx, tz); return; }
@@ -1884,7 +1897,7 @@ async function openDebugCombatUnitMenu(realPlayer, tx, tz) {
     tile.combatUnit = {
         ...(unit ?? {}),
         id: unit?.id ?? "custom",
-        label: label?.trim() || (unit?.label ?? "戦士"),
+        label: label?.trim() || (unit?.label ?? tr("戦士", "Warrior")),
         ownerId: newOwnerId,
         ownerName: resolveCivName(newOwnerId) ?? newOwnerId,
         domain: domainOptions[domainIndex] ?? "land",
@@ -1900,7 +1913,7 @@ async function openDebugCombatUnitMenu(realPlayer, tx, tz) {
     };
 
     setTiles(tiles);
-    realPlayer.sendMessage(`§a(${tx}, ${tz}) の戦闘ユニットを更新しました。`);
+    sendLocalized(realPlayer, tr(`§a(${tx}, ${tz}) の戦闘ユニットを更新しました。`, `§aUpdated the combat unit at (${tx}, ${tz}).`));
     await openDebugTileMenu(realPlayer, tx, tz);
 }
 
@@ -1911,12 +1924,12 @@ async function openDebugReligiousUnitMenu(realPlayer, tx, tz) {
     if (!tile) { await openMainMenu(realPlayer); return; }
     const unit = tile.religiousUnit;
 
-    const actionButtons = [{ text: unit ? "[Edit] 編集する" : "[Add] 配置する", act: "edit" }];
-    if (unit) actionButtons.push({ text: "§c削除する", act: "remove" });
-    actionButtons.push({ text: "戻る", act: "back" });
+    const actionButtons = [{ text: unit ? tr("[Edit] 編集する", "[Edit] Edit") : tr("[Add] 配置する", "[Add] Place"), act: "edit" }];
+    if (unit) actionButtons.push({ text: tr("§c削除する", "§cRemove"), act: "remove" });
+    actionButtons.push({ text: tr("戻る", "Back"), act: "back" });
 
-    const form = new ActionFormData().title("[Faith] 宗教ユニットを編集")
-        .body(`§7現在: ${unit ? `${unit.label} (HP:${Math.round(unit.hp ?? 0)}/${unit.maxHp ?? 100}) 所有:${unit.ownerName}` : "なし"}`);
+    const form = new ActionFormData().title(tr("[Faith] 宗教ユニットを編集", "[Faith] Edit Religious Unit"))
+        .body(tr(`§7現在: ${unit ? `${unit.label} (HP:${Math.round(unit.hp ?? 0)}/${unit.maxHp ?? 100}) 所有:${unit.ownerName}` : "なし"}`, `§7Current: ${unit ? `${unit.label} (HP:${Math.round(unit.hp ?? 0)}/${unit.maxHp ?? 100}) Owner:${unit.ownerName}` : "None"}`));
     for (const b of actionButtons) form.button(b.text);
     const res = await form.show(realPlayer);
     if (res.canceled || res.selection === undefined) { await openDebugTileMenu(realPlayer, tx, tz); return; }
@@ -1927,7 +1940,7 @@ async function openDebugReligiousUnitMenu(realPlayer, tx, tz) {
         tile.religiousUnit = null;
         setTiles(tiles);
         refreshUnitLabelAt(tx, tz);
-        realPlayer.sendMessage(`§a(${tx}, ${tz}) の宗教ユニットを削除しました。`);
+        sendLocalized(realPlayer, tr(`§a(${tx}, ${tz}) の宗教ユニットを削除しました。`, `§aRemoved the religious unit at (${tx}, ${tz}).`));
         await openDebugTileMenu(realPlayer, tx, tz);
         return;
     }
@@ -1938,15 +1951,15 @@ async function openDebugReligiousUnitMenu(realPlayer, tx, tz) {
     const ownerNames = civIds.map(id => resolveCivName(id) ?? id);
 
     const modal = new ModalFormData()
-        .title("[Faith] 宗教ユニットを配置/編集")
-        .textField("ラベル", "例: 伝道者", { defaultValue: unit?.label ?? "伝道者" })
-        .dropdown("所属国家", ownerNames.length ? ownerNames : ["(参加国家なし)"], { defaultValueIndex: Math.max(0, civIds.indexOf(ownerCivId)) })
-        .textField("HP", "例: 100", { defaultValue: String(unit?.hp ?? 100) })
-        .textField("最大HP (maxHp)", "例: 100", { defaultValue: String(unit?.maxHp ?? 100) })
-        .textField("宗教戦闘力 (religiousCombatStrength)", "例: 100", { defaultValue: String(unit?.religiousCombatStrength ?? 100) })
-        .textField("移動力 (movement)", "例: 4", { defaultValue: String(unit?.movement ?? 4) })
-        .textField("残り移動力 (movementRemaining)", "例: 4", { defaultValue: String(unit?.movementRemaining ?? unit?.movement ?? 4) })
-        .textField("布教力 (evangelismPower)", "例: 3", { defaultValue: String(unit?.evangelismPower ?? 3) });
+        .title(tr("[Faith] 宗教ユニットを配置/編集", "[Faith] Place/Edit Religious Unit"))
+        .textField(tr("ラベル", "Label"), tr("例: 伝道者", "e.g. Missionary"), { defaultValue: unit?.label ?? tr("伝道者", "Missionary") })
+        .dropdown(tr("所属国家", "Owner civ"), ownerNames.length ? ownerNames : [tr("(参加国家なし)", "(no participating civs)")], { defaultValueIndex: Math.max(0, civIds.indexOf(ownerCivId)) })
+        .textField("HP", tr("例: 100", "e.g. 100"), { defaultValue: String(unit?.hp ?? 100) })
+        .textField(tr("最大HP (maxHp)", "Max HP (maxHp)"), tr("例: 100", "e.g. 100"), { defaultValue: String(unit?.maxHp ?? 100) })
+        .textField(tr("宗教戦闘力 (religiousCombatStrength)", "Religious strength (religiousCombatStrength)"), tr("例: 100", "e.g. 100"), { defaultValue: String(unit?.religiousCombatStrength ?? 100) })
+        .textField(tr("移動力 (movement)", "Movement (movement)"), tr("例: 4", "e.g. 4"), { defaultValue: String(unit?.movement ?? 4) })
+        .textField(tr("残り移動力 (movementRemaining)", "Remaining movement (movementRemaining)"), tr("例: 4", "e.g. 4"), { defaultValue: String(unit?.movementRemaining ?? unit?.movement ?? 4) })
+        .textField(tr("布教力 (evangelismPower)", "Spread charges (evangelismPower)"), tr("例: 3", "e.g. 3"), { defaultValue: String(unit?.evangelismPower ?? 3) });
 
     const modalRes = await modal.show(realPlayer);
     if (modalRes.canceled) { await openDebugTileMenu(realPlayer, tx, tz); return; }
@@ -1957,7 +1970,7 @@ async function openDebugReligiousUnitMenu(realPlayer, tx, tz) {
     tile.religiousUnit = {
         ...(unit ?? {}),
         id: unit?.id ?? "missionary",
-        label: label?.trim() || (unit?.label ?? "伝道者"),
+        label: label?.trim() || (unit?.label ?? tr("伝道者", "Missionary")),
         ownerId: newOwnerId,
         ownerName: resolveCivName(newOwnerId) ?? newOwnerId,
         hp: Number(hpStr) || 0,
@@ -1970,7 +1983,7 @@ async function openDebugReligiousUnitMenu(realPlayer, tx, tz) {
     };
 
     setTiles(tiles);
-    realPlayer.sendMessage(`§a(${tx}, ${tz}) の宗教ユニットを更新しました。`);
+    sendLocalized(realPlayer, tr(`§a(${tx}, ${tz}) の宗教ユニットを更新しました。`, `§aUpdated the religious unit at (${tx}, ${tz}).`));
     await openDebugTileMenu(realPlayer, tx, tz);
 }
 
@@ -1982,13 +1995,13 @@ async function openDebugPressureMenu(realPlayer, tx, tz) {
 
     const turn = getTurnState();
     const civIds = Array.isArray(turn.playerOrder) ? turn.playerOrder : [];
-    if (!civIds.length) { realPlayer.sendMessage("§c参加国家がいません。"); await openDebugTileMenu(realPlayer, tx, tz); return; }
+    if (!civIds.length) { sendLocalized(realPlayer, tr("§c参加国家がいません。", "§cThere are no participating civs.")); await openDebugTileMenu(realPlayer, tx, tz); return; }
 
     const pressures = tile.city.religiousPressure ?? {};
-    const civButtons = civIds.map(id => ({ text: `${resolveCivName(id) ?? id} §7(現在: ${Math.floor(pressures[id] ?? 0)})`, civId: id }));
-    civButtons.push({ text: "戻る", civId: "__back__" });
+    const civButtons = civIds.map(id => ({ text: tr(`${resolveCivName(id) ?? id} §7(現在: ${Math.floor(pressures[id] ?? 0)})`, `${resolveCivName(id) ?? id} §7(Current: ${Math.floor(pressures[id] ?? 0)})`), civId: id }));
+    civButtons.push({ text: tr("戻る", "Back"), civId: "__back__" });
 
-    const form = new ActionFormData().title("[Religion] 宗教的圧力を編集").body("§7値を設定する国家を選んでください(0にすると削除されます)。");
+    const form = new ActionFormData().title(tr("[Religion] 宗教的圧力を編集", "[Religion] Edit Religious Pressure")).body(tr("§7値を設定する国家を選んでください(0にすると削除されます)。", "§7Choose a civ to set the value for (setting 0 removes it)."));
     for (const b of civButtons) form.button(b.text);
     const res = await form.show(realPlayer);
     if (res.canceled || res.selection === undefined) { await openDebugTileMenu(realPlayer, tx, tz); return; }
@@ -1996,8 +2009,8 @@ async function openDebugPressureMenu(realPlayer, tx, tz) {
     if (picked.civId === "__back__") { await openDebugTileMenu(realPlayer, tx, tz); return; }
 
     const modal = new ModalFormData()
-        .title(`[Religion] ${resolveCivName(picked.civId) ?? picked.civId} の宗教的圧力`)
-        .textField("圧力値", "例: 100", { defaultValue: String(pressures[picked.civId] ?? 0) });
+        .title(tr(`[Religion] ${resolveCivName(picked.civId) ?? picked.civId} の宗教的圧力`, `[Religion] Religious pressure of ${resolveCivName(picked.civId) ?? picked.civId}`))
+        .textField(tr("圧力値", "Pressure"), tr("例: 100", "e.g. 100"), { defaultValue: String(pressures[picked.civId] ?? 0) });
     const modalRes = await modal.show(realPlayer);
     if (modalRes.canceled) { await openDebugPressureMenu(realPlayer, tx, tz); return; }
 
@@ -2007,7 +2020,7 @@ async function openDebugPressureMenu(realPlayer, tx, tz) {
     else delete tile.city.religiousPressure[picked.civId];
 
     setTiles(tiles);
-    realPlayer.sendMessage(`§a(${tx}, ${tz}) の宗教的圧力を更新しました。`);
+    sendLocalized(realPlayer, tr(`§a(${tx}, ${tz}) の宗教的圧力を更新しました。`, `§aUpdated the religious pressure at (${tx}, ${tz}).`));
     await openDebugPressureMenu(realPlayer, tx, tz);
 }
 
@@ -2018,11 +2031,11 @@ async function openDebugPressureMenu(realPlayer, tx, tz) {
  */
 async function openProductionMenu(player, tx, tz) {
     const form = new ActionFormData()
-        .title("[Production] 生産メニュー")
-        .body("生産する種類のカテゴリを選択してください。")
-        .button("§b[Worker] ユニット生産")
-        .button("§e[Trade] 建造物生産")
-        .button("閉じる");
+        .title(tr("[Production] 生産メニュー", "[Production] Production Menu"))
+        .body(tr("生産する種類のカテゴリを選択してください。", "Choose a production category."))
+        .button(tr("§b[Worker] ユニット生産", "§b[Worker] Units"))
+        .button(tr("§e[Trade] 建造物生産", "§e[Trade] Buildings"))
+        .button(tr("閉じる", "Close"));
 
     const res = await form.show(getRealPlayer(player));
     if (res.canceled || res.selection === undefined) return;
@@ -2046,8 +2059,8 @@ async function openProductionCategoryMenu(player, tx, tz, category) {
     const { production } = getCityCurrentYields(`${tx},${tz}`, allTiles);
 
     const body = [];
-    body.push(`§f現在の生産力: §6[Prod]x${production}`);
-    if ((city.missiles ?? 0) > 0) body.push(`§f保有ミサイル: §c[Missile]x${city.missiles}`);
+    body.push(tr(`§f現在の生産力: §6[Prod]x${production}`, `§fCurrent production: §6[Prod]x${production}`));
+    if ((city.missiles ?? 0) > 0) body.push(tr(`§f保有ミサイル: §c[Missile]x${city.missiles}`, `§fMissiles: §c[Missile]x${city.missiles}`));
 
     const buttons = [];
     const activeDef = city.production ? PRODUCTION_DEFS[city.production.id] : null;
@@ -2055,10 +2068,10 @@ async function openProductionCategoryMenu(player, tx, tz, category) {
     if (activeDef) {
         const progressText = Math.floor(city.production.progress * 10) / 10;
         if (activeDef.category === category) {
-            body.push(`\n${activeDef.icon} §7${activeDef.label}: 生産中 (${progressText}/${city.production.cost})`);
-            buttons.push({ text: `§c[Stop] ${activeDef.label}の生産を中止する`, action: "cancel" });
+            body.push(tr(`\n${activeDef.icon} §7${activeDef.label}: 生産中 (${progressText}/${city.production.cost})`, `\n${activeDef.icon} §7${activeDef.label}: Producing (${progressText}/${city.production.cost})`));
+            buttons.push({ text: tr(`§c[Stop] ${activeDef.label}の生産を中止する`, `§c[Stop] Cancel production of ${activeDef.label}`), action: "cancel" });
         } else {
-            body.push(`\n§7(他の生産【${activeDef.icon}${activeDef.label}】が進行中のため、この都市は今生産を開始できません)`);
+            body.push(tr(`\n§7(他の生産【${activeDef.icon}${activeDef.label}】が進行中のため、この都市は今生産を開始できません)`, `\n§7(Another item [${activeDef.icon}${activeDef.label}] is in progress, so this city cannot start production now)`));
         }
     }
 
@@ -2071,17 +2084,17 @@ async function openProductionCategoryMenu(player, tx, tz, category) {
             const check = canStartProduction(city, id, tile, player, `${tx},${tz}`, allTiles);
             if (!check.ok) {
                 if (def.uniquePerCity && def.hasBuilt?.(city)) {
-                    body.push(`§7${def.icon} ${def.label}: 建設済み`);
+                    body.push(tr(`§7${def.icon} ${def.label}: 建設済み`, `§7${def.icon} ${def.label}: Built`));
                 } else if (def.requiresTechnology && !hasCompletedProgress(player, "technology", def.requiresTechnology)) {
                     const techDef = getDefinition("technology", def.requiresTechnology);
-                    body.push(`§7[Locked] ${def.icon} ${def.label}: 技術【${techDef?.label ?? def.requiresTechnology}】が必要`);
+                    body.push(tr(`§7[Locked] ${def.icon} ${def.label}: 技術【${techDef?.label ?? def.requiresTechnology}】が必要`, `§7[Locked] ${def.icon} ${def.label}: Requires the technology [${techDef?.label ?? def.requiresTechnology}]`));
                 } else if (def.requiresCivic && !hasCompletedProgress(player, "civic", def.requiresCivic)) {
                     const civicDef = getDefinition("civic", def.requiresCivic);
-                    body.push(`§7[Locked] ${def.icon} ${def.label}: 社会制度【${civicDef?.label ?? def.requiresCivic}】が必要`);
+                    body.push(tr(`§7[Locked] ${def.icon} ${def.label}: 社会制度【${civicDef?.label ?? def.requiresCivic}】が必要`, `§7[Locked] ${def.icon} ${def.label}: Requires the civic [${civicDef?.label ?? def.requiresCivic}]`));
                 } else if (def.disallowInCapital && city.isCapital) {
-                    body.push(`§7${def.icon} ${def.label}: この都市は既に首都です`);
+                    body.push(tr(`§7${def.icon} ${def.label}: この都市は既に首都です`, `§7${def.icon} ${def.label}: This city is already the capital`));
                 } else if (def.requiresBuildingFlag && !city[def.requiresBuildingFlag]) {
-                    body.push(`§7${def.icon} ${def.label}: 対応する建造物が必要`);
+                    body.push(tr(`§7${def.icon} ${def.label}: 対応する建造物が必要`, `§7${def.icon} ${def.label}: Requires the corresponding building`));
                 } else if (check.message) {
                     // 💡 上記のどれにも当てはまらない理由(航空基地の空き枠不足など)は
                     //    canStartProductionのmessageをそのまま出す。ここが無いと該当ユニットの
@@ -2096,16 +2109,16 @@ async function openProductionCategoryMenu(player, tx, tz, category) {
             let capacityTag = "";
             if (def.requiresAirbaseCapacity) {
                 const capacity = getAirbaseCapacity(city, `${tx},${tz}`, allTiles);
-                capacityTag = ` (航空基地空き枠:${getBasedAirUnits(city).length}/${capacity})`;
+                capacityTag = tr(` (航空基地空き枠:${getBasedAirUnits(city).length}/${capacity})`, ` (Airbase slots: ${getBasedAirUnits(city).length}/${capacity})`);
             }
-            buttons.push({ text: `${classTag}${def.icon} ${def.label}を生産する (必要生産力:${def.cost}、予測:約${estTurns}T)${capacityTag}`, action: `start:${id}` });
+            buttons.push({ text: tr(`${classTag}${def.icon} ${def.label}を生産する (必要生産力:${def.cost}、予測:約${estTurns}T)${capacityTag}`, `${classTag}Produce ${def.icon} ${def.label} (Cost: ${def.cost}, est. ~${estTurns}T)${capacityTag}`), action: `start:${id}` });
         }
     }
 
-    buttons.push({ text: "« 戻る", action: "back" });
-    buttons.push({ text: "閉じる", action: "close" });
+    buttons.push({ text: tr("« 戻る", "« Back"), action: "back" });
+    buttons.push({ text: tr("閉じる", "Close"), action: "close" });
 
-    const title = category === "unit" ? "[Worker] ユニット生産" : "[Trade] 建造物生産";
+    const title = category === "unit" ? tr("[Worker] ユニット生産", "[Worker] Units") : tr("[Trade] 建造物生産", "[Trade] Buildings");
     const form = new ActionFormData().title(title).body(body.join("\n"));
     for (const b of buttons) form.button(b.text);
 
@@ -2131,7 +2144,7 @@ async function openFacilityInstallMenu(player, tx, tz) {
     const tile = getTile(tx, tz);
     if (!tile) { await openMainMenu(player); return; }
 
-    const body = [`(${tx}, ${tz}) に設置する施設を選んでください。`, "§7設置には帰属都市の労働者の行動回数を1消費します。"];
+    const body = [tr(`(${tx}, ${tz}) に設置する施設を選んでください。`, `Choose a facility to build at (${tx}, ${tz}).`), tr("§7設置には帰属都市の労働者の行動回数を1消費します。", "§7Building uses 1 worker action from the owning city.")];
     const items = [];
 
     for (const id of getFacilityIds()) {
@@ -2140,10 +2153,10 @@ async function openFacilityInstallMenu(player, tx, tz) {
         if (!check.ok) {
             if (def.requiresTechnology && !hasCompletedProgress(player, "technology", def.requiresTechnology)) {
                 const techDef = getDefinition("technology", def.requiresTechnology);
-                body.push(`§7[Locked] ${def.icon} ${def.label}: 技術【${techDef?.label ?? def.requiresTechnology}】が必要`);
+                body.push(tr(`§7[Locked] ${def.icon} ${def.label}: 技術【${techDef?.label ?? def.requiresTechnology}】が必要`, `§7[Locked] ${def.icon} ${def.label}: Requires the technology [${techDef?.label ?? def.requiresTechnology}]`));
             } else if (def.requiresCivic && !hasCompletedProgress(player, "civic", def.requiresCivic)) {
                 const civicDef = getDefinition("civic", def.requiresCivic);
-                body.push(`§7[Locked] ${def.icon} ${def.label}: 社会制度【${civicDef?.label ?? def.requiresCivic}】が必要`);
+                body.push(tr(`§7[Locked] ${def.icon} ${def.label}: 社会制度【${civicDef?.label ?? def.requiresCivic}】が必要`, `§7[Locked] ${def.icon} ${def.label}: Requires the civic [${civicDef?.label ?? def.requiresCivic}]`));
             } else if (def.requiresResource) {
                 body.push(`§7${def.icon} ${def.label}: ${check.message}`);
             }
@@ -2152,11 +2165,11 @@ async function openFacilityInstallMenu(player, tx, tz) {
         items.push({ text: `${def.icon} ${def.label}`, action: id });
     }
 
-    if (items.length === 0) body.push("§7現在設置できる施設がありません。");
+    if (items.length === 0) body.push(tr("§7現在設置できる施設がありません。", "§7No facilities can be built right now."));
 
     await showPaginatedMenu(
         getRealPlayer(player),
-        "[Facility] 施設を設置",
+        tr("[Facility] 施設を設置", "[Facility] Build Facility"),
         body.join("\n"),
         items,
         async (facilityId) => {
@@ -2179,10 +2192,10 @@ async function openDistrictStartMenu(player, tx, tz) {
     const cityKey = resolveOwningCityKey(tx, tz, tile, player.id, allTiles);
     const city = cityKey ? allTiles[cityKey]?.city : null;
 
-    const body = [`(${tx}, ${tz}) に建設する区域を選んでください。`, "§7建設には帰属都市の生産力を複数ターンかけて使います。"];
+    const body = [tr(`(${tx}, ${tz}) に建設する区域を選んでください。`, `Choose a district to build at (${tx}, ${tz}).`), tr("§7建設には帰属都市の生産力を複数ターンかけて使います。", "§7Construction uses the owning city's production over several turns.")];
     if (city?.districtConstruction) {
         const def = getDistrictDef(city.districtConstruction.id);
-        body.push(`§7(帰属都市は既に【${def?.label ?? city.districtConstruction.id}】を建設中のため、新しい区域は開始できません)`);
+        body.push(tr(`§7(帰属都市は既に【${def?.label ?? city.districtConstruction.id}】を建設中のため、新しい区域は開始できません)`, `§7(The owning city is already building [${def?.label ?? city.districtConstruction.id}], so a new district cannot be started)`));
     }
     const items = [];
 
@@ -2192,23 +2205,23 @@ async function openDistrictStartMenu(player, tx, tz) {
         if (!check.ok) {
             if (def.requiresTechnology && !hasCompletedProgress(player, "technology", def.requiresTechnology)) {
                 const techDef = getDefinition("technology", def.requiresTechnology);
-                body.push(`§7[Locked] ${def.icon} ${def.label}: 技術【${techDef?.label ?? def.requiresTechnology}】が必要`);
+                body.push(tr(`§7[Locked] ${def.icon} ${def.label}: 技術【${techDef?.label ?? def.requiresTechnology}】が必要`, `§7[Locked] ${def.icon} ${def.label}: Requires the technology [${techDef?.label ?? def.requiresTechnology}]`));
             } else if (def.requiresCivic && !hasCompletedProgress(player, "civic", def.requiresCivic)) {
                 const civicDef = getDefinition("civic", def.requiresCivic);
-                body.push(`§7[Locked] ${def.icon} ${def.label}: 社会制度【${civicDef?.label ?? def.requiresCivic}】が必要`);
+                body.push(tr(`§7[Locked] ${def.icon} ${def.label}: 社会制度【${civicDef?.label ?? def.requiresCivic}】が必要`, `§7[Locked] ${def.icon} ${def.label}: Requires the civic [${civicDef?.label ?? def.requiresCivic}]`));
             } else if (cityKey && hasCityDistrict(cityKey, id, allTiles)) {
-                body.push(`§7[Built] ${def.icon} ${def.label}: 帰属都市に既に存在します(1都市につき1つまで)`);
+                body.push(tr(`§7[Built] ${def.icon} ${def.label}: 帰属都市に既に存在します(1都市につき1つまで)`, `§7[Built] ${def.icon} ${def.label}: Already exists in the owning city (one per city)`));
             }
             continue;
         }
-        items.push({ text: `${def.icon} ${def.label} (コスト:${def.cost})`, action: id });
+        items.push({ text: tr(`${def.icon} ${def.label} (コスト:${def.cost})`, `${def.icon} ${def.label} (Cost: ${def.cost})`), action: id });
     }
 
-    if (items.length === 0) body.push("§7現在建設できる区域がありません。");
+    if (items.length === 0) body.push(tr("§7現在建設できる区域がありません。", "§7No districts can be built right now."));
 
     await showPaginatedMenu(
         getRealPlayer(player),
-        "[District] 区域を配置",
+        tr("[District] 区域を配置", "[District] Place District"),
         body.join("\n"),
         items,
         async (districtId) => {
@@ -2226,15 +2239,15 @@ async function openMissileLaunchMenu(player, tx, tz) {
     if (!tile || !tile.city) return;
 
     if (!tile.city.missiles || tile.city.missiles <= 0) {
-        player.sendMessage("§c[Missile] 発射可能なミサイルがありません。");
+        sendLocalized(player, tr("§c[Missile] 発射可能なミサイルがありません。", "§c[Missile] No missiles available to launch."));
         return;
     }
 
     const config = getMapConfig();
     const form = new ModalFormData()
-        .title("[Missile] ミサイル発射 - 目標マス座標")
-        .textField(`目標マスのX座標 (0〜${config.width - 1})`, "例: 5", { defaultValue: "" })
-        .textField(`目標マスのZ座標 (0〜${config.height - 1})`, "例: 5", { defaultValue: "" });
+        .title(tr("[Missile] ミサイル発射 - 目標マス座標", "[Missile] Launch Missile - Target Tile"))
+        .textField(tr(`目標マスのX座標 (0〜${config.width - 1})`, `Target tile X (0-${config.width - 1})`), tr("例: 5", "e.g. 5"), { defaultValue: "" })
+        .textField(tr(`目標マスのZ座標 (0〜${config.height - 1})`, `Target tile Z (0-${config.height - 1})`), tr("例: 5", "e.g. 5"), { defaultValue: "" });
 
     const res = await form.show(getRealPlayer(player));
     if (res.canceled) return;
@@ -2243,7 +2256,7 @@ async function openMissileLaunchMenu(player, tx, tz) {
     const targetTz = parseInt(res.formValues[1], 10);
 
     if (isNaN(targetTx) || isNaN(targetTz)) {
-        player.sendMessage("§c座標は数値で入力してください。");
+        sendLocalized(player, tr("§c座標は数値で入力してください。", "§cPlease enter numbers for the coordinates."));
         return;
     }
 
@@ -2262,22 +2275,22 @@ async function openGreatPersonMenu(player) {
     //    表示だけ古いまま取り残される事故があった。
     const { GREAT_PERSON_LABELS, GREAT_PERSON_EFFECTS } = await import("./commands.js");
     const labels = {
-        science: `${GREAT_PERSON_LABELS.science}(技術ポイント+${GREAT_PERSON_EFFECTS.science.points})`,
-        civic: `${GREAT_PERSON_LABELS.civic}(社会制度ポイント+${GREAT_PERSON_EFFECTS.civic.points})`,
-        faith: `${GREAT_PERSON_LABELS.faith}(自国の全都市の信仰力備蓄+${GREAT_PERSON_EFFECTS.faith.faithBonus})`,
+        science: tr(`${GREAT_PERSON_LABELS.science}(技術ポイント+${GREAT_PERSON_EFFECTS.science.points})`, `${GREAT_PERSON_LABELS.science} (Tech points +${GREAT_PERSON_EFFECTS.science.points})`),
+        civic: tr(`${GREAT_PERSON_LABELS.civic}(社会制度ポイント+${GREAT_PERSON_EFFECTS.civic.points})`, `${GREAT_PERSON_LABELS.civic} (Civic points +${GREAT_PERSON_EFFECTS.civic.points})`),
+        faith: tr(`${GREAT_PERSON_LABELS.faith}(自国の全都市の信仰力備蓄+${GREAT_PERSON_EFFECTS.faith.faithBonus})`, `${GREAT_PERSON_LABELS.faith} (Faith stored in all your cities +${GREAT_PERSON_EFFECTS.faith.faithBonus})`),
     };
     const body = [
-        `§a科学: ${Math.floor(points.science)}/${GREAT_PERSON_THRESHOLD}`,
-        `§d文化: ${Math.floor(points.civic)}/${GREAT_PERSON_THRESHOLD}`,
-        `§e信仰: ${Math.floor(points.faith)}/${GREAT_PERSON_THRESHOLD}`,
+        tr(`§a科学: ${Math.floor(points.science)}/${GREAT_PERSON_THRESHOLD}`, `§aScience: ${Math.floor(points.science)}/${GREAT_PERSON_THRESHOLD}`),
+        tr(`§d文化: ${Math.floor(points.civic)}/${GREAT_PERSON_THRESHOLD}`, `§dCulture: ${Math.floor(points.civic)}/${GREAT_PERSON_THRESHOLD}`),
+        tr(`§e信仰: ${Math.floor(points.faith)}/${GREAT_PERSON_THRESHOLD}`, `§eFaith: ${Math.floor(points.faith)}/${GREAT_PERSON_THRESHOLD}`),
     ].join("\n");
     const items = Object.keys(labels)
         .filter((type) => (points[type] ?? 0) >= GREAT_PERSON_THRESHOLD)
-        .map((type) => ({ text: `§b[Great] ${labels[type]}を招聘する`, action: type }));
+        .map((type) => ({ text: tr(`§b[Great] ${labels[type]}を招聘する`, `§b[Great] Recruit a ${labels[type]}`), action: type }));
 
     await showPaginatedMenu(
         getRealPlayer(player),
-        "[Great] 偉人を招聘する",
+        tr("[Great] 偉人を招聘する", "[Great] Recruit a Great Person"),
         body,
         items,
         async (action) => {
@@ -2296,11 +2309,11 @@ export async function openProgressMenu(player, kind) {
     const body = [];
 
     if (activeDef) {
-        body.push(`§e進行中: ${activeDef.label} (${state.progress}/${activeDef.cost} ${getPointsLabel(kind)})`);
+        body.push(tr(`§e進行中: ${activeDef.label} (${state.progress}/${activeDef.cost} ${getPointsLabel(kind)})`, `§eIn progress: ${activeDef.label} (${state.progress}/${activeDef.cost} ${getPointsLabel(kind)})`));
     } else {
-        body.push(`§7進行中の${getKindLabel(kind)}はありません。繰越${getPointsLabel(kind)}: ${state.carry}`);
+        body.push(tr(`§7進行中の${getKindLabel(kind)}はありません。繰越${getPointsLabel(kind)}: ${state.carry}`, `§7No ${getKindLabel(kind)} in progress. Carried-over ${getPointsLabel(kind)}: ${state.carry}`));
     }
-    body.push("§7効果は取得完了時から適用されます。");
+    body.push(tr("§7効果は取得完了時から適用されます。", "§7Effects apply once acquired."));
 
     const buttons = [];
     for (const id of Object.keys(defs)) {
@@ -2311,7 +2324,7 @@ export async function openProgressMenu(player, kind) {
         const prereqLabels = (def.prerequisites ?? []).map(pid => defs[pid]?.label ?? pid);
 
         if (state.completed.includes(id)) {
-            buttons.push({ text: `§a[Done] ${def.label} (取得済み)${effectText}`, action: null });
+            buttons.push({ text: tr(`§a[Done] ${def.label} (取得済み)${effectText}`, `§a[Done] ${def.label} (acquired)${effectText}`), action: null });
         } else if (state.activeId === id) {
             buttons.push({ text: `§e[Pending] ${def.label} (${state.progress}/${def.cost})${effectText}`, action: null });
         } else {
@@ -2319,19 +2332,19 @@ export async function openProgressMenu(player, kind) {
                 .filter(prerequisite => !state.completed.includes(prerequisite))
                 .map(pid => defs[pid]?.label ?? pid);
             const locked = missingLabels.length > 0;
-            const prereqText = prereqLabels.length > 0 ? ` (前提: ${prereqLabels.join("・")})` : "";
+            const prereqText = prereqLabels.length > 0 ? tr(` (前提: ${prereqLabels.join("・")})`, ` (Requires: ${prereqLabels.join(", ")})`) : "";
             buttons.push({
                 text: locked
-                    ? `§8[Locked] ${def.label} (要: ${missingLabels.join("・")})${effectText}`
-                    : `§f${def.label} (必要${getPointsLabel(kind)}: ${def.cost})${prereqText}${effectText}`,
+                    ? tr(`§8[Locked] ${def.label} (要: ${missingLabels.join("・")})${effectText}`, `§8[Locked] ${def.label} (Needs: ${missingLabels.join(", ")})${effectText}`)
+                    : tr(`§f${def.label} (必要${getPointsLabel(kind)}: ${def.cost})${prereqText}${effectText}`, `§f${def.label} (Required ${getPointsLabel(kind)}: ${def.cost})${prereqText}${effectText}`),
                 action: locked ? null : id,
             });
         }
     }
 
-    buttons.push({ text: "戻る", action: "back" });
+    buttons.push({ text: tr("戻る", "Back"), action: "back" });
 
-    const form = new ActionFormData().title(`${getKindLabel(kind)}ツリー`).body(body.join("\n"));
+    const form = new ActionFormData().title(tr(`${getKindLabel(kind)}ツリー`, `${getKindLabel(kind)} Tree`)).body(body.join("\n"));
     for (const button of buttons) form.button(button.text);
     const result = await form.show(getRealPlayer(player));
     if (result.canceled || result.selection === undefined) return;
@@ -2378,24 +2391,24 @@ export function openDiplomacyMenu(player, allCivs) {
         : getJoinedCivHandles(myCiv.id);
 
     const form = new ActionFormData()
-        .title("[Diplomacy] 外交メニュー")
-        .body(`自国: ${myCiv.name}\n届いている外交提案: ${requests.length} 件`);
+        .title(tr("[Diplomacy] 外交メニュー", "[Diplomacy] Diplomacy Menu"))
+        .body(tr(`自国: ${myCiv.name}\n届いている外交提案: ${requests.length} 件`, `Your civ: ${myCiv.name}\nIncoming proposals: ${requests.length}`));
 
     // 1. 届いた提案の確認ボタン
     if (requests.length > 0) {
-        form.button(`[Request] 届いた提案を確認する (${requests.length}件)`);
+        form.button(tr(`[Request] 届いた提案を確認する (${requests.length}件)`, `[Request] Review incoming proposals (${requests.length})`));
     } else {
-        form.button("[Request] 届いた提案はありません (0)");
+        form.button(tr("[Request] 届いた提案はありません (0)", "[Request] No incoming proposals (0)"));
     }
 
     // 2. 自分以外の他国一覧ボタン
     const otherCivs = civList.filter(c => c && c.id !== myCiv.id);
     otherCivs.forEach(civ => {
         const rel = getRelation(myCiv, civ.id);
-        let statusTag = "【関係なし】";
-        if (rel === "pact") statusTag = "【[Pact] 不可侵条約】";
-        if (rel === "alliance") statusTag = "【[Alliance] 同盟】";
-        if (rel === "war") statusTag = "§4【[War] 戦争中】§r";
+        let statusTag = tr("【関係なし】", "[No relationship]");
+        if (rel === "pact") statusTag = tr("【[Pact] 不可侵条約】", "[[Pact] Non-Aggression Pact]");
+        if (rel === "alliance") statusTag = tr("【[Alliance] 同盟】", "[[Alliance] Alliance]");
+        if (rel === "war") statusTag = tr("§4【[War] 戦争中】§r", "§4[[War] At war]§r");
 
         form.button(`${civ.name}\n${statusTag}`);
     });
@@ -2421,17 +2434,17 @@ function openIncomingRequestsMenu(player, allCivs) {
     const requests = getRequestsFor(myCiv);
 
     if (requests.length === 0) {
-        player.sendMessage("§7届いている外交提案はありません。");
+        sendLocalized(player, tr("§7届いている外交提案はありません。", "§7There are no incoming diplomatic proposals."));
         return;
     }
 
     const form = new ActionFormData()
-        .title("[Request] 届いた外交提案")
-        .body("対応する提案を選択してください。");
+        .title(tr("[Request] 届いた外交提案", "[Request] Incoming Proposals"))
+        .body(tr("対応する提案を選択してください。", "Choose a proposal to respond to."));
 
     requests.forEach(r => {
         const typeLabel = getRelationTypeLabel(r.type);
-        form.button(`【${r.fromName}】からの${typeLabel}の提案`);
+        form.button(tr(`【${r.fromName}】からの${typeLabel}の提案`, `${typeLabel} proposal from [${r.fromName}]`));
     });
 
     form.show(realPlayer).then(res => {
@@ -2440,10 +2453,10 @@ function openIncomingRequestsMenu(player, allCivs) {
 
         const typeLabel = getRelationTypeLabel(selectedReq.type);
         new MessageFormData()
-            .title(`提案の確認: ${selectedReq.fromName}`)
-            .body(`【${selectedReq.fromName}】から【${typeLabel}】の提案が届いています。\n承認しますか？`)
-            .button1("拒否する")
-            .button2("承認する")
+            .title(tr(`提案の確認: ${selectedReq.fromName}`, `Review Proposal: ${selectedReq.fromName}`))
+            .body(tr(`【${selectedReq.fromName}】から【${typeLabel}】の提案が届いています。\n承認しますか？`, `[${selectedReq.fromName}] has proposed a [${typeLabel}].\nAccept?`))
+            .button1(tr("拒否する", "Decline"))
+            .button2(tr("承認する", "Accept"))
             .show(realPlayer)
             .then(actionRes => {
                 if (actionRes.canceled) return;
@@ -2452,10 +2465,10 @@ function openIncomingRequestsMenu(player, allCivs) {
 
                 if (actionRes.selection === 1) { // 承認
                     const result = acceptRequest(myCiv, fromCiv, selectedReq.id);
-                    player.sendMessage(result.message);
+                    sendLocalized(player, result.message);
                 } else { // 拒否
                     const result = rejectRequest(myCiv, selectedReq.id);
-                    player.sendMessage(result.message);
+                    sendLocalized(player, result.message);
                 }
             });
     });
@@ -2477,46 +2490,46 @@ function openCivDiplomacyDetail(player, targetCiv, allCivs) {
     const canProposeAlliance = diplomacyEnabled && hasCompletedProgress(player, "civic", "diplomacy");
     const peaceEnabled = getMatchSettings().peaceEnabled;
 
-    let relText = "関係なし";
-    if (currentRel === "pact") relText = "不可侵条約 締結中";
-    if (currentRel === "alliance") relText = "同盟 締結中";
-    if (currentRel === "war") relText = "§4戦争中§r";
+    let relText = tr("関係なし", "No relationship");
+    if (currentRel === "pact") relText = tr("不可侵条約 締結中", "Non-Aggression Pact in effect");
+    if (currentRel === "alliance") relText = tr("同盟 締結中", "Alliance in effect");
+    if (currentRel === "war") relText = tr("§4戦争中§r", "§4At war§r");
 
-    const body = [`対象国: ${targetCiv.name}`, `現在の関係: ${relText}`];
+    const body = [tr(`対象国: ${targetCiv.name}`, `Target civ: ${targetCiv.name}`), tr(`現在の関係: ${relText}`, `Current relationship: ${relText}`)];
     if (currentRel === "none") {
-        body.push("§7※「関係なし」の相手の領土にはユニットが進入できません。攻撃・都市の占領にも宣戦布告が必要です。");
+        body.push(tr("§7※「関係なし」の相手の領土にはユニットが進入できません。攻撃・都市の占領にも宣戦布告が必要です。", "§7* Units cannot enter the territory of a civ you have no relationship with. Attacking and capturing cities also require a declaration of war."));
     }
     if (!diplomacyEnabled) {
-        body.push("§7※この試合では不可侵条約・同盟が無効に設定されています(新規提案不可)");
+        body.push(tr("§7※この試合では不可侵条約・同盟が無効に設定されています(新規提案不可)", "§7* Non-aggression pacts and alliances are disabled in this match (no new proposals)"));
     } else {
-        if (!canProposePact) body.push("§7※不可侵条約の提案には社会制度「使節団」の取得が必要です");
-        if (!canProposeAlliance) body.push("§7※同盟の提案には社会制度「外交」の取得が必要です");
+        if (!canProposePact) body.push(tr("§7※不可侵条約の提案には社会制度「使節団」の取得が必要です", "§7* Proposing a non-aggression pact requires the civic \"Emissaries\""));
+        if (!canProposeAlliance) body.push(tr("§7※同盟の提案には社会制度「外交」の取得が必要です", "§7* Proposing an alliance requires the civic \"Diplomacy\""));
     }
     if (currentRel === "war" && !peaceEnabled) {
-        body.push("§7※この試合では講和(戦争状態の解消)が無効に設定されています");
+        body.push(tr("§7※この試合では講和(戦争状態の解消)が無効に設定されています", "§7* Peace (ending wars) is disabled in this match"));
     }
 
     const buttons = [];
     if (currentRel === "none") {
-        if (canProposePact) buttons.push({ text: "[Pact] 不可侵条約を提案する", action: "proposePact" });
-        if (canProposeAlliance) buttons.push({ text: "[Alliance] 同盟を提案する", action: "proposeAlliance" });
+        if (canProposePact) buttons.push({ text: tr("[Pact] 不可侵条約を提案する", "[Pact] Propose a non-aggression pact"), action: "proposePact" });
+        if (canProposeAlliance) buttons.push({ text: tr("[Alliance] 同盟を提案する", "[Alliance] Propose an alliance"), action: "proposeAlliance" });
     } else if (currentRel === "pact") {
-        if (canProposeAlliance) buttons.push({ text: "[Alliance] 同盟を提案する", action: "proposeAlliance" });
-        buttons.push({ text: "[Break] 不可侵条約を破棄する", action: "break" });
+        if (canProposeAlliance) buttons.push({ text: tr("[Alliance] 同盟を提案する", "[Alliance] Propose an alliance"), action: "proposeAlliance" });
+        buttons.push({ text: tr("[Break] 不可侵条約を破棄する", "[Break] Break the non-aggression pact"), action: "break" });
     } else if (currentRel === "alliance") {
-        buttons.push({ text: "[Break] 同盟を解消する", action: "break" });
+        buttons.push({ text: tr("[Break] 同盟を解消する", "[Break] End the alliance"), action: "break" });
     }
     if (currentRel === "war") {
-        if (peaceEnabled) buttons.push({ text: "§a[Peace] 講和を提案する(相手の承諾が必要)", action: "proposePeace" });
+        if (peaceEnabled) buttons.push({ text: tr("§a[Peace] 講和を提案する(相手の承諾が必要)", "§a[Peace] Propose peace (requires their consent)"), action: "proposePeace" });
     } else {
-        buttons.push({ text: "§4[War] 宣戦布告する", action: "declareWar" });
+        buttons.push({ text: tr("§4[War] 宣戦布告する", "§4[War] Declare war"), action: "declareWar" });
     }
     // 💡 §23参照。関係の種類を問わず(戦争中でも)一方的に贈与できる、相手の承諾を要さない取引。
-    buttons.push({ text: "§6[Gold] ゴールドを贈る", action: "giftgold" });
-    if (buttons.length === 0) buttons.push({ text: "閉じる", action: "close" });
+    buttons.push({ text: tr("§6[Gold] ゴールドを贈る", "§6[Gold] Send gold"), action: "giftgold" });
+    if (buttons.length === 0) buttons.push({ text: tr("閉じる", "Close"), action: "close" });
 
     const form = new ActionFormData()
-        .title(`外交: ${targetCiv.name}`)
+        .title(tr(`外交: ${targetCiv.name}`, `Diplomacy: ${targetCiv.name}`))
         .body(body.join("\n"));
     for (const btn of buttons) form.button(btn.text);
 
@@ -2536,15 +2549,15 @@ function openCivDiplomacyDetail(player, targetCiv, allCivs) {
 /** 提案の送信処理。不可侵条約は「使節団」、同盟は「外交」civicの取得を条件とする。 */
 function sendDiplomaticProposal(player, targetCiv, type) {
     if (type === "pact" && !hasCompletedProgress(player, "civic", "emissaries")) {
-        player.sendMessage("§c不可侵条約を提案するには社会制度「使節団」の取得が必要です。");
+        sendLocalized(player, tr("§c不可侵条約を提案するには社会制度「使節団」の取得が必要です。", "§cProposing a non-aggression pact requires the civic \"Emissaries\"."));
         return;
     }
     if (type === "alliance" && !hasCompletedProgress(player, "civic", "diplomacy")) {
-        player.sendMessage("§c同盟を提案するには社会制度「外交」の取得が必要です。");
+        sendLocalized(player, tr("§c同盟を提案するには社会制度「外交」の取得が必要です。", "§cProposing an alliance requires the civic \"Diplomacy\"."));
         return;
     }
     const res = sendRequest(player, targetCiv, type);
-    player.sendMessage(res.message);
+    sendLocalized(player, res.message);
 }
 
 /** 不可侵条約・同盟の解消・破棄の確認ダイアログ(相手の承諾は不要、即座に反映される)。 */
@@ -2554,15 +2567,15 @@ function confirmBreakRelation(player, targetCiv) {
     const typeLabel = getRelationTypeLabel(currentRel);
 
     new MessageFormData()
-        .title(`確認: ${typeLabel}の解消`)
-        .body(`本当に【${targetCiv.name}】との【${typeLabel}】を解消・破棄しますか？\nこの操作は即座に反映されます。`)
-        .button1("キャンセル")
-        .button2("解消・破棄する")
+        .title(tr(`確認: ${typeLabel}の解消`, `Confirm: End ${typeLabel}`))
+        .body(tr(`本当に【${targetCiv.name}】との【${typeLabel}】を解消・破棄しますか？\nこの操作は即座に反映されます。`, `Really end the [${typeLabel}] with [${targetCiv.name}]?\nThis takes effect immediately.`))
+        .button1(tr("キャンセル", "Cancel"))
+        .button2(tr("解消・破棄する", "End it"))
         .show(realPlayer)
         .then(res => {
             if (res.selection === 1) {
                 const result = breakRelation(player, targetCiv);
-                player.sendMessage(result.message);
+                sendLocalized(player, result.message);
             }
         });
 }
@@ -2572,16 +2585,16 @@ function confirmDeclareWar(player, targetCiv) {
     const realPlayer = getRealPlayer(player);
 
     new MessageFormData()
-        .title(`確認: 宣戦布告`)
-        .body(`本当に【${targetCiv.name}】に宣戦布告しますか？\n結んでいる不可侵条約・同盟があれば同時に破棄されます。\nこの操作は相手の承諾を必要とせず、即座に成立します。`)
-        .button1("キャンセル")
-        .button2("宣戦布告する")
+        .title(tr(`確認: 宣戦布告`, `Confirm: Declare War`))
+        .body(tr(`本当に【${targetCiv.name}】に宣戦布告しますか？\n結んでいる不可侵条約・同盟があれば同時に破棄されます。\nこの操作は相手の承諾を必要とせず、即座に成立します。`, `Really declare war on [${targetCiv.name}]?\nAny non-aggression pact or alliance with them will be broken at the same time.\nThis does not need their consent and takes effect immediately.`))
+        .button1(tr("キャンセル", "Cancel"))
+        .button2(tr("宣戦布告する", "Declare war"))
         .show(realPlayer)
         .then(res => {
             if (res.selection === 1) {
                 const result = declareWar(player, targetCiv);
                 if (result.ok) broadcast(result.message);
-                else player.sendMessage(result.message);
+                else sendLocalized(player, result.message);
             }
         });
 }
@@ -2594,8 +2607,8 @@ async function promptGiftGold(player, targetCiv) {
     const realPlayer = getRealPlayer(player);
     const gold = player.getDynamicProperty("strategic_gold") ?? 0;
     const modal = new ModalFormData()
-        .title(`[Gold] ${targetCiv.name} へゴールドを贈る`)
-        .textField(`金額 (保有: ${gold})`, "例: 50", { defaultValue: "50" });
+        .title(tr(`[Gold] ${targetCiv.name} へゴールドを贈る`, `[Gold] Send Gold to ${targetCiv.name}`))
+        .textField(tr(`金額 (保有: ${gold})`, `Amount (you have: ${gold})`), tr("例: 50", "e.g. 50"), { defaultValue: "50" });
     const res = await modal.show(realPlayer);
     if (res.canceled) return;
     const [amountStr] = res.formValues;
@@ -2624,11 +2637,11 @@ async function showPaginatedMenu(realPlayer, title, bodyText, items, onSelect, o
     const pageItems = items.slice(start, start + MENU_PAGE_SIZE);
 
     const buttons = pageItems.map(item => ({ kind: "item", text: item.text, action: item.action }));
-    if (currentPage > 0) buttons.push({ kind: "prev", text: "§b< 前のページ" });
-    if (currentPage < totalPages - 1) buttons.push({ kind: "next", text: "§b次のページ >" });
-    buttons.push({ kind: "back", text: "戻る" });
+    if (currentPage > 0) buttons.push({ kind: "prev", text: tr("§b< 前のページ", "§b< Previous page") });
+    if (currentPage < totalPages - 1) buttons.push({ kind: "next", text: tr("§b次のページ >", "§bNext page >") });
+    buttons.push({ kind: "back", text: tr("戻る", "Back") });
 
-    const pageInfo = totalPages > 1 ? `\n§7(${currentPage + 1}/${totalPages}ページ, 全${items.length}件)` : "";
+    const pageInfo = totalPages > 1 ? tr(`\n§7(${currentPage + 1}/${totalPages}ページ, 全${items.length}件)`, `\n§7(Page ${currentPage + 1}/${totalPages}, ${items.length} items)`) : "";
     const form = new ActionFormData().title(title).body(`${bodyText}${pageInfo}`);
     for (const btn of buttons) form.button(btn.text);
 
@@ -2674,7 +2687,7 @@ async function openCombatUnitMoveMenuList(player, fromTx, fromTz) {
 
     const remaining = unit.movementRemaining ?? unit.movement ?? 0;
     const items = [];
-    const body = [`${unit.label ?? "戦闘ユニット"}  HP: ${unit.hp ?? 0}/${unit.maxHp ?? 100}  戦闘力: ${getEffectiveCombatStrength(unit)}(基本${unit.combatStrength ?? 0})`, `残り移動力: ${remaining}`];
+    const body = [tr(`${unit.label ?? "戦闘ユニット"}  HP: ${unit.hp ?? 0}/${unit.maxHp ?? 100}  戦闘力: ${getEffectiveCombatStrength(unit)}(基本${unit.combatStrength ?? 0})`, `${unit.label ?? "Combat unit"}  HP: ${unit.hp ?? 0}/${unit.maxHp ?? 100}  Strength: ${getEffectiveCombatStrength(unit)} (base ${unit.combatStrength ?? 0})`), tr(`残り移動力: ${remaining}`, `Movement left: ${remaining}`)];
     const config = getMapConfig();
     const tiles = getTiles();
     const reachable = remaining > 0 && config ? getReachablePositions(unit, fromTx, fromTz, tiles, config, remaining) : new Map();
@@ -2686,8 +2699,8 @@ async function openCombatUnitMoveMenuList(player, fromTx, fromTz) {
         const { tx: standTx, tz: standTz } = worldToTile(config, Math.floor(player.location.x), Math.floor(player.location.z));
         if ((standTx !== fromTx || standTz !== fromTz) && reachable.has(`${standTx},${standTz}`)) {
             const standTile = tiles[`${standTx},${standTz}`];
-            const cityText = standTile.city ? ` | 都市: ${standTile.city.name}` : "";
-            items.push({ text: `§a[Here] 今いる場所へ移動 (${standTx}, ${standTz})${cityText}`, action: { tx: standTx, tz: standTz } });
+            const cityText = standTile.city ? tr(` | 都市: ${standTile.city.name}`, ` | City: ${standTile.city.name}`) : "";
+            items.push({ text: tr(`§a[Here] 今いる場所へ移動 (${standTx}, ${standTz})${cityText}`, `§a[Here] Move to where you are standing (${standTx}, ${standTz})${cityText}`), action: { tx: standTx, tz: standTz } });
         }
     }
 
@@ -2699,19 +2712,19 @@ async function openCombatUnitMoveMenuList(player, fromTx, fromTz) {
         for (const { tx, tz } of destinations) {
             const tile = tiles[`${tx},${tz}`];
             const cityText = tile.city
-                ? ` | 都市: ${tile.city.name} (人口:${tile.city.population}/${tile.city.housing})`
+                ? tr(` | 都市: ${tile.city.name} (人口:${tile.city.population}/${tile.city.housing})`, ` | City: ${tile.city.name} (Pop:${tile.city.population}/${tile.city.housing})`)
                 : "";
             items.push({ text: `(${tx}, ${tz})${cityText}`, action: { tx, tz } });
         }
     } else {
-        body.push("§7移動力が残っていません。次の自分のターン開始時に回復します。");
+        body.push(tr("§7移動力が残っていません。次の自分のターン開始時に回復します。", "§7No movement left. It recovers at the start of your next turn."));
     }
 
-    if (items.length === 0 && remaining > 0) body.push("§7移動可能なマスがありません。");
+    if (items.length === 0 && remaining > 0) body.push(tr("§7移動可能なマスがありません。", "§7No tiles to move to."));
 
     await showPaginatedMenu(
         getRealPlayer(player),
-        "[Warrior] 移動",
+        tr("[Warrior] 移動", "[Warrior] Move"),
         body.join("\n"),
         items,
         async (action) => {
@@ -2803,12 +2816,12 @@ async function openUnitPickerMonitor(player, title, centerTx, centerTz, resolveM
     }
 
     const b = UNIT_PICKER_CONTROL_ROW * MONITOR_COLS;
-    monitor.cell(b + UNIT_PICKER_CONTROL_HELP_COL, "§e使い方", usageLore, "minecraft:book");
-    monitor.cell(b + UNIT_PICKER_CONTROL_WEST_COL, "§b◀ 西へ移動", null, "textures/ui/monitor/arrow_left");
-    monitor.cell(b + UNIT_PICKER_CONTROL_NORTH_COL, "§b▲ 北へ移動", null, "textures/ui/monitor/arrow_up");
-    monitor.cell(b + UNIT_PICKER_CONTROL_SOUTH_COL, "§b▼ 南へ移動", null, "textures/ui/monitor/arrow_down");
-    monitor.cell(b + UNIT_PICKER_CONTROL_EAST_COL, "§b▶ 東へ移動", null, "textures/ui/monitor/arrow_right");
-    monitor.cell(b + UNIT_PICKER_CONTROL_CLOSE_COL, "§c閉じる", null, "minecraft:barrier");
+    monitor.cell(b + UNIT_PICKER_CONTROL_HELP_COL, tr("§e使い方", "§eHelp"), usageLore, "minecraft:book");
+    monitor.cell(b + UNIT_PICKER_CONTROL_WEST_COL, tr("§b◀ 西へ移動", "§b◀ Move west"), null, "textures/ui/monitor/arrow_left");
+    monitor.cell(b + UNIT_PICKER_CONTROL_NORTH_COL, tr("§b▲ 北へ移動", "§b▲ Move north"), null, "textures/ui/monitor/arrow_up");
+    monitor.cell(b + UNIT_PICKER_CONTROL_SOUTH_COL, tr("§b▼ 南へ移動", "§b▼ Move south"), null, "textures/ui/monitor/arrow_down");
+    monitor.cell(b + UNIT_PICKER_CONTROL_EAST_COL, tr("§b▶ 東へ移動", "§b▶ Move east"), null, "textures/ui/monitor/arrow_right");
+    monitor.cell(b + UNIT_PICKER_CONTROL_CLOSE_COL, tr("§c閉じる", "§cClose"), null, "minecraft:barrier");
 
     const res = await monitor.show(realPlayer);
     if (res.canceled || res.selection === undefined) return;
@@ -2845,20 +2858,20 @@ async function openCombatUnitMoveMenuMonitor(player, fromTx, fromTz) {
     const remaining = unit.movementRemaining ?? unit.movement ?? 0;
     const tiles = getTiles();
     const config = getMapConfig();
-    const title = `[Warrior] 移動 - ${unit.label ?? "戦闘ユニット"} (残り移動力 ${remaining})`;
+    const title = tr(`[Warrior] 移動 - ${unit.label ?? "戦闘ユニット"} (残り移動力 ${remaining})`, `[Warrior] Move - ${unit.label ?? "Combat unit"} (movement left ${remaining})`);
     const reachable = remaining > 0 && config ? getReachablePositions(unit, fromTx, fromTz, tiles, config, remaining) : new Map();
 
     const resolveMarker = (tx, tz, tile) => {
         const cost = reachable.get(`${tx},${tz}`);
         if (cost === undefined) return null;
-        const cityText = tile.city ? ` | 都市: ${tile.city.name} (人口:${tile.city.population}/${tile.city.housing})` : "";
-        return { icon: "textures/ui/monitor/move_reachable", name: `§a[Here] ここへ移動 (${tx}, ${tz})${cityText}`, lore: [`§7消費移動力: ${cost}`] };
+        const cityText = tile.city ? tr(` | 都市: ${tile.city.name} (人口:${tile.city.population}/${tile.city.housing})`, ` | City: ${tile.city.name} (Pop:${tile.city.population}/${tile.city.housing})`) : "";
+        return { icon: "textures/ui/monitor/move_reachable", name: tr(`§a[Here] ここへ移動 (${tx}, ${tz})${cityText}`, `§a[Here] Move here (${tx}, ${tz})${cityText}`), lore: [tr(`§7消費移動力: ${cost}`, `§7Movement cost: ${cost}`)] };
     };
     const onSelect = async (tx, tz) => { await (await import("./commands.js")).cmdMoveCombatUnit(player, fromTx, fromTz, tx, tz); };
 
     await openUnitPickerMonitor(player, title, fromTx, fromTz, resolveMarker, onSelect, [
-        "§7矢印ボタンで表示範囲を移動できます。",
-        "§7ミント色のマスが移動可能な範囲です。",
+        tr("§7矢印ボタンで表示範囲を移動できます。", "§7Use the arrow buttons to move the view."),
+        tr("§7ミント色のマスが移動可能な範囲です。", "§7Mint-colored tiles are within movement range."),
     ]);
 }
 
@@ -2884,8 +2897,8 @@ async function openCombatUnitAttackMenuList(player, fromTx, fromTz) {
     const range = getAttackRange(unit);
     const items = [];
     const body = [
-        `${unit.label ?? "戦闘ユニット"} §7(${getUnitClassLabel(unit.unitClass)})§r  HP: ${unit.hp ?? 0}/${unit.maxHp ?? 100}  戦闘力: ${getEffectiveCombatStrength(unit)}(基本${unit.combatStrength ?? 0})`,
-        `攻撃距離: ${range} | 残り移動力: ${remaining}`,
+        tr(`${unit.label ?? "戦闘ユニット"} §7(${getUnitClassLabel(unit.unitClass)})§r  HP: ${unit.hp ?? 0}/${unit.maxHp ?? 100}  戦闘力: ${getEffectiveCombatStrength(unit)}(基本${unit.combatStrength ?? 0})`, `${unit.label ?? "Combat unit"} §7(${getUnitClassLabel(unit.unitClass)})§r  HP: ${unit.hp ?? 0}/${unit.maxHp ?? 100}  Strength: ${getEffectiveCombatStrength(unit)} (base ${unit.combatStrength ?? 0})`),
+        tr(`攻撃距離: ${range} | 残り移動力: ${remaining}`, `Attack range: ${range} | Movement left: ${remaining}`),
     ];
     const config = getMapConfig();
     const tiles = getTiles();
@@ -2898,7 +2911,7 @@ async function openCombatUnitAttackMenuList(player, fromTx, fromTz) {
         for (const t of attackTargets) {
             const enemyUnit = t.unit;
             items.push({
-                text: `[Combat] (${t.tx}, ${t.tz}) | ${enemyUnit.label ?? enemyUnit.id}(${getUnitClassLabel(enemyUnit.unitClass)}) HP:${Math.max(0, Math.round(enemyUnit.hp ?? 0))}/${enemyUnit.maxHp ?? 100} 戦闘力:${getEffectiveCombatStrength(enemyUnit)}`,
+                text: tr(`[Combat] (${t.tx}, ${t.tz}) | ${enemyUnit.label ?? enemyUnit.id}(${getUnitClassLabel(enemyUnit.unitClass)}) HP:${Math.max(0, Math.round(enemyUnit.hp ?? 0))}/${enemyUnit.maxHp ?? 100} 戦闘力:${getEffectiveCombatStrength(enemyUnit)}`, `[Combat] (${t.tx}, ${t.tz}) | ${enemyUnit.label ?? enemyUnit.id}(${getUnitClassLabel(enemyUnit.unitClass)}) HP:${Math.max(0, Math.round(enemyUnit.hp ?? 0))}/${enemyUnit.maxHp ?? 100} Strength:${getEffectiveCombatStrength(enemyUnit)}`),
                 action: { type: "unit", tx: t.tx, tz: t.tz },
             });
         }
@@ -2907,19 +2920,19 @@ async function openCombatUnitAttackMenuList(player, fromTx, fromTz) {
         for (const t of cityTargets) {
             const wallText = t.city.wall ? ` §b[Wall]${Math.max(0, Math.round(t.city.wallHp ?? WALL_MAX_HP))}/${WALL_MAX_HP}` : "";
             items.push({
-                text: `[Siege] (${t.tx}, ${t.tz}) | 都市【${t.city.name}】 HP:${Math.max(0, Math.round(t.city.hp ?? CITY_MAX_HP))}/${CITY_MAX_HP}${wallText}`,
+                text: tr(`[Siege] (${t.tx}, ${t.tz}) | 都市【${t.city.name}】 HP:${Math.max(0, Math.round(t.city.hp ?? CITY_MAX_HP))}/${CITY_MAX_HP}${wallText}`, `[Siege] (${t.tx}, ${t.tz}) | City [${t.city.name}] HP:${Math.max(0, Math.round(t.city.hp ?? CITY_MAX_HP))}/${CITY_MAX_HP}${wallText}`),
                 action: { type: "city", tx: t.tx, tz: t.tz },
             });
         }
     } else {
-        body.push("§7移動力が残っていないため攻撃できません。次の自分のターン開始時に回復します。");
+        body.push(tr("§7移動力が残っていないため攻撃できません。次の自分のターン開始時に回復します。", "§7Cannot attack because no movement is left. It recovers at the start of your next turn."));
     }
 
-    if (items.length === 0 && remaining > 0) body.push("§7攻撃可能な対象(攻撃距離内の敵ユニット・都市)がありません。");
+    if (items.length === 0 && remaining > 0) body.push(tr("§7攻撃可能な対象(攻撃距離内の敵ユニット・都市)がありません。", "§7No targets to attack (enemy units/cities within attack range)."));
 
     await showPaginatedMenu(
         getRealPlayer(player),
-        "[Warrior] 攻撃",
+        tr("[Warrior] 攻撃", "[Warrior] Attack"),
         body.join("\n"),
         items,
         async (action) => {
@@ -2946,7 +2959,7 @@ async function openCombatUnitAttackMenuMonitor(player, fromTx, fromTz) {
     const range = getAttackRange(unit);
     const config = getMapConfig();
     const tiles = getTiles();
-    const title = `[Warrior] 攻撃 - ${unit.label ?? "戦闘ユニット"} (攻撃距離 ${range})`;
+    const title = tr(`[Warrior] 攻撃 - ${unit.label ?? "戦闘ユニット"} (攻撃距離 ${range})`, `[Warrior] Attack - ${unit.label ?? "Combat unit"} (attack range ${range})`);
 
     // 💡 tx,tz → 攻撃対象の情報(種別と、マーカー表示に使う中身)。選択時にどちらのコマンドを
     //    呼ぶか(cmdAttackCity/cmdAttackCombatUnit)の判定にも使う。
@@ -2968,15 +2981,15 @@ async function openCombatUnitAttackMenuMonitor(player, fromTx, fromTz) {
             const wallText = info.city.wall ? ` §b[Wall]${Math.max(0, Math.round(info.city.wallHp ?? WALL_MAX_HP))}/${WALL_MAX_HP}` : "";
             return {
                 icon: "textures/ui/monitor/attack_target",
-                name: `§c[Siege] 攻撃: 都市【${info.city.name}】`,
+                name: tr(`§c[Siege] 攻撃: 都市【${info.city.name}】`, `§c[Siege] Attack: City [${info.city.name}]`),
                 lore: [`§7HP: ${Math.max(0, Math.round(info.city.hp ?? CITY_MAX_HP))}/${CITY_MAX_HP}${wallText}`],
             };
         }
         const enemyUnit = info.unit;
         return {
             icon: "textures/ui/monitor/attack_target",
-            name: `§c[Combat] 攻撃: ${enemyUnit.label ?? enemyUnit.id}(${getUnitClassLabel(enemyUnit.unitClass)})`,
-            lore: [`§7HP: ${Math.max(0, Math.round(enemyUnit.hp ?? 0))}/${enemyUnit.maxHp ?? 100} 戦闘力: ${getEffectiveCombatStrength(enemyUnit)}`],
+            name: tr(`§c[Combat] 攻撃: ${enemyUnit.label ?? enemyUnit.id}(${getUnitClassLabel(enemyUnit.unitClass)})`, `§c[Combat] Attack: ${enemyUnit.label ?? enemyUnit.id}(${getUnitClassLabel(enemyUnit.unitClass)})`),
+            lore: [tr(`§7HP: ${Math.max(0, Math.round(enemyUnit.hp ?? 0))}/${enemyUnit.maxHp ?? 100} 戦闘力: ${getEffectiveCombatStrength(enemyUnit)}`, `§7HP: ${Math.max(0, Math.round(enemyUnit.hp ?? 0))}/${enemyUnit.maxHp ?? 100} Strength: ${getEffectiveCombatStrength(enemyUnit)}`)],
         };
     };
     const onSelect = async (tx, tz) => {
@@ -2987,8 +3000,8 @@ async function openCombatUnitAttackMenuMonitor(player, fromTx, fromTz) {
     };
 
     await openUnitPickerMonitor(player, title, fromTx, fromTz, resolveMarker, onSelect, [
-        "§7矢印ボタンで表示範囲を移動できます。",
-        "§7赤色のマスが攻撃可能な対象(敵ユニット・敵都市)です。",
+        tr("§7矢印ボタンで表示範囲を移動できます。", "§7Use the arrow buttons to move the view."),
+        tr("§7赤色のマスが攻撃可能な対象(敵ユニット・敵都市)です。", "§7Red tiles are targets you can attack (enemy units/cities)."),
     ]);
 }
 
@@ -3001,11 +3014,11 @@ async function openCityRangedAttackMenu(player, cityTx, cityTz) {
     const config = getMapConfig();
     const tiles = getTiles();
     const cityRangedStrength = getBestRangedCombatStrength(player.id, tiles);
-    const body = [`【${city.name}】の遠距離攻撃 (戦闘力:${cityRangedStrength}、範囲:${CITY_RANGED_ATTACK_RANGE})`];
+    const body = [tr(`【${city.name}】の遠距離攻撃 (戦闘力:${cityRangedStrength}、範囲:${CITY_RANGED_ATTACK_RANGE})`, `Ranged attack from [${city.name}] (Strength: ${cityRangedStrength}, Range: ${CITY_RANGED_ATTACK_RANGE})`)];
     const items = [];
 
     if (city.rangedAttackUsedThisTurn) {
-        body.push("§7この都市は今ターン既に遠距離攻撃を行いました。(1ターン1回まで)");
+        body.push(tr("§7この都市は今ターン既に遠距離攻撃を行いました。(1ターン1回まで)", "§7This city has already made a ranged attack this turn. (Once per turn)"));
     } else {
         // 💡 都市の遠距離攻撃は「移動力」を持たないため、攻撃範囲だけを持つ疑似ユニットを
         //    getAttackableTargets に渡して、既存の範囲探索ロジックをそのまま再利用する。
@@ -3014,16 +3027,16 @@ async function openCityRangedAttackMenu(player, cityTx, cityTz) {
         for (const t of targets) {
             const enemyUnit = t.unit;
             items.push({
-                text: `[Combat] (${t.tx}, ${t.tz}) | ${enemyUnit.label ?? enemyUnit.id}(${getUnitClassLabel(enemyUnit.unitClass)}) HP:${Math.max(0, Math.round(enemyUnit.hp ?? 0))}/${enemyUnit.maxHp ?? 100} 戦闘力:${getEffectiveCombatStrength(enemyUnit)}`,
+                text: tr(`[Combat] (${t.tx}, ${t.tz}) | ${enemyUnit.label ?? enemyUnit.id}(${getUnitClassLabel(enemyUnit.unitClass)}) HP:${Math.max(0, Math.round(enemyUnit.hp ?? 0))}/${enemyUnit.maxHp ?? 100} 戦闘力:${getEffectiveCombatStrength(enemyUnit)}`, `[Combat] (${t.tx}, ${t.tz}) | ${enemyUnit.label ?? enemyUnit.id}(${getUnitClassLabel(enemyUnit.unitClass)}) HP:${Math.max(0, Math.round(enemyUnit.hp ?? 0))}/${enemyUnit.maxHp ?? 100} Strength:${getEffectiveCombatStrength(enemyUnit)}`),
                 action: { tx: t.tx, tz: t.tz },
             });
         }
-        body.push("§7攻撃対象を選んでください(反撃はありません)。");
-        if (items.length === 0) body.push("§7範囲内に敵ユニットがいません。");
+        body.push(tr("§7攻撃対象を選んでください(反撃はありません)。", "§7Choose a target (there is no counterattack)."));
+        if (items.length === 0) body.push(tr("§7範囲内に敵ユニットがいません。", "§7No enemy units in range."));
     }
 
     await showPaginatedMenu(
-        getRealPlayer(player), "[Siege] 都市の遠距離攻撃", body.join("\n"), items,
+        getRealPlayer(player), tr("[Siege] 都市の遠距離攻撃", "[Siege] City Ranged Attack"), body.join("\n"), items,
         async (action) => { (await import("./commands.js")).cmdCityRangedAttack(player, cityTx, cityTz, action.tx, action.tz); },
         async () => { await openMainMenu(player); },
     );
@@ -3047,27 +3060,27 @@ async function openMyUnitsMenu(player) {
         }
     }
 
-    const body = [`§f保有している戦闘ユニット: §b${myUnits.length} 体`];
+    const body = [tr(`§f保有している戦闘ユニット: §b${myUnits.length} 体`, `§fCombat units owned: §b${myUnits.length}`)];
     const items = [];
 
     for (const entry of myUnits) {
         const unit = entry.unit;
         const strengthText = isRangedUnit(unit)
-            ? `遠距離${getEffectiveRangedStrength(unit)}/近距離${getEffectiveCombatStrength(unit)}`
+            ? tr(`遠距離${getEffectiveRangedStrength(unit)}/近距離${getEffectiveCombatStrength(unit)}`, `Ranged ${getEffectiveRangedStrength(unit)} / Melee ${getEffectiveCombatStrength(unit)}`)
             : `${getEffectiveCombatStrength(unit)}`;
         const remaining = unit.movementRemaining ?? unit.movement ?? 0;
         const cityText = entry.tile.city ? ` | [City]${entry.tile.city.name}` : "";
         items.push({
-            text: `${unit.label ?? unit.id} (${entry.tx},${entry.tz}) HP:${Math.max(0, Math.round(unit.hp ?? 0))}/${unit.maxHp ?? 100} 戦闘力:${strengthText} 移動:${remaining}/${unit.movement ?? 0}${cityText}`,
+            text: tr(`${unit.label ?? unit.id} (${entry.tx},${entry.tz}) HP:${Math.max(0, Math.round(unit.hp ?? 0))}/${unit.maxHp ?? 100} 戦闘力:${strengthText} 移動:${remaining}/${unit.movement ?? 0}${cityText}`, `${unit.label ?? unit.id} (${entry.tx},${entry.tz}) HP:${Math.max(0, Math.round(unit.hp ?? 0))}/${unit.maxHp ?? 100} Strength:${strengthText} Move:${remaining}/${unit.movement ?? 0}${cityText}`),
             action: { tx: entry.tx, tz: entry.tz },
         });
     }
 
-    if (myUnits.length === 0) body.push("§7現在、戦闘ユニットを保有していません。");
+    if (myUnits.length === 0) body.push(tr("§7現在、戦闘ユニットを保有していません。", "§7You don't own any combat units right now."));
 
     await showPaginatedMenu(
         getRealPlayer(player),
-        "[Combat] 自分の戦闘ユニット一覧",
+        tr("[Combat] 自分の戦闘ユニット一覧", "[Combat] My Combat Units"),
         body.join("\n"),
         items,
         async (action) => { await openUnitActionMenu(player, action.tx, action.tz); },
@@ -3082,23 +3095,23 @@ async function openUnitActionMenu(player, tx, tz) {
     if (!unit || unit.ownerId !== player.id) { await openMyUnitsMenu(player); return; }
 
     const strengthText = isRangedUnit(unit)
-        ? `遠距離${getEffectiveRangedStrength(unit)}(基本${unit.rangedCombatStrength ?? unit.combatStrength ?? 0})/近距離${getEffectiveCombatStrength(unit)}(基本${unit.meleeCombatStrength ?? unit.combatStrength ?? 0})`
-        : `${getEffectiveCombatStrength(unit)}(基本${unit.combatStrength ?? 0})`;
+        ? tr(`遠距離${getEffectiveRangedStrength(unit)}(基本${unit.rangedCombatStrength ?? unit.combatStrength ?? 0})/近距離${getEffectiveCombatStrength(unit)}(基本${unit.meleeCombatStrength ?? unit.combatStrength ?? 0})`, `Ranged ${getEffectiveRangedStrength(unit)} (base ${unit.rangedCombatStrength ?? unit.combatStrength ?? 0}) / Melee ${getEffectiveCombatStrength(unit)} (base ${unit.meleeCombatStrength ?? unit.combatStrength ?? 0})`)
+        : tr(`${getEffectiveCombatStrength(unit)}(基本${unit.combatStrength ?? 0})`, `${getEffectiveCombatStrength(unit)} (base ${unit.combatStrength ?? 0})`);
     const remaining = unit.movementRemaining ?? unit.movement ?? 0;
 
     const body = [
-        `${unit.label ?? unit.id}  位置: (${tx}, ${tz})`,
-        `HP: ${Math.max(0, Math.round(unit.hp ?? 0))}/${unit.maxHp ?? 100}  戦闘力: ${strengthText}`,
-        `攻撃距離: ${getAttackRange(unit)} | 残り移動力: ${remaining}/${unit.movement ?? 0}`,
+        tr(`${unit.label ?? unit.id}  位置: (${tx}, ${tz})`, `${unit.label ?? unit.id}  Location: (${tx}, ${tz})`),
+        tr(`HP: ${Math.max(0, Math.round(unit.hp ?? 0))}/${unit.maxHp ?? 100}  戦闘力: ${strengthText}`, `HP: ${Math.max(0, Math.round(unit.hp ?? 0))}/${unit.maxHp ?? 100}  Strength: ${strengthText}`),
+        tr(`攻撃距離: ${getAttackRange(unit)} | 残り移動力: ${remaining}/${unit.movement ?? 0}`, `Attack range: ${getAttackRange(unit)} | Movement left: ${remaining}/${unit.movement ?? 0}`),
     ];
 
     const buttons = [
-        { text: "§f 移動", action: "move" },
-        { text: "§c[Combat] 攻撃", action: "attack" },
-        { text: "戻る", action: null },
+        { text: tr("§f 移動", "§f Move"), action: "move" },
+        { text: tr("§c[Combat] 攻撃", "§c[Combat] Attack"), action: "attack" },
+        { text: tr("戻る", "Back"), action: null },
     ];
 
-    const form = new ActionFormData().title(unit.label ?? "戦闘ユニット").body(body.join("\n"));
+    const form = new ActionFormData().title(unit.label ?? tr("戦闘ユニット", "Combat unit")).body(body.join("\n"));
     for (const btn of buttons) form.button(btn.text);
     const result = await form.show(getRealPlayer(player));
     if (result.canceled || result.selection === undefined) return;
@@ -3114,7 +3127,7 @@ async function openUnitActionMenu(player, tx, tz) {
 // メニュー群にする。ここでの「拠点」は都心タイル(tx,tz)+その航空基地内でのユニット番号
 // (index、city.airbase.unitsの配列インデックス)の組で1機を指す。
 
-const AIR_ROLE_LABELS = { recon: "支援偵察機", defense: "支援防御機", fighter: "戦闘機", bomber: "戦略爆撃機" };
+const AIR_ROLE_LABELS = { recon: tr("支援偵察機", "Recon Plane"), defense: tr("支援防御機", "Air Defense Plane"), fighter: tr("戦闘機", "Fighter"), bomber: tr("戦略爆撃機", "Strategic Bomber") };
 
 /**
  * ⚔ §航空戦。自分が航空基地に配置している航空ユニットの一覧を表示する(全都市ぶんまとめて)。
@@ -3139,25 +3152,25 @@ async function openAirbaseUnitsMenu(player) {
         cityCapacities.push({ tx, tz, name: tile.city.name, used: basedUnits.length, capacity: getAirbaseCapacity(tile.city, key, tiles) });
     }
 
-    const body = [`§f配置中の航空ユニット: §b${myUnits.length} 機`, "§f都市ごとの航空基地 空き枠:"];
-    for (const c of cityCapacities) body.push(`§7・(${c.tx}, ${c.tz})【${c.name}】: §b${c.used}/${c.capacity}`);
+    const body = [tr(`§f配置中の航空ユニット: §b${myUnits.length} 機`, `§fStationed air units: §b${myUnits.length}`), tr("§f都市ごとの航空基地 空き枠:", "§fFree airbase slots per city:")];
+    for (const c of cityCapacities) body.push(tr(`§7・(${c.tx}, ${c.tz})【${c.name}】: §b${c.used}/${c.capacity}`, `§7- (${c.tx}, ${c.tz}) [${c.name}]: §b${c.used}/${c.capacity}`));
     body.push("");
     const items = [];
     for (const entry of myUnits) {
         const unit = entry.unit;
-        const roleLabel = AIR_ROLE_LABELS[unit.airRole] ?? unit.airRole ?? "航空";
-        const patrolText = unit.patrol ? " §b[Patrol]哨戒中" : "";
-        const actedText = unit.actedThisTurn ? " §7(行動済み)" : "";
+        const roleLabel = AIR_ROLE_LABELS[unit.airRole] ?? unit.airRole ?? tr("航空", "Air");
+        const patrolText = unit.patrol ? tr(" §b[Patrol]哨戒中", " §b[Patrol]Patrolling") : "";
+        const actedText = unit.actedThisTurn ? tr(" §7(行動済み)", " §7(acted)") : "";
         items.push({
-            text: `${unit.label ?? roleLabel} (拠点:${entry.tx},${entry.tz}【${entry.city.name}】) HP:${Math.max(0, Math.round(unit.hp ?? 0))}/${unit.maxHp ?? 100}${patrolText}${actedText}`,
+            text: tr(`${unit.label ?? roleLabel} (拠点:${entry.tx},${entry.tz}【${entry.city.name}】) HP:${Math.max(0, Math.round(unit.hp ?? 0))}/${unit.maxHp ?? 100}${patrolText}${actedText}`, `${unit.label ?? roleLabel} (Base: ${entry.tx},${entry.tz} [${entry.city.name}]) HP:${Math.max(0, Math.round(unit.hp ?? 0))}/${unit.maxHp ?? 100}${patrolText}${actedText}`),
             action: { tx: entry.tx, tz: entry.tz, index: entry.index },
         });
     }
-    if (myUnits.length === 0) body.push("§7現在、航空基地に配置している航空ユニットはいません。都心には常に1枠あります(飛行場・滑走路でさらに拡張可能)。");
+    if (myUnits.length === 0) body.push(tr("§7現在、航空基地に配置している航空ユニットはいません。都心には常に1枠あります(飛行場・滑走路でさらに拡張可能)。", "§7No air units are stationed at your airbases right now. Every city center always has 1 slot (expand further with an Airfield or Airstrip)."));
 
     await showPaginatedMenu(
         getRealPlayer(player),
-        "[Airbase] 航空部隊一覧",
+        tr("[Airbase] 航空部隊一覧", "[Airbase] Air Units"),
         body.join("\n"),
         items,
         async (action) => { await openAirUnitActionMenu(player, action.tx, action.tz, action.index); },
@@ -3171,21 +3184,21 @@ async function openAirUnitActionMenu(player, baseTx, baseTz, unitIndex) {
     const unit = getBasedAirUnits(tile?.city)[unitIndex];
     if (!unit || unit.ownerId !== player.id) { await openAirbaseUnitsMenu(player); return; }
 
-    const roleLabel = AIR_ROLE_LABELS[unit.airRole] ?? unit.airRole ?? "航空";
+    const roleLabel = AIR_ROLE_LABELS[unit.airRole] ?? unit.airRole ?? tr("航空", "Air");
     const canPatrol = canAirUnitPatrol(unit);
     const body = [
-        `${unit.label ?? roleLabel}  拠点: (${baseTx}, ${baseTz})【${tile.city.name}】`,
-        `HP: ${Math.max(0, Math.round(unit.hp ?? 0))}/${unit.maxHp ?? 100}  遠距離戦闘力: ${unit.rangedCombatStrength ?? 0}  近距離戦闘力: ${unit.meleeCombatStrength ?? 0}`,
-        canPatrol ? `迎撃戦闘力: ${unit.interceptCombatStrength}${unit.patrol ? " §b[Patrol]哨戒中" : ""}` : "§7このユニットは哨戒できません。",
-        `攻撃距離: ${getAttackRange(unit)} | 航続距離: ${unit.movement ?? 0} | 今ターン: ${unit.actedThisTurn ? "§7行動済み" : "§a未行動"}`,
+        tr(`${unit.label ?? roleLabel}  拠点: (${baseTx}, ${baseTz})【${tile.city.name}】`, `${unit.label ?? roleLabel}  Base: (${baseTx}, ${baseTz}) [${tile.city.name}]`),
+        tr(`HP: ${Math.max(0, Math.round(unit.hp ?? 0))}/${unit.maxHp ?? 100}  遠距離戦闘力: ${unit.rangedCombatStrength ?? 0}  近距離戦闘力: ${unit.meleeCombatStrength ?? 0}`, `HP: ${Math.max(0, Math.round(unit.hp ?? 0))}/${unit.maxHp ?? 100}  Ranged: ${unit.rangedCombatStrength ?? 0}  Melee: ${unit.meleeCombatStrength ?? 0}`),
+        canPatrol ? tr(`迎撃戦闘力: ${unit.interceptCombatStrength}${unit.patrol ? " §b[Patrol]哨戒中" : ""}`, `Intercept: ${unit.interceptCombatStrength}${unit.patrol ? " §b[Patrol]Patrolling" : ""}`) : tr("§7このユニットは哨戒できません。", "§7This unit cannot patrol."),
+        tr(`攻撃距離: ${getAttackRange(unit)} | 航続距離: ${unit.movement ?? 0} | 今ターン: ${unit.actedThisTurn ? "§7行動済み" : "§a未行動"}`, `Attack range: ${getAttackRange(unit)} | Range: ${unit.movement ?? 0} | This turn: ${unit.actedThisTurn ? "§7Acted" : "§aReady"}`),
     ];
 
     const buttons = [];
-    if (!unit.actedThisTurn) buttons.push({ text: "§c[Airstrike] 出撃(攻撃)", action: "strike" });
-    if (unit.airRole === "bomber" && !unit.actedThisTurn) buttons.push({ text: "§c[Pillage] 略奪", action: "pillage" });
-    if (canPatrol) buttons.push({ text: unit.patrol ? "§b[Patrol] 哨戒を解除する" : "§b[Patrol] 哨戒を開始する", action: "patrol" });
-    if (!unit.actedThisTurn) buttons.push({ text: "§e[Rebase] 別の航空基地へ移設する", action: "rebase" });
-    buttons.push({ text: "戻る", action: null });
+    if (!unit.actedThisTurn) buttons.push({ text: tr("§c[Airstrike] 出撃(攻撃)", "§c[Airstrike] Sortie (attack)"), action: "strike" });
+    if (unit.airRole === "bomber" && !unit.actedThisTurn) buttons.push({ text: tr("§c[Pillage] 略奪", "§c[Pillage] Pillage"), action: "pillage" });
+    if (canPatrol) buttons.push({ text: unit.patrol ? tr("§b[Patrol] 哨戒を解除する", "§b[Patrol] Stop patrolling") : tr("§b[Patrol] 哨戒を開始する", "§b[Patrol] Start patrolling"), action: "patrol" });
+    if (!unit.actedThisTurn) buttons.push({ text: tr("§e[Rebase] 別の航空基地へ移設する", "§e[Rebase] Rebase to another airbase"), action: "rebase" });
+    buttons.push({ text: tr("戻る", "Back"), action: null });
 
     const form = new ActionFormData().title(unit.label ?? roleLabel).body(body.join("\n"));
     for (const btn of buttons) form.button(btn.text);
@@ -3230,17 +3243,17 @@ async function openAirStrikeMenuList(player, baseTx, baseTz, unitIndex) {
     for (const t of getAttackableCityTargets(baseTx, baseTz, player.id, unit, tiles, config, hasAgreementFn)) {
         const wallText = t.city.wall ? ` §b[Wall]${Math.max(0, Math.round(t.city.wallHp ?? WALL_MAX_HP))}/${WALL_MAX_HP}` : "";
         items.push({
-            text: `[Siege] (${t.tx}, ${t.tz}) | 都市【${t.city.name}】 HP:${Math.max(0, Math.round(t.city.hp ?? CITY_MAX_HP))}/${CITY_MAX_HP}${wallText}`,
+            text: tr(`[Siege] (${t.tx}, ${t.tz}) | 都市【${t.city.name}】 HP:${Math.max(0, Math.round(t.city.hp ?? CITY_MAX_HP))}/${CITY_MAX_HP}${wallText}`, `[Siege] (${t.tx}, ${t.tz}) | City [${t.city.name}] HP:${Math.max(0, Math.round(t.city.hp ?? CITY_MAX_HP))}/${CITY_MAX_HP}${wallText}`),
             action: { tx: t.tx, tz: t.tz },
         });
     }
 
-    const body = [`${unit.label ?? "航空ユニット"} の出撃可能な対象(攻撃距離: ${getAttackRange(unit)})`];
-    if (items.length === 0) body.push("§7攻撃可能な対象(攻撃距離内の敵ユニット・敵都市)がありません。");
+    const body = [tr(`${unit.label ?? "航空ユニット"} の出撃可能な対象(攻撃距離: ${getAttackRange(unit)})`, `Sortie targets for ${unit.label ?? "air unit"} (attack range: ${getAttackRange(unit)})`)];
+    if (items.length === 0) body.push(tr("§7攻撃可能な対象(攻撃距離内の敵ユニット・敵都市)がありません。", "§7No targets to attack (enemy units/cities within attack range)."));
 
     await showPaginatedMenu(
         getRealPlayer(player),
-        "[Airstrike] 出撃先を選択",
+        tr("[Airstrike] 出撃先を選択", "[Airstrike] Choose Sortie Target"),
         body.join("\n"),
         items,
         async (action) => { (await import("./commands.js")).cmdAirStrike(player, baseTx, baseTz, unitIndex, action.tx, action.tz); },
@@ -3261,7 +3274,7 @@ async function openAirStrikeMenuMonitor(player, baseTx, baseTz, unitIndex) {
     const config = getMapConfig();
     const tiles = getTiles();
     const hasAgreementFn = (a, b) => !isAtWar(a, b);
-    const title = `[Airstrike] 出撃先を選択 - ${unit.label ?? "航空ユニット"} (攻撃距離 ${getAttackRange(unit)})`;
+    const title = tr(`[Airstrike] 出撃先を選択 - ${unit.label ?? "航空ユニット"} (攻撃距離 ${getAttackRange(unit)})`, `[Airstrike] Choose Sortie Target - ${unit.label ?? "air unit"} (attack range ${getAttackRange(unit)})`);
 
     const targetsByKey = new Map();
     for (const t of getAttackableTargets(baseTx, baseTz, player.id, unit, tiles, config, hasAgreementFn)) {
@@ -3278,22 +3291,22 @@ async function openAirStrikeMenuMonitor(player, baseTx, baseTz, unitIndex) {
             const wallText = info.city.wall ? ` §b[Wall]${Math.max(0, Math.round(info.city.wallHp ?? WALL_MAX_HP))}/${WALL_MAX_HP}` : "";
             return {
                 icon: "textures/ui/monitor/attack_target",
-                name: `§c[Siege] 出撃: 都市【${info.city.name}】`,
+                name: tr(`§c[Siege] 出撃: 都市【${info.city.name}】`, `§c[Siege] Sortie: City [${info.city.name}]`),
                 lore: [`§7HP: ${Math.max(0, Math.round(info.city.hp ?? CITY_MAX_HP))}/${CITY_MAX_HP}${wallText}`],
             };
         }
         const enemyUnit = info.unit;
         return {
             icon: "textures/ui/monitor/attack_target",
-            name: `§c[Combat] 出撃: ${enemyUnit.label ?? enemyUnit.id}`,
+            name: tr(`§c[Combat] 出撃: ${enemyUnit.label ?? enemyUnit.id}`, `§c[Combat] Sortie: ${enemyUnit.label ?? enemyUnit.id}`),
             lore: [`§7HP: ${Math.max(0, Math.round(enemyUnit.hp ?? 0))}/${enemyUnit.maxHp ?? 100}`],
         };
     };
     const onSelect = async (tx, tz) => { (await import("./commands.js")).cmdAirStrike(player, baseTx, baseTz, unitIndex, tx, tz); };
 
     await openUnitPickerMonitor(player, title, baseTx, baseTz, resolveMarker, onSelect, [
-        "§7矢印ボタンで表示範囲を移動できます。",
-        "§7赤色のマスが出撃可能な対象(敵ユニット・敵都市)です。",
+        tr("§7矢印ボタンで表示範囲を移動できます。", "§7Use the arrow buttons to move the view."),
+        tr("§7赤色のマスが出撃可能な対象(敵ユニット・敵都市)です。", "§7Red tiles are sortie targets (enemy units/cities)."),
     ]);
 }
 
@@ -3320,8 +3333,8 @@ function findPillageTargets(player, baseTx, baseTz, range, config, tiles) {
             if (tx < 0 || tz < 0 || tx >= config.width || tz >= config.height) continue;
             const t = tiles[`${tx},${tz}`];
             if (!t || !t.ownerId || t.ownerId === player.id || !isAtWar(player.id, t.ownerId)) continue;
-            if (t.facility) targets.push({ tx, tz, label: `施設「${t.facility.label ?? "施設"}」` });
-            else if (t.district && !t.underDistrictConstruction) targets.push({ tx, tz, label: `区域「${t.district.label ?? "区域"}」` });
+            if (t.facility) targets.push({ tx, tz, label: tr(`施設「${t.facility.label ?? "施設"}」`, `Facility "${t.facility.label ?? "Facility"}"`) });
+            else if (t.district && !t.underDistrictConstruction) targets.push({ tx, tz, label: tr(`区域「${t.district.label ?? "区域"}」`, `District "${t.district.label ?? "District"}"`) });
         }
     }
     return targets;
@@ -3340,14 +3353,14 @@ async function openAirPillageMenuList(player, baseTx, baseTz, unitIndex) {
         .map(t => ({ text: `[Pillage] (${t.tx}, ${t.tz}) | ${t.label}`, action: { tx: t.tx, tz: t.tz } }));
 
     const body = [
-        `${unit.label ?? "戦略爆撃機"} の略奪可能な対象(攻撃距離: ${range})`,
-        `§7HP: ${Math.max(0, Math.round(unit.hp ?? 0))}/${unit.maxHp ?? 100}(略奪には最大値の${Math.round(PILLAGE_MIN_HP_RATIO * 100)}%以上が必要)`,
+        tr(`${unit.label ?? "戦略爆撃機"} の略奪可能な対象(攻撃距離: ${range})`, `Pillage targets for ${unit.label ?? "Strategic Bomber"} (attack range: ${range})`),
+        tr(`§7HP: ${Math.max(0, Math.round(unit.hp ?? 0))}/${unit.maxHp ?? 100}(略奪には最大値の${Math.round(PILLAGE_MIN_HP_RATIO * 100)}%以上が必要)`, `§7HP: ${Math.max(0, Math.round(unit.hp ?? 0))}/${unit.maxHp ?? 100} (pillaging requires at least ${Math.round(PILLAGE_MIN_HP_RATIO * 100)}% of max)`),
     ];
-    if (items.length === 0) body.push("§7略奪可能な対象(敵国の施設・完成済み区域)がありません。");
+    if (items.length === 0) body.push(tr("§7略奪可能な対象(敵国の施設・完成済み区域)がありません。", "§7No pillage targets (enemy facilities/completed districts)."));
 
     await showPaginatedMenu(
         getRealPlayer(player),
-        "[Pillage] 略奪先を選択",
+        tr("[Pillage] 略奪先を選択", "[Pillage] Choose Pillage Target"),
         body.join("\n"),
         items,
         async (action) => { (await import("./commands.js")).cmdAirPillage(player, baseTx, baseTz, unitIndex, action.tx, action.tz); },
@@ -3368,7 +3381,7 @@ async function openAirPillageMenuMonitor(player, baseTx, baseTz, unitIndex) {
     const config = getMapConfig();
     const tiles = getTiles();
     const range = getAttackRange(unit);
-    const title = `[Pillage] 略奪先を選択 - ${unit.label ?? "戦略爆撃機"} (攻撃距離 ${range})`;
+    const title = tr(`[Pillage] 略奪先を選択 - ${unit.label ?? "戦略爆撃機"} (攻撃距離 ${range})`, `[Pillage] Choose Pillage Target - ${unit.label ?? "Strategic Bomber"} (attack range ${range})`);
 
     const targetsByKey = new Map();
     for (const t of findPillageTargets(player, baseTx, baseTz, range, config, tiles)) {
@@ -3378,14 +3391,14 @@ async function openAirPillageMenuMonitor(player, baseTx, baseTz, unitIndex) {
     const resolveMarker = (tx, tz) => {
         const info = targetsByKey.get(`${tx},${tz}`);
         if (!info) return null;
-        return { icon: "textures/ui/monitor/attack_target", name: `§c[Pillage] 略奪: ${info.label}`, lore: null };
+        return { icon: "textures/ui/monitor/attack_target", name: tr(`§c[Pillage] 略奪: ${info.label}`, `§c[Pillage] Pillage: ${info.label}`), lore: null };
     };
     const onSelect = async (tx, tz) => { (await import("./commands.js")).cmdAirPillage(player, baseTx, baseTz, unitIndex, tx, tz); };
 
     await openUnitPickerMonitor(player, title, baseTx, baseTz, resolveMarker, onSelect, [
-        "§7矢印ボタンで表示範囲を移動できます。",
-        "§7赤色のマスが略奪可能な対象(敵国の施設・完成済み区域)です。",
-        `§7HP: ${Math.max(0, Math.round(unit.hp ?? 0))}/${unit.maxHp ?? 100}(略奪には最大値の${Math.round(PILLAGE_MIN_HP_RATIO * 100)}%以上が必要)`,
+        tr("§7矢印ボタンで表示範囲を移動できます。", "§7Use the arrow buttons to move the view."),
+        tr("§7赤色のマスが略奪可能な対象(敵国の施設・完成済み区域)です。", "§7Red tiles are pillage targets (enemy facilities/completed districts)."),
+        tr(`§7HP: ${Math.max(0, Math.round(unit.hp ?? 0))}/${unit.maxHp ?? 100}(略奪には最大値の${Math.round(PILLAGE_MIN_HP_RATIO * 100)}%以上が必要)`, `§7HP: ${Math.max(0, Math.round(unit.hp ?? 0))}/${unit.maxHp ?? 100} (pillaging requires at least ${Math.round(PILLAGE_MIN_HP_RATIO * 100)}% of max)`),
     ]);
 }
 
@@ -3413,15 +3426,15 @@ async function openAirRebaseMenuList(player, baseTx, baseTz, unitIndex) {
         const capacity = getAirbaseCapacity(t.city, key, tiles);
         const based = getBasedAirUnits(t.city).length;
         if (based >= capacity) continue;
-        items.push({ text: `[Rebase] (${tx}, ${tz}) 【${t.city.name}】 空き枠: ${based}/${capacity}`, action: { tx, tz } });
+        items.push({ text: tr(`[Rebase] (${tx}, ${tz}) 【${t.city.name}】 空き枠: ${based}/${capacity}`, `[Rebase] (${tx}, ${tz}) [${t.city.name}] Slots: ${based}/${capacity}`), action: { tx, tz } });
     }
 
-    const body = [`${unit.label ?? "航空ユニット"} の移設先(航続距離: ${unit.movement ?? 0})`];
-    if (items.length === 0) body.push("§7移設可能な航空基地(空き枠のある自国都市)が航続距離内にありません。");
+    const body = [tr(`${unit.label ?? "航空ユニット"} の移設先(航続距離: ${unit.movement ?? 0})`, `Rebase destinations for ${unit.label ?? "air unit"} (range: ${unit.movement ?? 0})`)];
+    if (items.length === 0) body.push(tr("§7移設可能な航空基地(空き枠のある自国都市)が航続距離内にありません。", "§7No airbase to rebase to (your city with free slots) within range."));
 
     await showPaginatedMenu(
         getRealPlayer(player),
-        "[Rebase] 移設先を選択",
+        tr("[Rebase] 移設先を選択", "[Rebase] Choose Destination"),
         body.join("\n"),
         items,
         async (action) => { (await import("./commands.js")).cmdRebaseAirUnit(player, baseTx, baseTz, unitIndex, action.tx, action.tz); },
@@ -3440,7 +3453,7 @@ async function openAirRebaseMenuMonitor(player, baseTx, baseTz, unitIndex) {
     if (!unit || unit.ownerId !== player.id) { await openAirbaseUnitsMenu(player); return; }
 
     const tiles = getTiles();
-    const title = `[Rebase] 移設先を選択 - ${unit.label ?? "航空ユニット"} (航続距離 ${unit.movement ?? 0})`;
+    const title = tr(`[Rebase] 移設先を選択 - ${unit.label ?? "航空ユニット"} (航続距離 ${unit.movement ?? 0})`, `[Rebase] Choose Destination - ${unit.label ?? "air unit"} (range ${unit.movement ?? 0})`);
 
     const destinationsByKey = new Map();
     for (const key in tiles) {
@@ -3459,15 +3472,15 @@ async function openAirRebaseMenuMonitor(player, baseTx, baseTz, unitIndex) {
         if (!info) return null;
         return {
             icon: "textures/ui/monitor/move_reachable",
-            name: `§a[Rebase] 移設: 【${info.name}】`,
-            lore: [`§7空き枠: ${info.based}/${info.capacity}`],
+            name: tr(`§a[Rebase] 移設: 【${info.name}】`, `§a[Rebase] Rebase to: [${info.name}]`),
+            lore: [tr(`§7空き枠: ${info.based}/${info.capacity}`, `§7Slots: ${info.based}/${info.capacity}`)],
         };
     };
     const onSelect = async (tx, tz) => { (await import("./commands.js")).cmdRebaseAirUnit(player, baseTx, baseTz, unitIndex, tx, tz); };
 
     await openUnitPickerMonitor(player, title, baseTx, baseTz, resolveMarker, onSelect, [
-        "§7矢印ボタンで表示範囲を移動できます。",
-        "§7ミント色のマスが移設可能な自国の航空基地です。",
+        tr("§7矢印ボタンで表示範囲を移動できます。", "§7Use the arrow buttons to move the view."),
+        tr("§7ミント色のマスが移設可能な自国の航空基地です。", "§7Mint-colored tiles are your airbases you can rebase to."),
     ]);
 }
 
@@ -3492,16 +3505,16 @@ async function openReligionMenu(player) {
         const check = canFoundReligion(player, player.id, playerCities, allTiles);
 
         const body = [
-            `§f国家全体の信仰力: §d[Faith] ${Math.floor(totalFaith)} / 100`,
-            `§f聖地: ${hasSacredSite ? "§aあり" : "§cなし"}`,
+            tr(`§f国家全体の信仰力: §d[Faith] ${Math.floor(totalFaith)} / 100`, `§fFaith across your civ: §d[Faith] ${Math.floor(totalFaith)} / 100`),
+            tr(`§f聖地: ${hasSacredSite ? "§aあり" : "§cなし"}`, `§fHoly Site: ${hasSacredSite ? "§aYes" : "§cNo"}`),
         ];
         if (!check.ok) body.push(`§7${check.message}`);
 
         const buttons = [];
-        if (check.ok) buttons.push({ text: "[Religion] 宗教を創始する", action: "found" });
-        buttons.push({ text: "戻る", action: null });
+        if (check.ok) buttons.push({ text: tr("[Religion] 宗教を創始する", "[Religion] Found a religion"), action: "found" });
+        buttons.push({ text: tr("戻る", "Back"), action: null });
 
-        const form = new ActionFormData().title("[Religion] 宗教").body(body.join("\n"));
+        const form = new ActionFormData().title(tr("[Religion] 宗教", "[Religion] Religion")).body(body.join("\n"));
         for (const btn of buttons) form.button(btn.text);
         const result = await form.show(realPlayer);
         if (result.canceled || result.selection === undefined) return;
@@ -3512,21 +3525,21 @@ async function openReligionMenu(player) {
         return;
     }
 
-    const religionName = getReligionName(player) ?? "無名の宗教";
+    const religionName = getReligionName(player) ?? tr("無名の宗教", "Nameless Religion");
     const nationalReligion = getNationalDominantReligion(playerCities);
     const nationalText = nationalReligion === player.id
-        ? "§a自国の宗教が国家の主流です"
-        : (nationalReligion ? "§c他国の宗教が国家の主流になっています" : "§7まだどの宗教も都市の過半数を占めていません");
+        ? tr("§a自国の宗教が国家の主流です", "§aYour religion is dominant in your civ")
+        : (nationalReligion ? tr("§c他国の宗教が国家の主流になっています", "§cA foreign religion is dominant in your civ") : tr("§7まだどの宗教も都市の過半数を占めていません", "§7No religion holds a majority of cities yet"));
 
     const body = [
-        `§f宗教名: §d${religionName}`,
-        `§f国家の状況: ${nationalText}`,
-        `§f保有都市: ${playerCities.length}`,
+        tr(`§f宗教名: §d${religionName}`, `§fReligion: §d${religionName}`),
+        tr(`§f国家の状況: ${nationalText}`, `§fCiv status: ${nationalText}`),
+        tr(`§f保有都市: ${playerCities.length}`, `§fCities owned: ${playerCities.length}`),
     ];
 
     const buttons = [
-        { text: "[Rename] 宗教の名前を変更する", action: "rename" },
-        { text: "戻る", action: null },
+        { text: tr("[Rename] 宗教の名前を変更する", "[Rename] Rename religion"), action: "rename" },
+        { text: tr("戻る", "Back"), action: null },
     ];
 
     const form = new ActionFormData().title(`[Religion] ${religionName}`).body(body.join("\n"));
@@ -3536,7 +3549,7 @@ async function openReligionMenu(player) {
     const action = buttons[result.selection]?.action;
 
     if (action === "rename") {
-        const renameForm = new ModalFormData().title("宗教の名前を変更").textField("新しい名前", religionName, { defaultValue: religionName });
+        const renameForm = new ModalFormData().title(tr("宗教の名前を変更", "Rename Religion")).textField(tr("新しい名前", "New name"), religionName, { defaultValue: religionName });
         const renameRes = await renameForm.show(realPlayer);
         if (!renameRes.canceled) {
             const newName = renameRes.formValues[0];
@@ -3556,12 +3569,12 @@ async function openDistrictBuildingMenu(player, tx, tz) {
     const cityKey = tile.belongsToCityKey;
     const city = cityKey ? allTiles[cityKey]?.city : null;
 
-    const body = [`(${tx}, ${tz}) の【${tile.district.label ?? tile.district.id}】に建設する建造物を選んでください。`, "§7建設には帰属都市の生産力を複数ターンかけて使います。"];
+    const body = [tr(`(${tx}, ${tz}) の【${tile.district.label ?? tile.district.id}】に建設する建造物を選んでください。`, `Choose a building to construct in [${tile.district.label ?? tile.district.id}] at (${tx}, ${tz}).`), tr("§7建設には帰属都市の生産力を複数ターンかけて使います。", "§7Construction uses the owning city's production over several turns.")];
     // 💡 原子力発電所の老朽化リスク(表示のみ、§24)。実際に事故が発生する処理は無い。
     if (city?.nuclearPowerPlant) {
         const age = city.nuclearPowerPlantAge ?? 0;
         const risk = Math.min(100, age * 2);
-        body.push(`§c[Reactor] 原子力発電所 稼働年数:${age}ターン(事故発生率:約${risk}%、プロジェクト「原子炉の再稼働」でリセット可)`);
+        body.push(tr(`§c[Reactor] 原子力発電所 稼働年数:${age}ターン(事故発生率:約${risk}%、プロジェクト「原子炉の再稼働」でリセット可)`, `§c[Reactor] Nuclear Power Plant age: ${age} turns (accident chance: ~${risk}%, reset with the "Restart Reactor" project)`));
     }
     const items = [];
 
@@ -3571,10 +3584,10 @@ async function openDistrictBuildingMenu(player, tx, tz) {
         if (!check.ok) {
             if (def.requiresTechnology && !hasCompletedProgress(player, "technology", def.requiresTechnology)) {
                 const techDef = getDefinition("technology", def.requiresTechnology);
-                body.push(`§7[Locked] ${def.icon} ${def.label}: 技術【${techDef?.label ?? def.requiresTechnology}】が必要`);
+                body.push(tr(`§7[Locked] ${def.icon} ${def.label}: 技術【${techDef?.label ?? def.requiresTechnology}】が必要`, `§7[Locked] ${def.icon} ${def.label}: Requires the technology [${techDef?.label ?? def.requiresTechnology}]`));
             } else if (def.requiresCivic && !hasCompletedProgress(player, "civic", def.requiresCivic)) {
                 const civicDef = getDefinition("civic", def.requiresCivic);
-                body.push(`§7[Locked] ${def.icon} ${def.label}: 社会制度【${civicDef?.label ?? def.requiresCivic}】が必要`);
+                body.push(tr(`§7[Locked] ${def.icon} ${def.label}: 社会制度【${civicDef?.label ?? def.requiresCivic}】が必要`, `§7[Locked] ${def.icon} ${def.label}: Requires the civic [${civicDef?.label ?? def.requiresCivic}]`));
             } else {
                 body.push(`§7${def.icon} ${def.label}: ${check.message}`);
             }
@@ -3584,13 +3597,13 @@ async function openDistrictBuildingMenu(player, tx, tz) {
         //    候補として出るため、選ぶと置き換わることが分かるよう注記する。
         const replaceNote = def.exclusiveGroup && getDistrictBuildingIds().some(
             (otherId) => otherId !== id && getDistrictBuildingDef(otherId).exclusiveGroup === def.exclusiveGroup && city?.[otherId]
-        ) ? " §c(既存の発電所と置き換え)" : "";
-        items.push({ text: `${def.icon} ${def.label} (コスト:${def.cost})${replaceNote}`, action: id });
+        ) ? tr(" §c(既存の発電所と置き換え)", " §c(replaces the existing power plant)") : "";
+        items.push({ text: tr(`${def.icon} ${def.label} (コスト:${def.cost})${replaceNote}`, `${def.icon} ${def.label} (Cost: ${def.cost})${replaceNote}`), action: id });
     }
-    if (items.length === 0) body.push("§7現在建設できる建造物がありません。");
+    if (items.length === 0) body.push(tr("§7現在建設できる建造物がありません。", "§7No buildings can be constructed right now."));
 
     await showPaginatedMenu(
-        getRealPlayer(player), "[District] 区域専用の建造物", body.join("\n"), items,
+        getRealPlayer(player), tr("[District] 区域専用の建造物", "[District] District Buildings"), body.join("\n"), items,
         async (buildingId) => { (await import("./commands.js")).cmdStartDistrictBuilding(player, buildingId); },
         async () => { await openMainMenu(player); },
     );
@@ -3601,28 +3614,28 @@ async function openBuyReligiousUnitMenu(player, tx, tz) {
     const tile = getTile(tx, tz);
     if (!tile?.city) { await openMainMenu(player); return; }
 
-    const body = [`【${tile.city.name}】の信仰力(${Math.floor(tile.city.faithStorage ?? 0)})で購入する宗教ユニットを選んでください。`];
+    const body = [tr(`【${tile.city.name}】の信仰力(${Math.floor(tile.city.faithStorage ?? 0)})で購入する宗教ユニットを選んでください。`, `Choose a religious unit to buy with the faith of [${tile.city.name}] (${Math.floor(tile.city.faithStorage ?? 0)}).`)];
     const items = [];
 
     for (const id of getReligiousUnitIds()) {
         const def = getReligiousUnitDef(id);
         if (def.requiresBuilding && !tile.city[def.requiresBuilding]) {
-            body.push(`§7[Locked] ${def.icon} ${def.label}: 建造物が必要`);
+            body.push(tr(`§7[Locked] ${def.icon} ${def.label}: 建造物が必要`, `§7[Locked] ${def.icon} ${def.label}: Requires a building`));
             continue;
         }
         if (def.requiresInquisitionStarted && !hasStartedInquisition(player)) {
-            body.push(`§7[Locked] ${def.icon} ${def.label}: 審問の開始が必要`);
+            body.push(tr(`§7[Locked] ${def.icon} ${def.label}: 審問の開始が必要`, `§7[Locked] ${def.icon} ${def.label}: Requires starting the Inquisition`));
             continue;
         }
-        if (tile.religiousUnit) { body.push(`§7${def.icon} ${def.label}: このマスには既に宗教ユニットがいます`); continue; }
+        if (tile.religiousUnit) { body.push(tr(`§7${def.icon} ${def.label}: このマスには既に宗教ユニットがいます`, `§7${def.icon} ${def.label}: There is already a religious unit on this tile`)); continue; }
         const cost = getReligiousUnitCost(player, def);
-        if ((tile.city.faithStorage ?? 0) < cost) { body.push(`§7${def.icon} ${def.label}: 信仰力が足りません(必要:${cost})`); continue; }
-        items.push({ text: `${def.icon} ${def.label} (信仰力:${cost})`, action: id });
+        if ((tile.city.faithStorage ?? 0) < cost) { body.push(tr(`§7${def.icon} ${def.label}: 信仰力が足りません(必要:${cost})`, `§7${def.icon} ${def.label}: Not enough faith (needed: ${cost})`)); continue; }
+        items.push({ text: tr(`${def.icon} ${def.label} (信仰力:${cost})`, `${def.icon} ${def.label} (Faith: ${cost})`), action: id });
     }
-    if (items.length === 0) body.push("§7現在購入できる宗教ユニットがありません。");
+    if (items.length === 0) body.push(tr("§7現在購入できる宗教ユニットがありません。", "§7No religious units can be bought right now."));
 
     await showPaginatedMenu(
-        getRealPlayer(player), "[Faith] 宗教ユニットを購入", body.join("\n"), items,
+        getRealPlayer(player), tr("[Faith] 宗教ユニットを購入", "[Faith] Buy Religious Unit"), body.join("\n"), items,
         async (unitId) => { (await import("./commands.js")).cmdBuyReligiousUnit(player, unitId); },
         async () => { await openMainMenu(player); },
     );
@@ -3644,7 +3657,7 @@ async function openReligiousUnitMoveMenuList(player, fromTx, fromTz) {
 
     const remaining = unit.movementRemaining ?? unit.movement ?? 0;
     const items = [];
-    const body = [`${unit.label ?? "宗教ユニット"}  HP: ${unit.hp ?? 0}/${unit.maxHp ?? 100}  布教力: ${unit.evangelismPower ?? 0}`, `残り移動力: ${remaining}`];
+    const body = [tr(`${unit.label ?? "宗教ユニット"}  HP: ${unit.hp ?? 0}/${unit.maxHp ?? 100}  布教力: ${unit.evangelismPower ?? 0}`, `${unit.label ?? "Religious unit"}  HP: ${unit.hp ?? 0}/${unit.maxHp ?? 100}  Spread: ${unit.evangelismPower ?? 0}`), tr(`残り移動力: ${remaining}`, `Movement left: ${remaining}`)];
     const config = getMapConfig();
     const tiles = getTiles();
 
@@ -3658,15 +3671,15 @@ async function openReligiousUnitMoveMenuList(player, fromTx, fromTz) {
                 if (tx < 0 || tz < 0 || tx >= config.width || tz >= config.height) continue;
                 const tile = tiles[`${tx},${tz}`];
                 if (!tile || tile.religiousUnit) continue;
-                items.push({ text: `(${tx}, ${tz})${tile.city ? ` | 都市: ${tile.city.name}` : ""}`, action: { tx, tz } });
+                items.push({ text: tr(`(${tx}, ${tz})${tile.city ? ` | 都市: ${tile.city.name}` : ""}`, `(${tx}, ${tz})${tile.city ? ` | City: ${tile.city.name}` : ""}`), action: { tx, tz } });
             }
         }
     } else {
-        body.push("§7移動力が残っていません。次の自分のターン開始時に回復します。");
+        body.push(tr("§7移動力が残っていません。次の自分のターン開始時に回復します。", "§7No movement left. It recovers at the start of your next turn."));
     }
 
     await showPaginatedMenu(
-        getRealPlayer(player), "[Missionary] 移動", body.join("\n"), items,
+        getRealPlayer(player), tr("[Missionary] 移動", "[Missionary] Move"), body.join("\n"), items,
         async (action) => { (await import("./commands.js")).cmdMoveReligiousUnit(player, fromTx, fromTz, action.tx, action.tz); },
         async () => { await openMainMenu(player); },
     );
@@ -3683,19 +3696,19 @@ async function openReligiousUnitMoveMenuMonitor(player, fromTx, fromTz) {
     if (!unit || unit.ownerId !== player.id) { await openMainMenu(player); return; }
 
     const remaining = unit.movementRemaining ?? unit.movement ?? 0;
-    const title = `[Missionary] 移動 - ${unit.label ?? "宗教ユニット"} (残り移動力 ${remaining})`;
+    const title = tr(`[Missionary] 移動 - ${unit.label ?? "宗教ユニット"} (残り移動力 ${remaining})`, `[Missionary] Move - ${unit.label ?? "Religious unit"} (movement left ${remaining})`);
 
     const resolveMarker = (tx, tz, tile) => {
         const distance = tileDistance(fromTx, fromTz, tx, tz);
         if (distance === 0 || distance > remaining || tile.religiousUnit) return null;
-        const cityText = tile.city ? ` | 都市: ${tile.city.name}` : "";
-        return { icon: "textures/ui/monitor/move_reachable", name: `§a[Here] ここへ移動 (${tx}, ${tz})${cityText}`, lore: [`§7距離: ${distance}`] };
+        const cityText = tile.city ? tr(` | 都市: ${tile.city.name}`, ` | City: ${tile.city.name}`) : "";
+        return { icon: "textures/ui/monitor/move_reachable", name: tr(`§a[Here] ここへ移動 (${tx}, ${tz})${cityText}`, `§a[Here] Move here (${tx}, ${tz})${cityText}`), lore: [tr(`§7距離: ${distance}`, `§7Distance: ${distance}`)] };
     };
     const onSelect = async (tx, tz) => { (await import("./commands.js")).cmdMoveReligiousUnit(player, fromTx, fromTz, tx, tz); };
 
     await openUnitPickerMonitor(player, title, fromTx, fromTz, resolveMarker, onSelect, [
-        "§7矢印ボタンで表示範囲を移動できます。",
-        "§7ミント色のマスが移動可能な範囲です。",
+        tr("§7矢印ボタンで表示範囲を移動できます。", "§7Use the arrow buttons to move the view."),
+        tr("§7ミント色のマスが移動可能な範囲です。", "§7Mint-colored tiles are within movement range."),
     ]);
 }
 
@@ -3705,22 +3718,22 @@ async function openProselytizeMenu(player, fromTx, fromTz) {
     const unit = source?.religiousUnit;
     if (!unit || unit.ownerId !== player.id) { await openMainMenu(player); return; }
 
-    const body = [`${unit.label ?? "宗教ユニット"} の布教力: ${unit.evangelismPower ?? 0}`];
+    const body = [tr(`${unit.label ?? "宗教ユニット"} の布教力: ${unit.evangelismPower ?? 0}`, `Spread charges of ${unit.label ?? "religious unit"}: ${unit.evangelismPower ?? 0}`)];
     const items = [];
 
     if (unit.hasProselytizedThisTurn) {
-        body.push("§7この宗教ユニットは今ターン既に布教しました。(1ターン1回まで。次の自分のターンで再度布教できます)");
+        body.push(tr("§7この宗教ユニットは今ターン既に布教しました。(1ターン1回まで。次の自分のターンで再度布教できます)", "§7This religious unit has already spread religion this turn. (Once per turn; it can spread again on your next turn)"));
     } else {
         const tiles = getTiles();
         for (const { tx, tz, tile } of getAdjacentTileEntries(fromTx, fromTz, tiles)) {
-            if (tile.city) items.push({ text: `[Religion] (${tx}, ${tz}) | 都市: ${tile.city.name}`, action: { tx, tz } });
+            if (tile.city) items.push({ text: tr(`[Religion] (${tx}, ${tz}) | 都市: ${tile.city.name}`, `[Religion] (${tx}, ${tz}) | City: ${tile.city.name}`), action: { tx, tz } });
         }
-        body.push("§7布教先の都市を選んでください(布教力を1消費します)。");
-        if (items.length === 0) body.push("§7隣接する都市がありません。");
+        body.push(tr("§7布教先の都市を選んでください(布教力を1消費します)。", "§7Choose a city to spread to (uses 1 spread charge)."));
+        if (items.length === 0) body.push(tr("§7隣接する都市がありません。", "§7There are no adjacent cities."));
     }
 
     await showPaginatedMenu(
-        getRealPlayer(player), "[Faith] 布教する", body.join("\n"), items,
+        getRealPlayer(player), tr("[Faith] 布教する", "[Faith] Spread Religion"), body.join("\n"), items,
         async (action) => { (await import("./commands.js")).cmdProselytize(player, fromTx, fromTz, action.tx, action.tz); },
         async () => { await openMainMenu(player); },
     );
@@ -3741,30 +3754,30 @@ async function openReligiousUnitAttackMenuList(player, fromTx, fromTz) {
     if (!unit || unit.ownerId !== player.id) { await openMainMenu(player); return; }
 
     const def = getReligiousUnitDef(unit.id);
-    const body = [`${unit.label ?? "宗教ユニット"}  宗教戦闘力: ${unit.religiousCombatStrength ?? 0}`];
+    const body = [tr(`${unit.label ?? "宗教ユニット"}  宗教戦闘力: ${unit.religiousCombatStrength ?? 0}`, `${unit.label ?? "Religious unit"}  Religious strength: ${unit.religiousCombatStrength ?? 0}`)];
     const items = [];
 
     if (!def?.canAttack) {
-        body.push("§7このユニットは敵の宗教ユニットを攻撃できません。");
+        body.push(tr("§7このユニットは敵の宗教ユニットを攻撃できません。", "§7This unit cannot attack enemy religious units."));
     } else if (unit.hasAttackedThisTurn) {
-        body.push("§7この宗教ユニットは今ターン既に攻撃しました。(1ターン1回まで)");
+        body.push(tr("§7この宗教ユニットは今ターン既に攻撃しました。(1ターン1回まで)", "§7This religious unit has already attacked this turn. (Once per turn)"));
     } else {
         const tiles = getTiles();
         for (const { tx, tz, tile } of getAdjacentTileEntries(fromTx, fromTz, tiles)) {
             if (tile.religiousUnit && tile.religiousUnit.ownerId !== player.id) {
                 const enemy = tile.religiousUnit;
                 items.push({
-                    text: `[Combat] (${tx}, ${tz}) | ${enemy.ownerName ?? "?"}の${enemy.label ?? "宗教ユニット"} (HP:${Math.max(0, enemy.hp ?? 0)}/${enemy.maxHp ?? 100})`,
+                    text: tr(`[Combat] (${tx}, ${tz}) | ${enemy.ownerName ?? "?"}の${enemy.label ?? "宗教ユニット"} (HP:${Math.max(0, enemy.hp ?? 0)}/${enemy.maxHp ?? 100})`, `[Combat] (${tx}, ${tz}) | ${enemy.ownerName ?? "?"}'s ${enemy.label ?? "religious unit"} (HP:${Math.max(0, enemy.hp ?? 0)}/${enemy.maxHp ?? 100})`),
                     action: { tx, tz },
                 });
             }
         }
-        body.push("§7攻撃対象を選んでください(反撃はありません)。");
-        if (items.length === 0) body.push("§7隣接するマスに敵の宗教ユニットがいません。");
+        body.push(tr("§7攻撃対象を選んでください(反撃はありません)。", "§7Choose a target (there is no counterattack)."));
+        if (items.length === 0) body.push(tr("§7隣接するマスに敵の宗教ユニットがいません。", "§7There are no enemy religious units on adjacent tiles."));
     }
 
     await showPaginatedMenu(
-        getRealPlayer(player), "[Combat] 宗教ユニットで攻撃", body.join("\n"), items,
+        getRealPlayer(player), tr("[Combat] 宗教ユニットで攻撃", "[Combat] Attack with Religious Unit"), body.join("\n"), items,
         async (action) => { (await import("./commands.js")).cmdAttackReligiousUnit(player, fromTx, fromTz, action.tx, action.tz); },
         async () => { await openMainMenu(player); },
     );
@@ -3781,7 +3794,7 @@ async function openReligiousUnitAttackMenuMonitor(player, fromTx, fromTz) {
     if (!unit || unit.ownerId !== player.id) { await openMainMenu(player); return; }
 
     const def = getReligiousUnitDef(unit.id);
-    const title = `[Combat] 宗教ユニットで攻撃 - ${unit.label ?? "宗教ユニット"}`;
+    const title = tr(`[Combat] 宗教ユニットで攻撃 - ${unit.label ?? "宗教ユニット"}`, `[Combat] Attack with Religious Unit - ${unit.label ?? "Religious unit"}`);
 
     const targetsByKey = new Map();
     if (def?.canAttack && !unit.hasAttackedThisTurn) {
@@ -3798,15 +3811,15 @@ async function openReligiousUnitAttackMenuMonitor(player, fromTx, fromTz) {
         if (!enemy) return null;
         return {
             icon: "textures/ui/monitor/attack_target",
-            name: `§c[Combat] 攻撃: ${enemy.ownerName ?? "?"}の${enemy.label ?? "宗教ユニット"}`,
+            name: tr(`§c[Combat] 攻撃: ${enemy.ownerName ?? "?"}の${enemy.label ?? "宗教ユニット"}`, `§c[Combat] Attack: ${enemy.ownerName ?? "?"}'s ${enemy.label ?? "religious unit"}`),
             lore: [`§7HP: ${Math.max(0, enemy.hp ?? 0)}/${enemy.maxHp ?? 100}`],
         };
     };
     const onSelect = async (tx, tz) => { (await import("./commands.js")).cmdAttackReligiousUnit(player, fromTx, fromTz, tx, tz); };
 
-    const usageLore = ["§7矢印ボタンで表示範囲を移動できます。", "§7赤色のマスが攻撃可能な対象です(反撃はありません)。"];
-    if (!def?.canAttack) usageLore.push("§7このユニットは敵の宗教ユニットを攻撃できません。");
-    else if (unit.hasAttackedThisTurn) usageLore.push("§7この宗教ユニットは今ターン既に攻撃しました。(1ターン1回まで)");
+    const usageLore = [tr("§7矢印ボタンで表示範囲を移動できます。", "§7Use the arrow buttons to move the view."), tr("§7赤色のマスが攻撃可能な対象です(反撃はありません)。", "§7Red tiles are targets you can attack (there is no counterattack).")];
+    if (!def?.canAttack) usageLore.push(tr("§7このユニットは敵の宗教ユニットを攻撃できません。", "§7This unit cannot attack enemy religious units."));
+    else if (unit.hasAttackedThisTurn) usageLore.push(tr("§7この宗教ユニットは今ターン既に攻撃しました。(1ターン1回まで)", "§7This religious unit has already attacked this turn. (Once per turn)"));
 
     await openUnitPickerMonitor(player, title, fromTx, fromTz, resolveMarker, onSelect, usageLore);
 }

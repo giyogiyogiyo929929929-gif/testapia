@@ -2,6 +2,7 @@
 // world の dynamic property を使ってゲーム全体の状態(マップ・所有権・ターン)を保存します。
 
 import { world } from "@minecraft/server";
+import { broadcastLocalized } from "./i18n.js";
 
 const KEY_CONFIG = "civ:mapConfig";
 const KEY_TURN = "civ:turn";
@@ -358,7 +359,7 @@ export function resetMapGenSettings() {
  */
 export function broadcast(message) {
     if (!getMatchSettings().logsEnabled) return;
-    world.sendMessage(message);
+    broadcastLocalized(message);
 }
 
 export function resetAll() {

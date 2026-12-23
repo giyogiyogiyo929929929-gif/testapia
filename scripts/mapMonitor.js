@@ -25,6 +25,7 @@ import { TERRAIN_TYPES } from "./mapGen.js";
 import { getPlayerColor } from "./turns.js";
 import { resolveCivName, getActiveCivId } from "./civs.js";
 import { MonitorFormData, MONITOR_COLS, MONITOR_ROWS } from "./monitorForm.js";
+import { tr, sendLocalized } from "./i18n.js";
 
 // 💡 ブロック/アイテムの実物アイコンではなく、development_resource_packs/testapia_ui/
 //    textures/ui/monitor/ に用意した単色スウォッチ(バイオームに近い色合いの塗りつぶし画像)を
@@ -72,9 +73,9 @@ const MONITOR_LEGEND_MAX = 8;
 // 💡 勢力の色(turns.jsのPLAYER_COLORS)を、凡例に出すための「色コード+日本語名」に対応させる表。
 //    ■(U+25A0)は矢印ボタンの◀▲▼▶と同じくバニラのフォントで描ける記号(絵文字ではない)。
 const MONITOR_COLOR_LABELS = {
-    red: "§c赤", blue: "§9青", green: "§2緑", yellow: "§e黄", purple: "§5紫",
-    orange: "§6橙", cyan: "§3水色", magenta: "§d桃", light_blue: "§b空色", lime: "§a黄緑",
-    white: "§f白",
+    red: tr("§c赤", "§cRed"), blue: tr("§9青", "§9Blue"), green: tr("§2緑", "§2Green"), yellow: tr("§e黄", "§eYellow"), purple: tr("§5紫", "§5Purple"),
+    orange: tr("§6橙", "§6Orange"), cyan: tr("§3水色", "§3Cyan"), magenta: tr("§d桃", "§dMagenta"), light_blue: tr("§b空色", "§bLight Blue"), lime: tr("§a黄緑", "§aLime"),
+    white: tr("§f白", "§fWhite"),
 };
 
 /**
@@ -131,25 +132,25 @@ function getStartForCenter(config, centerTx, centerTz, zoom) {
  */
 export function describeMonitorTile(tile) {
     const terrainLabel = TERRAIN_TYPES[tile.type]?.label ?? tile.type;
-    const lore = [`§7座標: (${tile.tx}, ${tile.tz})`, `§7地形: ${terrainLabel}`];
-    if (tile.ownerId) lore.push(`§b所有: ${resolveCivName(tile.ownerId) ?? "?"}`);
+    const lore = [tr(`§7座標: (${tile.tx}, ${tile.tz})`, `§7Coords: (${tile.tx}, ${tile.tz})`), tr(`§7地形: ${terrainLabel}`, `§7Terrain: ${terrainLabel}`)];
+    if (tile.ownerId) lore.push(tr(`§b所有: ${resolveCivName(tile.ownerId) ?? "?"}`, `§bOwner: ${resolveCivName(tile.ownerId) ?? "?"}`));
     if (tile.facility) lore.push(`§a[Facility] ${tile.facility.label ?? tile.facility.id}`);
     if (tile.district) lore.push(`§3[District] ${tile.district.label ?? tile.district.id}`);
-    else if (tile.underDistrictConstruction) lore.push("§3[District] 建設中");
+    else if (tile.underDistrictConstruction) lore.push(tr("§3[District] 建設中", "§3[District] Under construction"));
     if (tile.combatUnit) {
         const u = tile.combatUnit;
-        lore.push(`§c[Unit] ${resolveCivName(u.ownerId) ?? "?"}の${u.label ?? u.id ?? "戦闘ユニット"} (HP ${Math.max(0, Math.round(u.hp ?? u.maxHp ?? 0))}/${u.maxHp ?? 0})`);
+        lore.push(tr(`§c[Unit] ${resolveCivName(u.ownerId) ?? "?"}の${u.label ?? u.id ?? "戦闘ユニット"} (HP ${Math.max(0, Math.round(u.hp ?? u.maxHp ?? 0))}/${u.maxHp ?? 0})`, `§c[Unit] ${resolveCivName(u.ownerId) ?? "?"}'s ${u.label ?? u.id ?? "combat unit"} (HP ${Math.max(0, Math.round(u.hp ?? u.maxHp ?? 0))}/${u.maxHp ?? 0})`));
     }
     if (tile.religiousUnit) {
         const u = tile.religiousUnit;
-        lore.push(`§d[Missionary] ${resolveCivName(u.ownerId) ?? "?"}の${u.label ?? "宗教ユニット"}`);
+        lore.push(tr(`§d[Missionary] ${resolveCivName(u.ownerId) ?? "?"}の${u.label ?? "宗教ユニット"}`, `§d[Missionary] ${resolveCivName(u.ownerId) ?? "?"}'s ${u.label ?? "religious unit"}`));
     }
 
     if (tile.city) {
         const color = tile.ownerId ? getPlayerColor(tile.ownerId) : "white";
         return {
             icon: `textures/ui/monitor/city_${color}`,
-            name: `§e[City] ${tile.city.name ?? "都市"}${tile.city.isCapital ? " §6(首都)" : ""}`,
+            name: tr(`§e[City] ${tile.city.name ?? "都市"}${tile.city.isCapital ? " §6(首都)" : ""}`, `§e[City] ${tile.city.name ?? "City"}${tile.city.isCapital ? " §6(Capital)" : ""}`),
             lore,
         };
     }
@@ -161,7 +162,7 @@ export function describeMonitorTile(tile) {
         const color = u.ownerId ? getPlayerColor(u.ownerId) : "white";
         return {
             icon: `textures/ui/monitor/unit_${color}`,
-            name: `§c[Unit] ${resolveCivName(u.ownerId) ?? "?"}の${u.label ?? u.id ?? "戦闘ユニット"}`,
+            name: tr(`§c[Unit] ${resolveCivName(u.ownerId) ?? "?"}の${u.label ?? u.id ?? "戦闘ユニット"}`, `§c[Unit] ${resolveCivName(u.ownerId) ?? "?"}'s ${u.label ?? u.id ?? "combat unit"}`),
             lore,
         };
     }
@@ -217,17 +218,17 @@ function describeMonitorBlock(tiles, tx0, tz0, zoom, config) {
 
     const dominantTerrain = pickDominantKey(terrainCounts);
     const lore = [
-        `§7範囲: (${tx0}, ${tz0}) 〜 (${txEnd - 1}, ${tzEnd - 1})`,
-        `§7地形: ${TERRAIN_TYPES[dominantTerrain]?.label ?? dominantTerrain} ほか`,
+        tr(`§7範囲: (${tx0}, ${tz0}) 〜 (${txEnd - 1}, ${tzEnd - 1})`, `§7Area: (${tx0}, ${tz0}) - (${txEnd - 1}, ${tzEnd - 1})`),
+        tr(`§7地形: ${TERRAIN_TYPES[dominantTerrain]?.label ?? dominantTerrain} ほか`, `§7Terrain: mostly ${TERRAIN_TYPES[dominantTerrain]?.label ?? dominantTerrain}`),
     ];
     // 💡 縮小表示ではアイコンが「支配的な1勢力」の色にしかならないため、
     //    誰と誰がその一帯を分け合っているかはロアの内訳で補う。
     const owners = [...ownerCounts.entries()].sort((a, b) => b[1] - a[1]);
     for (const [ownerId, count] of owners.slice(0, 3)) {
-        lore.push(`§b${resolveCivName(ownerId) ?? "?"}: ${count}マス`);
+        lore.push(tr(`§b${resolveCivName(ownerId) ?? "?"}: ${count}マス`, `§b${resolveCivName(ownerId) ?? "?"}: ${count} tiles`));
     }
-    if (owners.length > 3) lore.push(`§7ほか ${owners.length - 3} 勢力`);
-    if (unitCount) lore.push(`§c[Unit] 戦闘ユニット ${unitCount}`);
+    if (owners.length > 3) lore.push(tr(`§7ほか ${owners.length - 3} 勢力`, `§7+${owners.length - 3} more civs`));
+    if (unitCount) lore.push(tr(`§c[Unit] 戦闘ユニット ${unitCount}`, `§c[Unit] Combat units: ${unitCount}`));
 
     if (cities.length) {
         // 💡 1つのブロックに複数の都市が入りうるので、首都があれば首都を代表にする。
@@ -236,7 +237,7 @@ function describeMonitorBlock(tiles, tx0, tz0, zoom, config) {
         const extra = cities.length > 1 ? ` §7+${cities.length - 1}` : "";
         return {
             icon: `textures/ui/monitor/city_${color}`,
-            name: `§e[City] ${main.city.name ?? "都市"}${main.city.isCapital ? " §6(首都)" : ""}${extra}`,
+            name: tr(`§e[City] ${main.city.name ?? "都市"}${main.city.isCapital ? " §6(首都)" : ""}${extra}`, `§e[City] ${main.city.name ?? "City"}${main.city.isCapital ? " §6(Capital)" : ""}${extra}`),
             lore,
         };
     }
@@ -246,7 +247,7 @@ function describeMonitorBlock(tiles, tx0, tz0, zoom, config) {
     if (dominantUnitOwner) {
         return {
             icon: `textures/ui/monitor/unit_${getPlayerColor(dominantUnitOwner)}`,
-            name: `§c[Unit] ${resolveCivName(dominantUnitOwner) ?? "?"}の部隊 ${unitOwnerCounts.get(dominantUnitOwner)}`,
+            name: tr(`§c[Unit] ${resolveCivName(dominantUnitOwner) ?? "?"}の部隊 ${unitOwnerCounts.get(dominantUnitOwner)}`, `§c[Unit] ${resolveCivName(dominantUnitOwner) ?? "?"}'s forces: ${unitOwnerCounts.get(dominantUnitOwner)}`),
             lore,
         };
     }
@@ -293,7 +294,7 @@ function buildLegendLore() {
     const lore = [];
     for (const civId of order) {
         if (lore.length >= MONITOR_LEGEND_MAX) {
-            lore.push(`§7ほか ${order.length - MONITOR_LEGEND_MAX} 勢力`);
+            lore.push(tr(`§7ほか ${order.length - MONITOR_LEGEND_MAX} 勢力`, `§7+${order.length - MONITOR_LEGEND_MAX} more civs`));
             break;
         }
         const color = colors[civId] ?? "white";
@@ -315,7 +316,7 @@ function buildLegendLore() {
 export async function openMapMonitorMenu(realPlayer, viewTx, viewTz) {
     const config = getMapConfig();
     if (!config) {
-        realPlayer.sendMessage("§cマップがまだ生成されていません。");
+        sendLocalized(realPlayer, tr("§cマップがまだ生成されていません。", "§cThe map has not been generated yet."));
         return;
     }
 
@@ -331,7 +332,7 @@ export async function openMapMonitorMenu(realPlayer, viewTx, viewTz) {
         curTx = viewStartTx;
         curTz = viewStartTz;
         const tiles = getTiles();
-        const monitor = new MonitorFormData().title("Civ Tactics モニター");
+        const monitor = new MonitorFormData().title(tr("Civ Tactics モニター", "Civ Tactics Monitor"));
 
         // 💡 タイルは(1,1)を起点に敷く(0行目/0列目は座標見出し、最終行は移動ボタン用に空けてある)。
         //    スロット番号はグリッド全体の幅であるMONITOR_COLSを基準に計算する
@@ -367,10 +368,10 @@ export async function openMapMonitorMenu(realPlayer, viewTx, viewTz) {
         const zoomIndex = zooms.indexOf(zoom);
         const nextZoom = zooms[(zoomIndex + 1) % zooms.length];
         monitor.cell(MONITOR_HEADER_ROW * MONITOR_COLS + MONITOR_HEADER_COL,
-            zooms.length > 1 ? `§a[Zoom] 1マス=${zoom}x${zoom}` : "§8[Zoom] 等倍",
+            zooms.length > 1 ? tr(`§a[Zoom] 1マス=${zoom}x${zoom}`, `§a[Zoom] 1 cell = ${zoom}x${zoom}`) : tr("§8[Zoom] 等倍", "§8[Zoom] 1:1"),
             zooms.length > 1
-                ? [`§7押すと 1マス=${nextZoom}x${nextZoom} に切り替わります。`, "§7縮小中のマスをタップするとズームインします。"]
-                : ["§7このマップは1画面に収まっています。"],
+                ? [tr(`§7押すと 1マス=${nextZoom}x${nextZoom} に切り替わります。`, `§7Press to switch to 1 cell = ${nextZoom}x${nextZoom}.`), tr("§7縮小中のマスをタップするとズームインします。", "§7Tap a zoomed-out cell to zoom in.")]
+                : [tr("§7このマップは1画面に収まっています。", "§7This map fits on one screen.")],
             "minecraft:spyglass");
 
         // 💡 最終行(MONITOR_CONTROL_ROW)に、タイル範囲(1〜MONITOR_TILE_COLS)を基準に
@@ -381,23 +382,23 @@ export async function openMapMonitorMenu(realPlayer, viewTx, viewTz) {
         const controlRowBase = MONITOR_CONTROL_ROW * MONITOR_COLS;
         const home = findHomeTile(tiles, getActiveCivId(realPlayer));
         monitor.cell(controlRowBase + MONITOR_CONTROL_HELP_COL,
-            home ? "§a[Home] 首都へ §7/ 使い方" : "§e使い方",
+            home ? tr("§a[Home] 首都へ §7/ 使い方", "§a[Home] To capital §7/ Help") : tr("§e使い方", "§eHelp"),
             [
                 home
-                    ? `§7押すと${home.isCapital ? "首都" : "自国の都市"} (${home.tx}, ${home.tz}) が中央に来ます。`
-                    : "§7自国の都市がまだありません。",
-                "§7矢印ボタンで表示範囲を移動できます。",
-                zoom === 1 ? "§7マスをタップするとそこが中央になります。" : "§7マスをタップするとズームインします。",
-                `§7X: ${viewStartTx} 〜 ${Math.min(config.width, viewStartTx + spanX) - 1}`,
-                `§7Z: ${viewStartTz} 〜 ${Math.min(config.height, viewStartTz + spanZ) - 1}`,
+                    ? tr(`§7押すと${home.isCapital ? "首都" : "自国の都市"} (${home.tx}, ${home.tz}) が中央に来ます。`, `§7Press to center on your ${home.isCapital ? "capital" : "city"} (${home.tx}, ${home.tz}).`)
+                    : tr("§7自国の都市がまだありません。", "§7You don't have any cities yet."),
+                tr("§7矢印ボタンで表示範囲を移動できます。", "§7Use the arrow buttons to move the view."),
+                zoom === 1 ? tr("§7マスをタップするとそこが中央になります。", "§7Tap a cell to center on it.") : tr("§7マスをタップするとズームインします。", "§7Tap a cell to zoom in."),
+                tr(`§7X: ${viewStartTx} 〜 ${Math.min(config.width, viewStartTx + spanX) - 1}`, `§7X: ${viewStartTx} - ${Math.min(config.width, viewStartTx + spanX) - 1}`),
+                tr(`§7Z: ${viewStartTz} 〜 ${Math.min(config.height, viewStartTz + spanZ) - 1}`, `§7Z: ${viewStartTz} - ${Math.min(config.height, viewStartTz + spanZ) - 1}`),
                 ...buildLegendLore(),
             ],
             home ? "minecraft:compass" : "minecraft:book");
-        monitor.cell(controlRowBase + MONITOR_CONTROL_WEST_COL, "§b◀ 西へ移動", null, "textures/ui/monitor/arrow_left");
-        monitor.cell(controlRowBase + MONITOR_CONTROL_NORTH_COL, "§b▲ 北へ移動", null, "textures/ui/monitor/arrow_up");
-        monitor.cell(controlRowBase + MONITOR_CONTROL_SOUTH_COL, "§b▼ 南へ移動", null, "textures/ui/monitor/arrow_down");
-        monitor.cell(controlRowBase + MONITOR_CONTROL_EAST_COL, "§b▶ 東へ移動", null, "textures/ui/monitor/arrow_right");
-        monitor.cell(controlRowBase + MONITOR_CONTROL_CLOSE_COL, "§c閉じる", null, "minecraft:barrier");
+        monitor.cell(controlRowBase + MONITOR_CONTROL_WEST_COL, tr("§b◀ 西へ移動", "§b◀ Move west"), null, "textures/ui/monitor/arrow_left");
+        monitor.cell(controlRowBase + MONITOR_CONTROL_NORTH_COL, tr("§b▲ 北へ移動", "§b▲ Move north"), null, "textures/ui/monitor/arrow_up");
+        monitor.cell(controlRowBase + MONITOR_CONTROL_SOUTH_COL, tr("§b▼ 南へ移動", "§b▼ Move south"), null, "textures/ui/monitor/arrow_down");
+        monitor.cell(controlRowBase + MONITOR_CONTROL_EAST_COL, tr("§b▶ 東へ移動", "§b▶ Move east"), null, "textures/ui/monitor/arrow_right");
+        monitor.cell(controlRowBase + MONITOR_CONTROL_CLOSE_COL, tr("§c閉じる", "§cClose"), null, "minecraft:barrier");
 
         const res = await monitor.show(realPlayer);
         if (res.canceled || res.selection === undefined) return;

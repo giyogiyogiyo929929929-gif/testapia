@@ -58,11 +58,17 @@
 //    対応する燃料資源(石炭/石油/ウラン)の在庫を1以上持っている場合のみ選ぶ(在庫の
 //    当てもなく建てて維持費だけ払い続けるのを防ぐ)。財政危機時(下記)は区域・区域専用
 //    建造物いずれも新規着工を見送る(どちらもゴールド維持費が発生するため)。
-// 6. 空き領有マスがあれば、労働者の行動回数が続く限り施設を設置する。複数の候補マスがある
-//    場合、隣接ボーナス(adjacency.js)が大きいマスから優先して設置する
-//    (行動回数を使い切っても質の良いマスから埋まるようにするため)。財政危機時は、施設は
-//    維持費がかからないことを利用して、ゴールドを稼ぐキャンプ/プランテーションを他の施設
-//    より優先して設置する。
+// 6. 労働者の行動回数を使う作業を、価値の高い順に行う(施設の設置は空き領有マスがある限り
+//    行動回数を使い切ってしまうため、先に他の2つを処理する)。
+//    6-1. 削られたままの防壁を修理する(cmdRepairWall。シールドHPは自然回復しないため、
+//         放置すると一度攻められた都市が以後ずっと丸裸のままになる)。
+//    6-2. 住宅上限に人口が達していて成長が止まっている都市の領地の森を伐採し、住宅上限を
+//         +1する(cmdChop。まだ伸びしろのある都市の森は切らない)。
+//    6-3. 空き領有マスがあれば、行動回数が続く限り施設を設置する。複数の候補マスがある
+//         場合、隣接ボーナス(adjacency.js)が大きいマスから優先して設置する
+//         (行動回数を使い切っても質の良いマスから埋まるようにするため)。財政危機時は、
+//         施設は維持費がかからないことを利用して、ゴールドを稼ぐキャンプ/プランテーションを
+//         他の施設より優先して設置する。
 // 7. 生産中でない都市があれば、脅威があり、かつ都市数に見合った戦力にまだ達していなければ
 //    防衛ユニット(近接・遠距離のうち数が少ない方のカテゴリを優先し、そのカテゴリの中では
 //    前提技術を満たす最も戦闘力の高いユニットを選ぶ。例: 鉄器が無ければ剣士の代わりに
@@ -78,17 +84,33 @@
 //    都市1つにつき1基までの対空砲(ミサイル迎撃、§17参照)を穀物庫の直後に割り込ませる
 //    (既に保有済みの都市は自動的に対象外になる)。経済・海軍・対空砲のいずれも生産すべき
 //    ものが無く、戦争中で備蓄がMAX_MISSILE_STOCKPILE未満なら、最後の選択肢としてミサイルを
-//    生産する。財政危機時(国庫がBOT_GOLD_CRISIS_THRESHOLD以下)は、経済優先順位のうち
+//    生産する。戦争中または脅威がある場合は、上記の防衛ユニットの次・経済より前の優先度で
+//    航空ユニット(§航空戦。戦争中は戦略爆撃機>戦闘機>支援防御機、まだ開戦していない脅威時は
+//    迎撃戦闘力の高い支援防御機>戦闘機。既に迎撃機のいる拠点でのみ支援偵察機も候補に加える)を
+//    都市数×MAX_AIR_UNITS_PER_CITY機まで生産する(実際の上限は航空基地の空き枠との小さい方)。
+//    財政危機時(国庫がBOT_GOLD_CRISIS_THRESHOLD以下)は、経済優先順位のうち
 //    新たにゴールド維持費が発生する建造物(category:"building")の着工を見送る
-//    (戦時中の壁・対空砲は都心防衛に直結するため例外)。ユニット生産(worker含む)は
-//    財政状況に関わらず変わらない(維持費よりも防衛・拡張を優先する)。防衛ユニットを選ぶ際、
+//    (戦時中の壁・対空砲は都心防衛に直結するため例外)。陸海軍のユニット生産(worker含む)は
+//    財政状況に関わらず変わらない(維持費よりも防衛・拡張を優先する)が、航空ユニットだけは
+//    1機あたりの維持費が建造物5〜8個ぶんと重いため財政危機時は見送る。防衛ユニットを選ぶ際、
 //    近くの敵に騎兵(cavalry)がいれば、対騎兵(antiCavalry)ユニット(槍兵・長槍兵)を
 //    同じカテゴリ内で優先する(combat.jsのUNIT_CLASS_COUNTERS: antiCavalry→cavalryは
-//    戦闘力+10)。
+//    戦闘力+10)。首都でだけは、通常の建造物を建て終えた後(防壁の直後)に世界遺産
+//    (WONDER_PRIORITY)も候補へ加える(早い者勝ちの予約制のため、生産力の低い辺境都市に
+//    確保させない)。
+//    また、既に生産中の都市についても次の2つを毎ターン判定する:
+//    ・脅威が出てきたのに非軍事のものを作り続けているなら、中止して防衛ユニットへ切り替える
+//      (pickDefenseSwitchChoice。蓄積生産力は繰り越されるので切り替えの損失はほぼ無い。
+//      ただし世界遺産は中止すると予約が他国へ解放されてしまうため切り替えない)。
+//    ・戦時・脅威時に軍事的なものを作っているなら、残高がBOT_RUSH_BUY_GOLD_RESERVEを
+//      下回らない範囲でゴールドによる即時購入を行う(tryBotRushBuy)。Botはこれ以外に
+//      ゴールドの使い道を持たないため、黒字がそのまま戦力に変わる。
 // 8. 研究・社会制度が未選択なら、脅威がある間は軍事技術(弓術・青銅器・騎乗等)を優先し、
 //    無ければ経済・成長寄りの技術を優先して、条件を満たす最初の項目を自動選択する
 //    (TECH_PRIORITY_SAFE/THREATENED/CIVIC_PRIORITYに載っていない項目も、autoStartProgressが
-//    自動的に末尾へ回して拾うため取りこぼさない)。
+//    自動的に末尾へ回して拾うため取りこぼさない)。続けて、閾値(GREAT_PERSON_THRESHOLD)に
+//    達した偉人ポイントがあれば全て招聘する(runBotGreatPeople。研究対象を決めた後に呼ぶことで、
+//    大科学者・大文人のポイントが今まさに研究中の項目へ乗る)。
 // 9. 外交の記憶: 前回の外交処理時点の関係(civ:lastRelations)と現在を比較し、不可侵条約/
 //    同盟だった相手が(自分は何もしていないのに)戦争に変わっていれば「裏切られた」と判定し、
 //    civ:grudgesに記録する。届いている外交提案は全て承認する(自国にとってノーリスクなため。
@@ -119,7 +141,25 @@
 // 11. 戦争中で、ミサイルの在庫がある都市が1つでもあれば、敵都市(対空砲の無い都市を最優先、
 //     その中でも相手の首都を優先。対空砲のある都市は迎撃され無駄撃ちになりやすいため後回し)へ
 //     1発だけミサイルを発射する(都市を一撃で消滅させる切り札のため、1ターンにつき最大1発)。
-// 12. 自国の戦闘ユニットごとに、次の優先順で行動する(攻撃・追跡・占領は戦争状態の
+// 12. 航空戦(§航空戦): 自国の都市の航空基地(city.airbase.units)に配置中の航空ユニット
+//     ごとに、次の優先順で行動する。マス上を移動しないため経路探索は要らず、「拠点から
+//     攻撃圏内に何があるか」だけで判断できる。陸軍(13.)より先に処理することで、爆撃で
+//     都心のHPが0になった都市を同じターンのうちに陸軍が占領できる。
+//     (a) HPがRETREAT_HP_RATIO未満なら出撃せず拠点で回復に専念する(航空ユニットはその
+//         ターン一切行動しなかった場合のみ回復するため、哨戒中なら解除もする)。
+//     (b) 攻撃圏内の敵を空爆する。確実に撃破できる敵ユニットが最優先、それが無ければ
+//         戦略爆撃機は都心のHPが最も低い敵都市を、戦闘機・支援防御機は敵ユニットを優先する。
+//     (c) 空爆対象が無く、戦略爆撃機でHPが半分以上あれば、圏内の敵施設を略奪する。
+//     (d) それも無ければ、より前線に近い自国の航空基地へ移設する(cmdRebaseAirUnit)。
+//     (e) 最後に、哨戒できる機体(戦闘機・支援防御機)は哨戒状態にする(行動回数を消費しない
+//         ため、空爆した後でも設定できる)。
+//     支援偵察機は自分から出撃させない(拠点に居るだけで同じ拠点の迎撃機に支援ボーナスを
+//     与える支援機で、射程1・遠距離戦闘力30と自力での戦闘には向かないため)。
+// 13. 都市の遠距離攻撃: 防壁を持つ自国の都市それぞれから、射程CITY_RANGED_ATTACK_RANGE以内に
+//     いる戦争状態の敵ユニットのうちHPが最も低いものを撃つ(1都市1ターン1回。移動も反撃も
+//     コストも無い無償の火力)。陸軍(14.)より先に撃つことで、削られた敵に対して14.(c)の
+//     「確実に撃破できる相手を最優先」判定が通りやすくなる。
+// 14. 自国の戦闘ユニットごとに、次の優先順で行動する(攻撃・追跡・占領は戦争状態の
 //     相手のみが対象。「関係なし」・不可侵条約・同盟の相手は対象にしない)。近接ユニット
 //     (戦士等)を遠距離ユニット(弓兵等)より先に処理することで、(g)の移動判断が同ターン内の
 //     戦士の前進結果を踏まえられるようにしている。(e)(g)(h)の移動(直線移動)は、移動後に
@@ -135,9 +175,13 @@
 //         (中途半端に複数体を削るより確実に数を減らす)。確実に倒せる相手が複数/皆無の場合は、
 //         その中で包囲ボーナス(countFlankingAllies。既にその敵に隣接している味方ユニットの数)
 //         が最大の相手を選び、同数ならHPが最も低い相手を選んで攻撃する。
-//     (d) 攻撃範囲内に敵ユニットはいないが敵の都市(都心)があれば、都心のHPが最も低い都市を
-//         優先して攻城する(cmdAttackCity。§13。都心はHPを0にしない限り占領できないため、
-//         これが無いとBotは都市を一切陥落させられなくなる)。
+//     (d) 攻撃範囲内に敵ユニットはいないが敵の都市(都心)があれば攻城する(cmdAttackCity。
+//         §13。都心はHPを0にしない限り占領できないため、これが無いとBotは都市を一切
+//         陥落させられなくなる)。防壁が健在な都市への被ダメージは兵種で6.7倍もの差がつく
+//         (WALL_DAMAGE_MULTIPLIERS)ため、自分の兵種で最も効率よく削れる都市を優先し、同じ
+//         効率なら都心HPが最も低い都市を選ぶ(pickBestCityAttackTarget)。さらに、壁をまともに
+//         削れる味方(遠距離・攻城・航空)が他にいる場合、近接ユニットは防壁の健在な都市への
+//         攻城を見送る(0.15倍しか通らないうえ都市から反撃を受け、削り切る前に溶けるため)。
 //     (e) HPが低ければ(RETREAT_HP_RATIO未満)、最寄りの自都市へ撤退する。
 //     (f) 自都市を守備中で、近く(GARRISON_ALERT_RADIUS以内)に敵がいなければ持ち場を守る。
 //     (g) 自分は健在で、近く(ESCORT_RADIUS以内)に撤退中の負傷した味方がいれば
@@ -170,12 +214,12 @@ import { getTurnState, joinGame, startGame, endTurn, forceEndTurn, NUCLEAR_MELTD
 import { getVirtualCivById, addVirtualCiv, getCivStorageHandle } from "./civs.js";
 import { getAdjacentTiles, getAdjacentTileEntries, resolveOwningCityKey, getAdjacencyBonus } from "./adjacency.js";
 import { isImpassableTerrain, isWaterTerrain } from "./mapGen.js";
-import { canStartProduction, getWorkerCount, PRODUCTION_DEFS } from "./production.js";
-import { getDefinitions, getProgressState, startProgress, hasCompletedProgress } from "./progression.js";
+import { canStartProduction, getWorkerCount, PRODUCTION_DEFS, RUSH_BUY_GOLD_PER_PRODUCTION } from "./production.js";
+import { getDefinitions, getProgressState, startProgress, hasCompletedProgress, getGreatPersonPoints, GREAT_PERSON_THRESHOLD } from "./progression.js";
 import { getFacilityIds, getFacilityDef, canInstallFacility } from "./facilities.js";
 import { getDistrictIds, getDistrictDef, canStartDistrict, getDistrictBuildingIds, getDistrictBuildingDef, canStartDistrictBuilding } from "./districts.js";
-import { canUnitEnterTile, canUnitLandOnTile, tileDistance, getAttackableTargets, getAttackableCityTargets, isRangedUnit, countFlankingAllies, getFlankingBonus, canGuaranteeKill, CITY_MAX_HP, isMeleeUnitClass, isRangedUnitClass, isNavalUnitClass } from "./combat.js";
-import { getAllBasedAirUnitsForPlayer } from "./airbase.js";
+import { canUnitEnterTile, canUnitLandOnTile, tileDistance, getAttackableTargets, getAttackableCityTargets, isRangedUnit, countFlankingAllies, getFlankingBonus, canGuaranteeKill, CITY_MAX_HP, isMeleeUnitClass, isRangedUnitClass, isNavalUnitClass, getAttackRange, getWallDamageMultiplier, CITY_RANGED_ATTACK_RANGE, WALL_MAX_HP } from "./combat.js";
+import { getAllBasedAirUnitsForPlayer, getBasedAirUnits, getAirbaseCapacity, canAirUnitPatrol, PILLAGE_MIN_HP_RATIO } from "./airbase.js";
 import { getRelation, getRequestsFor, sendRequest, acceptRequest, hasDiplomaticAgreement, isAtWar, declareWar } from "./diplomacy.js";
 import { hasFoundedReligion, getReligiousUnitDef, getReligiousUnitIds, getCityDominantReligion, getReligiousUnitCost, hasStartedInquisition } from "./religion.js";
 import {
@@ -183,9 +227,13 @@ import {
     cmdInstallFacility, cmdStartDistrict, cmdStartDistrictBuilding,
     cmdMoveCombatUnit, cmdAttackCombatUnit, cmdAttackCity, cmdCaptureCity, cmdHealCombatUnit, cmdPurgeHeretic,
     cmdLaunchMissile,
+    cmdAirStrike, cmdAirPillage, cmdSetAirPatrol, cmdRebaseAirUnit,
+    cmdCancelProduction, cmdRushBuyProduction, cmdRecruitGreatPerson, GREAT_PERSON_EFFECTS,
+    cmdCityRangedAttack, cmdRepairWall, cmdChop,
     cmdFoundReligion, cmdBuyReligiousUnit, cmdMoveReligiousUnit, cmdProselytize,
     cmdAttackReligiousUnit, cmdStartInquisition, cmdInquisitorSuppress,
 } from "./commands.js";
+import { tr } from "./i18n.js";
 
 const TILE_SIZE = 5;
 const MAX_CLAIMS_PER_TURN = 3;
@@ -216,6 +264,12 @@ function isRangedProductionId(id) {
 /** production.jsのunitClass(naval)を基準に、このユニットIDが海軍系かどうかを判定する。 */
 function isNavalProductionId(id) {
     return isNavalUnitClass(PRODUCTION_DEFS[id]?.unitClass);
+}
+// 💡 航空基地(city.airbase.units)に配置される航空ユニットかどうかは、unitClassではなく
+//    requiresAirbaseCapacityで判定する。飛行船(airship)はdomain:"air"だがマスそのものに
+//    配置される戦闘ユニット(unitClassは"siege")のため、この判定では航空ユニットに含まれない。
+function isAirProductionId(id) {
+    return !!PRODUCTION_DEFS[id]?.requiresAirbaseCapacity;
 }
 // 💡 生産の優先順位。労働者が少ないうちは労働者を優先し、増えたら建造物/防衛ユニットへ回す。
 // 脅威(THREAT_RADIUS以内の敵ユニット)が無い間の優先順位。
@@ -293,6 +347,25 @@ const MAX_MOVE_HOPS_PER_TURN = 5;
 // 💡 都市を一撃で消滅させるミサイル(生産力200と重い)は、国家全体でこの発数までしか
 //    備蓄しない(それ以上は他の生産に回す)。
 const MAX_MISSILE_STOCKPILE = 2;
+// 💡 航空ユニット(§航空戦)は都市数に見合ったこの機数までしか揃えない。実際の上限は
+//    航空基地の空き枠(都心1+飛行場8+滑走路3。canStartProductionが弾く)との小さい方に
+//    なるため、飛行場・滑走路を持たない都市では実質1機ずつになる。維持費が重い
+//    (コスト/40。戦略爆撃機で8ゴールド/ターン)ため、陸軍(MAX_COMBAT_UNITS_PER_CITY)より
+//    低めの上限にしてある。
+const MAX_AIR_UNITS_PER_CITY = 2;
+// 💡 航空ユニットの生産優先順。戦争中は空爆の主力(戦略爆撃機>戦闘機)を、まだ開戦して
+//    いない脅威時は迎撃戦闘力の高い支援防御機を優先する。前提技術(aviation/rocketry)や石油の
+//    在庫が無ければ canStartProduction が弾くため、自動的に1段階下の機体へフォールバックする。
+const AIR_UNIT_PRIORITY_WAR = ["bomber", "fighter", "airDefense"];
+const AIR_UNIT_PRIORITY_DEFENSE = ["airDefense", "fighter"];
+// 💡 ゴールドによる即時購入(cmdRushBuyProduction、§23)の後に、国庫にこれだけは残す。
+//    ゴールドは毎ターンの維持費(calculateGoldUpkeep)で出ていくため、残高を使い切ると
+//    翌ターンにマイナス=破産(applyGoldBankruptcy、安いユニットから強制解散)へ直行する。
+//    BOT_GOLD_CRISIS_THRESHOLD(=財政危機とみなす残高)の数倍を確保しておく。
+const BOT_RUSH_BUY_GOLD_RESERVE = 60;
+// 💡 世界遺産(§遺産)は1ゲームにつき1国家しか着工できない予約制のため、生産力の低い辺境都市が
+//    確保したまま何十ターンも塞いでしまうと自国にとっても損になる。首都でのみ候補に加える。
+const WONDER_PRIORITY = ["pyramids", "greatLighthouse"];
 
 // 💡 研究の優先順位。安全な間は経済・成長寄り、脅威がある間は軍事技術(弓術・青銅器・騎乗・
 //    鉄器等によるユニットの上位互換解禁)を最優先する。どちらのリストも、ここに載っていない
@@ -326,14 +399,14 @@ export function isBotCiv(civId) {
  */
 export function addBot(controllerPlayer, name) {
     const turn = getTurnState();
-    if (turn.started) return { ok: false, message: "§cゲーム開始後はBotを追加できません。次のゲームリセット後に追加してください。" };
+    if (turn.started) return { ok: false, message: tr("§cゲーム開始後はBotを追加できません。次のゲームリセット後に追加してください。", "§cBots cannot be added after the game has started. Add them after the next game reset.") };
 
     const civ = addVirtualCiv(controllerPlayer, name, { isBot: true });
     const joinResult = joinGame({ id: civ.id, name: civ.name });
-    if (!joinResult.ok) return { ok: false, message: `§c[Bot]【${civ.name}】を追加しましたが、参加に失敗しました: ${joinResult.message}` };
+    if (!joinResult.ok) return { ok: false, message: tr(`§c[Bot]【${civ.name}】を追加しましたが、参加に失敗しました: ${joinResult.message}`, `§c[Bot] Added [${civ.name}], but it failed to join: ${joinResult.message}`) };
 
-    broadcast(`§a[Bot]【${civ.name}】が追加され、ゲームに参加しました。`);
-    return { ok: true, message: `§a[Bot]【${civ.name}】を追加し、ゲームに参加させました。` };
+    broadcast(tr(`§a[Bot]【${civ.name}】が追加され、ゲームに参加しました。`, `§a[Bot] [${civ.name}] was added and joined the game.`));
+    return { ok: true, message: tr(`§a[Bot]【${civ.name}】を追加し、ゲームに参加させました。`, `§a[Bot] Added [${civ.name}] and had it join the game.`) };
 }
 
 /** civId の Bot用の擬似プレイヤーオブジェクトを作る。tx,tzのマス中心を location として持つ。 */
@@ -573,6 +646,33 @@ function isBotInGoldCrisis(botIdentity) {
     return (botIdentity.getDynamicProperty("strategic_gold") ?? 0) <= BOT_GOLD_CRISIS_THRESHOLD;
 }
 
+/**
+ * この都市で今から生産できる航空ユニット(§航空戦)を選ぶ(無ければnull)。
+ * 航空ユニットは陸海軍と違ってマスではなく都市の航空基地(都心+飛行場+滑走路の枠)に
+ * 配置され、そこから直接空爆できるため、経路探索に頼らず前線へ火力を届けられる反面、
+ * 維持費が重い(コスト/40。戦略爆撃機で8ゴールド/ターン)。そのため次の3条件を満たす
+ * 場合にのみ生産する:
+ * ・戦争中、またはこのターン脅威がある(平時に空軍を抱え込んで維持費だけ払うのを防ぐ)。
+ * ・保有機数が都市数×MAX_AIR_UNITS_PER_CITY未満(空き枠そのものの上限は
+ *   canStartProductionのrequiresAirbaseCapacityが弾く)。
+ * ・財政危機ではない(陸軍ユニットは維持費より防衛を優先して生産し続けるが、航空ユニットは
+ *   1機で建造物5〜8個ぶんの維持費になるため、破産を避けて見送る)。
+ */
+function pickAirProductionChoice(city, tile, botIdentity, threatened, unitCounts, tx, tz, tiles) {
+    if (!unitCounts.atWar && !threatened) return null;
+    if (unitCounts.airCount >= unitCounts.cityCount * MAX_AIR_UNITS_PER_CITY) return null;
+    if (isBotInGoldCrisis(botIdentity)) return null;
+
+    const priority = [...(unitCounts.atWar ? AIR_UNIT_PRIORITY_WAR : AIR_UNIT_PRIORITY_DEFENSE)];
+    // 💡 支援偵察機は自分では哨戒できない代わりに、同じ拠点に居るだけで迎撃機の迎撃戦闘力を
+    //    +RECON_INTERCEPT_SUPPORT_BONUSする支援機(airbase.js)。支援する相手が既に居る拠点
+    //    でのみ候補に加える(枠が都心の1つしか無い拠点を偵察機で塞いでしまうのを防ぐ)。
+    if (getBasedAirUnits(city).some(canAirUnitPatrol)) priority.push("airRecon");
+    for (const id of priority) {
+        if (canBotStartProduction(city, id, tile, botIdentity, `${tx},${tz}`, tiles)) return id;
+    }
+    return null;
+}
 function pickProductionChoice(city, tile, botIdentity, threatened, unitCounts, tx, tz, tiles) {
     if (city.nuclearPowerPlant && city.nuclearPowerPlantAge != null) {
         const meltdownRisk = Math.min(100, city.nuclearPowerPlantAge * NUCLEAR_MELTDOWN_RISK_PER_TURN);
@@ -599,6 +699,12 @@ function pickProductionChoice(city, tile, botIdentity, threatened, unitCounts, t
         }
     }
 
+    // 💡 航空ユニット(§航空戦)は陸軍の防衛ユニット(上のwantMilitary)より後、経済より先に
+    //    選ぶ。都心のHPを0にできるのは攻城力の高い空爆だが、実際に都市を占領できるのは
+    //    陸軍だけなので、脅威時の地上の守りを空軍で置き換えてしまわないための順序。
+    const airChoice = pickAirProductionChoice(city, tile, botIdentity, threatened, unitCounts, tx, tz, tiles);
+    if (airChoice) return airChoice;
+
     const basePriority = getWorkerCount(city) < WORKER_COUNT_THRESHOLD ? PRODUCTION_PRIORITY_SAFE_EARLY : PRODUCTION_PRIORITY_SAFE_LATE;
     // 💡 isCoastalCityではなくhasFreeAdjacentWaterTileを使う: 隣接水上マスが既に自国/他国の
     //    船で埋まっている都市で選び続けると、完成のたびにplaceProducedNavalUnitが
@@ -621,6 +727,16 @@ function pickProductionChoice(city, tile, botIdentity, threatened, unitCounts, t
     if (unitCounts.atWar) {
         priority = insertAfter(priority, "granary", "antiAir");
         priority = insertAfter(priority, "granary", "wall");
+    }
+    // 💡 世界遺産(§遺産)は防壁の直後(=通常の建造物を一通り建て終えた後、ユニットより前)に
+    //    首都でだけ割り込ませる。着工した時点で早い者勝ちで予約される(claimWonder)ため、
+    //    生産力の低い辺境都市に確保させると自国の遺産まで塩漬けになる。
+    //    生産力+5のピラミッドをゴールド+5の大灯台より前に置く(前提技術が無ければ
+    //    canStartProductionが弾き、自動的にもう一方へフォールバックする)。
+    //    (海軍ユニットの割り込みと同じく、同じ位置へ挿し込むと後から挿した方が前に来るため、
+    //    優先度の低いものから順に=逆順に挿し込む)。
+    if (city.isCapital) {
+        for (const id of [...WONDER_PRIORITY].reverse()) priority = insertAfter(priority, "wall", id);
     }
     // 💡 財政危機時は、新たに毎ターンのゴールド維持費を増やす建造物(category:"building")の
     //    着工を見送る(壁・対空砲は都心防衛に直結するため、戦時中はそれでも優先する)。
@@ -845,7 +961,7 @@ function runBotDiplomacy(civId, botIdentity, tiles) {
             grudgesChanged = true;
             const myName = getCivStorageHandle(civId)?.name ?? civId;
             const targetName = getCivStorageHandle(targetId)?.name ?? targetId;
-            broadcast(`§4[Grudge]【${myName}】は、協定を破って宣戦布告してきた【${targetName}】を記憶した。以後、協定は結ばない。`);
+            broadcast(tr(`§4[Grudge]【${myName}】は、協定を破って宣戦布告してきた【${targetName}】を記憶した。以後、協定は結ばない。`, `§4[Grudge] [${myName}] will remember that [${targetName}] broke their agreement and declared war. No more agreements with them.`));
         }
     }
     if (grudgesChanged) botIdentity.setDynamicProperty(GRUDGE_KEY, JSON.stringify(grudges));
@@ -1454,9 +1570,11 @@ function runBotCombatUnit(civId, tx, tz, unit, tiles, config, botIdentity) {
         //    (§13。都心はHPを0にしない限り占領できないため、これが無いとBotは一切都市を
         //    陥落させられなくなる)。HPが最も低い=最も陥落に近い都市を優先して攻撃を集中させる。
         const cityTargets = getAttackableCityTargets(tx, tz, civId, unit, tiles, config, (a, b) => !isAtWar(a, b));
-        if (cityTargets.length > 0) {
-            const cityTarget = cityTargets.reduce((best, t) =>
-                (t.city.hp ?? CITY_MAX_HP) < (best.city.hp ?? CITY_MAX_HP) ? t : best);
+        const cityTarget = cityTargets.length > 0 ? pickBestCityAttackTarget(unit, cityTargets) : null;
+        // 💡 (賢さ強化: 攻城の分担) 防壁が健在な都市は、近接系ユニットにとっては被ダメージ倍率
+        //    0.15倍かつ反撃つきという最悪の相手。壁をまともに削れる味方(遠距離・攻城・航空)が
+        //    他にいるなら、近接系は攻城を見送って敵ユニットの相手や前進へ回る。
+        if (cityTarget && (!isWallIntact(cityTarget.city) || canBreachWalledCity(unit, civId, tiles))) {
             cmdAttackCity(botIdentity, tx, tz, cityTarget.tx, cityTarget.tz);
             return;
         }
@@ -1539,6 +1657,392 @@ function runBotMissile(civId, tiles, config) {
         if (!bot) return;
         cmdLaunchMissile(bot, target.tx, target.tz);
         return;
+    }
+}
+
+/** この生産物IDが軍事(陸海空のユニット、または防壁・対空砲・ミサイル)かどうか。 */
+function isDefenseProductionId(id) {
+    return isMeleeProductionId(id) || isRangedProductionId(id) || isNavalProductionId(id)
+        || isAirProductionId(id) || id === "wall" || id === "antiAir" || id === "missile";
+}
+
+/**
+ * 脅威が発生したのに非軍事の生産を続けている都市について、切り替え先の防衛ユニットIDを返す
+ * (切り替えないならnull)。以前のBotは「生産中でない都市」しか見ていなかったため、平時に
+ * 着工した高コストの建造物を、敵軍が押し寄せてきても最後まで作り続けてしまっていた。
+ * 中止(cmdCancelProduction)しても蓄積生産力はproductionCarryとして次の生産へ引き継がれるので、
+ * 切り替えそのものの損失はほぼ無い。
+ * 💡 候補を求めるにはpickProductionChoiceを呼びたいが、canStartProductionは「既に生産中の
+ *    都市」を無条件で弾くため、そのままでは候補を1つも返せない。かといって先に中止すると、
+ *    候補が1つも無かった場合に「中止 → 同じものを再着工」を毎ターン繰り返すログ荒らしになる
+ *    (中止・着工はいずれも全員へ放送される)。そこでキャッシュ上のproductionを一時的に
+ *    外して候補だけを求め、必ず元に戻してから判断する(setTileを呼ばないため、この間の状態は
+ *    ディスクにも他の処理にも一切漏れない)。
+ */
+function pickDefenseSwitchChoice(city, tile, botIdentity, threatened, unitCounts, tx, tz, tiles) {
+    if (!threatened || !city.production) return null;
+    // 既に軍事的なものを作っているなら、そのまま作らせる(切り替えの往復を防ぐ)。
+    if (isDefenseProductionId(city.production.id)) return null;
+    // 💡 世界遺産だけは中止しない。中止すると予約が解放され(cmdCancelProduction → releaseWonder)、
+    //    他国に横取りされて二度と建てられなくなる。1都市の生産が一時的に止まることより損が大きい
+    //    (防衛ユニットは他の都市でも作れる)。
+    if (PRODUCTION_DEFS[city.production.id]?.isWonder) return null;
+    // 都市数に見合った戦力が既にあるなら、経済を止めてまで軍備を増やす必要は無い。
+    if (unitCounts.meleeCount + unitCounts.rangedCount >= unitCounts.cityCount * MAX_COMBAT_UNITS_PER_CITY) return null;
+
+    const saved = city.production;
+    city.production = null;
+    const choice = pickProductionChoice(city, tile, botIdentity, threatened, unitCounts, tx, tz, tiles);
+    city.production = saved;
+    // 💡 候補が軍事的なものでなければ切り替える意味が無い(都市のマスが既に埋まっていて陸軍を
+    //    配置できない等の理由で、経済の優先順位まで落ちてくることがある)。
+    return choice && isDefenseProductionId(choice) ? choice : null;
+}
+
+/**
+ * 進行中の生産をゴールドで即時購入する(cmdRushBuyProduction、§23)。Botはこれまでゴールドの
+ * 使い道を持たず(宗教ユニットは信仰力払い、開拓権は人口払い)、維持費で出ていく以外はただ
+ * 貯まるだけだったため、黒字が戦力に変換されず眠っていた。乱用して破産(§23)しないよう、
+ * 次の条件をすべて満たす場合にのみ購入する:
+ * ・戦争中、または脅威がある(平時に生産力の3倍のゴールドを払って急ぐ理由が無い)。
+ * ・作っているものが軍事(ユニット・防壁・対空砲・ミサイル)である。
+ * ・購入後の残高がBOT_RUSH_BUY_GOLD_RESERVE以上残る。
+ */
+function tryBotRushBuy(botIdentity, city, threatened, unitCounts) {
+    if (!city.production) return;
+    if (!threatened && !unitCounts.atWar) return;
+    if (!isDefenseProductionId(city.production.id)) return;
+
+    const remaining = Math.max(0, city.production.cost - city.production.progress);
+    if (remaining <= 0) return; // 💡 完成間近(残り0)はcmdRushBuyProduction自身も弾く条件。
+    const goldCost = Math.ceil(remaining * RUSH_BUY_GOLD_PER_PRODUCTION);
+    const gold = botIdentity.getDynamicProperty("strategic_gold") ?? 0;
+    if (gold - goldCost < BOT_RUSH_BUY_GOLD_RESERVE) return;
+
+    cmdRushBuyProduction(botIdentity);
+}
+
+/**
+ * 貯まった偉人ポイントを使い切る(cmdRecruitGreatPerson)。招聘はポイントを消費するだけで
+ * ゴールドも生産力も要らず、デメリットも無い。にもかかわらず以前のBotは一度も招聘しなかった
+ * ため、ポイントが延々と貯まるだけの完全な死に資産になっていた。
+ * 💡 recruitGreatPerson(progression.js)はポイントを閾値ぶん引くのではなく0にリセットするため、
+ *    閾値を超えて貯めた分はそのまま無駄になる。条件を満たした種別は即座に全て招聘する。
+ * 💡 研究・社会制度の選択(autoStartProgress)より後に呼ぶこと。大科学者・大文人の効果は
+ *    「今研究中の項目へのポイント付与」なので、先に研究対象を決めておかないと繰り越し(carry)
+ *    に回ってしまい、その分だけ効果が出るのが遅れる。
+ */
+function runBotGreatPeople(botIdentity) {
+    const points = getGreatPersonPoints(botIdentity);
+    for (const type in GREAT_PERSON_EFFECTS) {
+        if ((points[type] ?? 0) >= GREAT_PERSON_THRESHOLD) cmdRecruitGreatPerson(botIdentity, type);
+    }
+}
+
+/**
+ * 防壁を持つ都市の遠距離攻撃(cmdCityRangedAttack、§13)の目標を選ぶ。射程
+ * CITY_RANGED_ATTACK_RANGE以内にいる戦争状態の敵ユニットのうち、HPが最も低いものを狙う。
+ * 💡 攻撃ユニットの目標選択(pickBestAttackTarget)と違い「確実に撃破できるか」は見ない。都市の
+ *    遠距離戦闘力は自国最強の遠距離ユニット由来の固定値(getBestRangedCombatStrength)で、
+ *    包囲ボーナスも乗らないため、素直に瀕死の相手へ止めを刺すのが最も無駄が少ない。
+ */
+function pickCityRangedTarget(civId, cityTx, cityTz, tiles, config) {
+    let best = null;
+    let bestHp = Infinity;
+    for (let dz = -CITY_RANGED_ATTACK_RANGE; dz <= CITY_RANGED_ATTACK_RANGE; dz++) {
+        for (let dx = -CITY_RANGED_ATTACK_RANGE; dx <= CITY_RANGED_ATTACK_RANGE; dx++) {
+            const distance = Math.max(Math.abs(dx), Math.abs(dz));
+            if (distance === 0 || distance > CITY_RANGED_ATTACK_RANGE) continue;
+            const tx = cityTx + dx;
+            const tz = cityTz + dz;
+            if (tx < 0 || tz < 0 || tx >= config.width || tz >= config.height) continue;
+            const enemy = tiles[`${tx},${tz}`]?.combatUnit;
+            if (!enemy || enemy.ownerId === civId || !isAtWar(civId, enemy.ownerId)) continue;
+            const hp = enemy.hp ?? enemy.maxHp ?? 0;
+            if (hp >= bestHp) continue;
+            bestHp = hp;
+            best = { tx, tz };
+        }
+    }
+    return best;
+}
+
+/**
+ * 防壁を持つ自国の都市すべてに、1ターン1回の遠距離攻撃を行わせる(§13)。移動も反撃も伴わず
+ * コストもかからない完全に無償の火力で、それでいて以前のBotは一度も撃っていなかった。
+ * 💡 航空・陸軍の行動より先に呼ぶこと。先に都市が敵を削っておくことで、runBotCombatUnitの
+ *    「確実に撃破できる相手を最優先で狙う」判定(canGuaranteeKill)が成立しやすくなる。
+ */
+function runBotCityRangedAttacks(civId, tiles, config) {
+    // 💡 コマンドは都市と目標のマス座標を直接引数で受け取るため、位置に依存しない共通の識別子でよい。
+    const bot = makeBotIdentity(civId, 0, 0, config);
+    if (!bot) return;
+    for (const key in tiles) {
+        const t = tiles[key];
+        if (t.ownerId !== civId || !t.city?.wall || t.city.rangedAttackUsedThisTurn) continue;
+        const [cityTx, cityTz] = key.split(",").map(Number);
+        const target = pickCityRangedTarget(civId, cityTx, cityTz, tiles, config);
+        if (target) cmdCityRangedAttack(bot, cityTx, cityTz, target.tx, target.tz);
+    }
+}
+
+/**
+ * 削られた防壁を修理する(cmdRepairWall、§13)。防壁のシールドHPは自然回復しないため、
+ * 修理しないBotの都市は一度攻められると以後ずっと丸裸のままだった。労働者の行動回数を
+ * 1消費して満タンまで戻る(直近のターンで攻撃を受けた都市は修理できない)。
+ * 💡 施設の設置(runBotTurnの6.)より先に呼ぶこと。労働者の行動回数は両者で共有しており、
+ *    施設を先に設置すると使い切ってしまうが、削られた防壁の放置は都市そのものを失いかねない。
+ */
+function runBotWallRepairs(civId, tiles, config) {
+    for (const key in tiles) {
+        const t = tiles[key];
+        if (t.ownerId !== civId || !t.city?.wall || t.city.attackedRecently) continue;
+        if ((t.city.wallHp ?? WALL_MAX_HP) >= WALL_MAX_HP) continue;
+        const [tx, tz] = key.split(",").map(Number);
+        const bot = makeBotIdentity(civId, tx, tz, config);
+        if (!bot) return;
+        cmdRepairWall(bot, tx, tz);
+    }
+}
+
+/**
+ * 森林を伐採して帰属都市の住宅上限を+1する(cmdChop)。住宅上限に達した都市は、食料が貯まっても
+ * 人口が増えない(turns.jsの成長判定)。労働者の行動回数を1消費するため、まだ伸びしろのある
+ * 都市の森を無闇に切らないよう、「今まさに住宅制限で成長が止まっている」都市の領地だけを
+ * 対象にする。
+ */
+function runBotChop(civId, tiles, config) {
+    for (const key in tiles) {
+        const t = tiles[key];
+        if (t.ownerId !== civId || t.isChopped) continue;
+        if (t.type !== "forest" && t.type !== "rainforest") continue;
+        const cityKey = t.city ? key : t.belongsToCityKey;
+        const city = cityKey ? tiles[cityKey]?.city : null;
+        // 💡 housingを持たない古いデータでは成長が詰まっているか判断できないため伐採しない(安全側)。
+        if (city?.housing == null || city.population < city.housing) continue;
+        const [tx, tz] = key.split(",").map(Number);
+        const bot = makeBotIdentity(civId, tx, tz, config);
+        if (!bot) return;
+        cmdChop(bot);
+    }
+}
+
+/** この都市の防壁がまだシールドHPを残しているかどうか。 */
+function isWallIntact(city) {
+    return !!city?.wall && (city.wallHp ?? WALL_MAX_HP) > 0;
+}
+
+/**
+ * 攻城(cmdAttackCity)する敵都市を1つ選ぶ。防壁が健在な都市への被ダメージは攻撃側の兵種で
+ * 6.7倍もの差がつく(combat.jsのWALL_DAMAGE_MULTIPLIERS: 近接0.15 / 遠距離・海軍0.5 /
+ * 航空0.75 / 攻城1.0)ため、以前のように都心HPだけで選ぶと、攻城ユニットが防壁の無い都市を
+ * 殴り、近接ユニットが防壁越しに削るという最悪の組み合わせが起こりえた。自分の兵種で最も
+ * 効率よく削れる都市を優先し、同じ効率なら都心HPが最も低い(=最も陥落に近い)都市を選ぶ。
+ */
+function pickBestCityAttackTarget(unit, cityTargets) {
+    let best = null;
+    let bestScore = -Infinity;
+    for (const t of cityTargets) {
+        const multiplier = isWallIntact(t.city) ? getWallDamageMultiplier(unit?.unitClass) : 1;
+        // 💡 倍率(0.15〜1)を主、都心HP(0〜CITY_MAX_HP)を従とする1つのスコアにまとめる。
+        const score = multiplier * (CITY_MAX_HP + 1) - (t.city.hp ?? CITY_MAX_HP);
+        if (score <= bestScore) continue;
+        bestScore = score;
+        best = t;
+    }
+    return best;
+}
+
+/**
+ * 防壁が健在な都市に対して、この兵種で攻城する価値があるかどうか。近接系(0.15倍)は削り切る
+ * 前に都市からの反撃(resolveCityAttack。反撃を受けるのは近接系だけ)で自分が溶けるため、
+ * より高い倍率で殴れる味方(遠距離0.5・航空0.75・攻城1.0)が他にいるなら攻城を見送り、
+ * 敵ユニットの相手や移動へ回る。壁を破れる味方が自分しかいない場合は、効率が悪くても殴る
+ * (でなければBotは防壁のある都市を永久に落とせなくなる)。
+ */
+function canBreachWalledCity(unit, civId, tiles) {
+    const myMultiplier = getWallDamageMultiplier(unit?.unitClass);
+    if (myMultiplier >= 0.5) return true;
+    for (const key in tiles) {
+        const ally = tiles[key].combatUnit;
+        if (ally?.ownerId !== civId) continue;
+        if (getWallDamageMultiplier(ally.unitClass) > myMultiplier) return false;
+    }
+    for (const { unit: airUnit } of getAllBasedAirUnitsForPlayer(civId, tiles)) {
+        if (getWallDamageMultiplier(airUnit.unitClass) > myMultiplier) return false;
+    }
+    return true;
+}
+
+/**
+ * 航空ユニットの空爆目標を選ぶ(無ければnull)。§航空戦。
+ * ・まず「確実に撃破できる」敵ユニットを最優先で狙う(陸海軍の(c)と同じ考え方。中途半端に
+ *   複数体を削るより確実に数を減らす)。
+ * ・そうでなければ、戦略爆撃機は都心のHPが最も低い敵都市を優先する(遠距離戦闘力140・射程3の
+ *   攻城の主力。都心のHPを0にしないと陸軍が占領できないため、都市を削る役割を空軍が担う)。
+ *   戦闘機・支援防御機は逆に敵ユニットを先に狙う(制空・迎撃が本分で、対都市火力では爆撃機に劣る)。
+ * @returns {{ tx: number, tz: number } | null}
+ */
+function pickAirStrikeTarget(unit, unitTargets, cityTargets, civId, baseTx, baseTz, tiles) {
+    const bestUnitTarget = pickBestAttackTarget(unit, unitTargets, civId, baseTx, baseTz, tiles);
+    if (bestUnitTarget) {
+        const flanking = countFlankingAllies(bestUnitTarget.tx, bestUnitTarget.tz, civId, baseTx, baseTz, tiles);
+        if (canGuaranteeKill(unit, bestUnitTarget.unit, getFlankingBonus(flanking))) return bestUnitTarget;
+    }
+    let weakestCity = null;
+    for (const t of cityTargets) {
+        if (!weakestCity || (t.city.hp ?? CITY_MAX_HP) < (weakestCity.city.hp ?? CITY_MAX_HP)) weakestCity = t;
+    }
+    if (unit.airRole === "bomber") return weakestCity ?? bestUnitTarget;
+    return bestUnitTarget ?? weakestCity;
+}
+
+/**
+ * 攻撃圏内(attackRange)にある、略奪(cmdAirPillage)できる敵マスの中で最も近いものを探す
+ * (前線に近い施設から潰す)。施設のあるマスだけを対象にする: 完成済み区域にある区域専用
+ * 建造物も略奪対象だが、「その区域にどの建造物が建っているか」の判定はdistricts.js側の
+ * 定義に踏み込む必要がある一方、盤面に出ている数は施設の方が圧倒的に多いため割愛している。
+ */
+function findAirPillageTarget(civId, baseTx, baseTz, unit, tiles, config) {
+    const range = getAttackRange(unit);
+    let best = null;
+    let bestDist = Infinity;
+    for (let dz = -range; dz <= range; dz++) {
+        for (let dx = -range; dx <= range; dx++) {
+            const dist = Math.max(Math.abs(dx), Math.abs(dz));
+            if (dist === 0 || dist > range || dist >= bestDist) continue;
+            const tx = baseTx + dx;
+            const tz = baseTz + dz;
+            if (tx < 0 || tz < 0 || tx >= config.width || tz >= config.height) continue;
+            const t = tiles[`${tx},${tz}`];
+            if (!t?.facility || !t.ownerId || t.ownerId === civId) continue;
+            if (!isAtWar(civId, t.ownerId)) continue;
+            bestDist = dist;
+            best = { tx, tz };
+        }
+    }
+    return best;
+}
+
+/**
+ * 攻撃圏内に何も無い航空ユニットの移設先(cmdRebaseAirUnit)を選ぶ(無ければnull)。
+ * 航続距離(movement)以内にあり、空き枠があり、かつ最寄りの敵に今の拠点より確実に近づける
+ * 自国の航空基地を選ぶ。航空ユニットは移動そのものが「拠点の移し替え」なので、陸軍のような
+ * 8方向の経路探索は不要で、候補となる自都市を総当たりするだけでよい。
+ */
+function pickAirRebaseTarget(civId, unit, baseTx, baseTz, tiles) {
+    const enemy = findNearestEnemyTarget(tiles, civId, baseTx, baseTz);
+    if (!enemy) return null;
+    const currentDist = tileDistance(baseTx, baseTz, enemy.tx, enemy.tz);
+    let best = null;
+    let bestDist = currentDist;
+    for (const key in tiles) {
+        const t = tiles[key];
+        if (t.ownerId !== civId || !t.city) continue;
+        const [tx, tz] = key.split(",").map(Number);
+        if (tx === baseTx && tz === baseTz) continue;
+        if (tileDistance(baseTx, baseTz, tx, tz) > (unit.movement ?? 0)) continue;
+        if (getBasedAirUnits(t.city).length >= getAirbaseCapacity(t.city, key, tiles)) continue;
+        const dist = tileDistance(tx, tz, enemy.tx, enemy.tz);
+        if (dist >= bestDist) continue;
+        bestDist = dist;
+        best = { tx, tz };
+    }
+    return best;
+}
+
+/**
+ * 航空ユニット1体の行動を決定・実行する(§航空戦)。陸海軍と違いマス上を移動しないため、
+ * 「拠点(baseTx, baseTz)から攻撃圏内に何があるか」だけで判断でき、経路探索は要らない。
+ * 次の優先順で1つだけ行動する(哨戒の切り替えだけは行動回数を消費しないため別枠):
+ * (a) HPがRETREAT_HP_RATIO未満なら出撃せず拠点で待機して回復する。航空ユニットはそのターン
+ *     一切行動しなかった場合にのみ回復する(airbase.js)ため、哨戒中なら解除もする
+ *     (迎撃するとactedThisTurnが立ち、回復できなくなる)。
+ * (b) 攻撃圏内の敵ユニット/敵都市を空爆する(pickAirStrikeTarget)。
+ * (c) 空爆対象が無く、戦略爆撃機でHPが半分以上残っていれば、圏内の敵施設を略奪する。
+ * (d) それも無ければ、より前線に近い自国の航空基地へ移設する(cmdRebaseAirUnit)。
+ * (e) 最後に、哨戒できる機体(戦闘機・支援防御機)は哨戒状態にしておく。
+ * 支援偵察機(recon)だけは自分から出撃させない。攻撃力が低く(遠距離30)射程1で反撃を
+ * 受けやすい一方、拠点に居るだけで同じ拠点の迎撃機に支援ボーナスを与える支援機のため、
+ * 拠点に留めておく方が価値が高い(airbase.js)。
+ */
+function runBotAirUnit(civId, baseTx, baseTz, city, unit, config, bot) {
+    // 💡 出撃の途中で迎撃・反撃により撃墜されると航空基地の配列から取り除かれるため、
+    //    コマンドに渡すunitIndexは行動の直前に毎回取り直す(-1なら既に撃墜済み)。
+    let unitIndex = getBasedAirUnits(city).indexOf(unit);
+    if (unitIndex === -1) return;
+
+    const maxHp = unit.maxHp ?? 100;
+    const isHealthy = () => (unit.hp ?? 0) >= maxHp * RETREAT_HP_RATIO;
+
+    // (a) 損傷機は拠点で回復に専念する。
+    if (!isHealthy()) {
+        if (unit.patrol) cmdSetAirPatrol(bot, baseTx, baseTz, unitIndex, false);
+        return;
+    }
+
+    if (!unit.actedThisTurn && unit.airRole !== "recon") {
+        const tiles = getTiles();
+        const hasAgreementFn = (a, b) => !isAtWar(a, b);
+        const unitTargets = getAttackableTargets(baseTx, baseTz, civId, unit, tiles, config, hasAgreementFn);
+        const cityTargets = getAttackableCityTargets(baseTx, baseTz, civId, unit, tiles, config, hasAgreementFn);
+        const strike = pickAirStrikeTarget(unit, unitTargets, cityTargets, civId, baseTx, baseTz, tiles);
+        if (strike) {
+            // (b) 空爆。
+            cmdAirStrike(bot, baseTx, baseTz, unitIndex, strike.tx, strike.tz);
+        } else {
+            // (c) 略奪(戦略爆撃機のみ。HPが最大値の半分以上残っている必要がある)。
+            const pillage = unit.airRole === "bomber" && (unit.hp ?? 0) >= maxHp * PILLAGE_MIN_HP_RATIO
+                ? findAirPillageTarget(civId, baseTx, baseTz, unit, tiles, config)
+                : null;
+            if (pillage) {
+                cmdAirPillage(bot, baseTx, baseTz, unitIndex, pillage.tx, pillage.tz);
+            } else {
+                // (d) 出撃できる相手が圏内に居ないので、前線の航空基地へ移設する。
+                const rebase = pickAirRebaseTarget(civId, unit, baseTx, baseTz, tiles);
+                if (rebase) {
+                    cmdRebaseAirUnit(bot, baseTx, baseTz, unitIndex, rebase.tx, rebase.tz);
+                    return; // 💡 拠点が変わったので、この機体の哨戒設定は移設先で次のターンに扱う。
+                }
+            }
+        }
+    }
+
+    // (e) 哨戒(行動回数を消費しないため、空爆した後でも設定できる)。反撃で損傷していれば、
+    //     迎撃で回復の機会を潰さないよう見送る。
+    if (!canAirUnitPatrol(unit) || unit.patrol || !isHealthy()) return;
+    unitIndex = getBasedAirUnits(city).indexOf(unit);
+    if (unitIndex === -1) return;
+    cmdSetAirPatrol(bot, baseTx, baseTz, unitIndex, true);
+}
+
+/**
+ * 自国の全都市の航空基地に配置中の航空ユニット(§航空戦)について、1体ずつ行動させる。
+ * 💡 陸軍の行動(runBotCombat)より先に呼ぶこと。爆撃で都心のHPが0になった都市を、同じ
+ *    ターンのうちに陸軍が占領できる(runBotCombatUnitの(a))ようにするため。
+ */
+function runBotAir(civId, tiles, config) {
+    const bases = [];
+    for (const key in tiles) {
+        const t = tiles[key];
+        if (t.ownerId !== civId || !t.city || !getBasedAirUnits(t.city).length) continue;
+        const [tx, tz] = key.split(",").map(Number);
+        bases.push({ tx, tz, city: t.city });
+    }
+    if (!bases.length) return;
+
+    // 💡 航空ユニットへの命令は拠点(baseTx,baseTz)とユニット番号を直接引数で受け取るため、
+    //    位置に依存しない共通のBot識別子でよい(runBotCombatと同じ)。
+    const bot = makeBotIdentity(civId, 0, 0, config);
+    if (!bot) return;
+
+    for (const base of bases) {
+        // 💡 撃墜・移設で配列自体が変化するため、複製してから回す(実行直前にindexOfで
+        //    現在の位置を取り直す)。移設で他の拠点へ移った機体は行動済みなので、
+        //    移設先の番でもう一度拾われても何もしない。
+        for (const unit of [...getBasedAirUnits(base.city)]) {
+            runBotAirUnit(civId, base.tx, base.tz, base.city, unit, config, bot);
+        }
     }
 }
 
@@ -1679,7 +2183,15 @@ export function runBotTurn(civId) {
         if (choice) { cmdStartDistrictBuilding(bot, choice); startedDistrictCities.add(cityKey); }
     }
 
-    // 6. 施設: 空き領有マスがあれば、労働者の行動回数が続く限り設置する。
+    // 6. 労働者の行動回数を使う作業。施設の設置(6-3.)は空き領有マスがある限り行動回数を
+    //    使い切ってしまうため、それより価値の高い2つを先に処理する。
+    tiles = getTiles();
+    // 6-1. 削られたままの防壁を修理する(放置すると都市そのものを失いかねない)。
+    runBotWallRepairs(civId, tiles, config);
+    // 6-2. 住宅上限で成長が止まっている都市の森を伐採して、住宅上限を広げる。
+    runBotChop(civId, tiles, config);
+
+    // 6-3. 施設: 空き領有マスがあれば、労働者の行動回数が続く限り設置する。
     //    候補マスを隣接ボーナス(scoreAdjacencyPlacement)が大きい順に並べ替えてから設置する。
     //    労働者の行動回数には限りがあるため、マスを見つけた順に無条件で設置していた以前の
     //    実装だと、行動回数を使い切った時点で質の良いマスが手つかずのまま残ることがあった。
@@ -1704,12 +2216,14 @@ export function runBotTurn(civId) {
     // 7. 生産中でない都市があれば、何か生産を開始する。
     tiles = getTiles();
     // 💡 脅威時の防衛ユニット生産に上限・多様性を持たせるため、現在の都市数(沿岸都市数も
-    //    別途)、近接/遠距離/海軍ユニットの保有数、ミサイル備蓄、戦争中かどうかをあらかじめ
-    //    集計しておく(pickProductionChoiceへ渡す)。battleshipCountは帆船・巡洋艦・戦艦を
-    //    まとめて数える(いずれも同じ「沿岸都市1つにつきN隻まで」の上限を共有するため)。
+    //    別途)、近接/遠距離/海軍/航空ユニットの保有数、ミサイル備蓄、戦争中かどうかを
+    //    あらかじめ集計しておく(pickProductionChoiceへ渡す)。battleshipCountは帆船・巡洋艦・
+    //    戦艦をまとめて数える(いずれも同じ「沿岸都市1つにつきN隻まで」の上限を共有するため)。
+    //    airCountはマスではなく航空基地(city.airbase.units)に配置されるため、下のtiles走査
+    //    では拾えず、getAllBasedAirUnitsForPlayer経由で数える(§航空戦)。
     // 💡 (賢さ強化) 脅威時のみ、近くの敵の兵種構成を集計しておく(pickProductionChoiceが
     //    対抗ユニットの優先生産に使う)。脅威が無ければ無駄な走査になるため計算しない。
-    let unitCounts = { cityCount: 0, coastalCityCount: 0, meleeCount: 0, rangedCount: 0, battleshipCount: 0, missileStock: 0, atWar: false, nearbyEnemyClasses: threatened ? computeNearbyEnemyClassCounts(civId, tiles) : {} };
+    let unitCounts = { cityCount: 0, coastalCityCount: 0, meleeCount: 0, rangedCount: 0, battleshipCount: 0, airCount: getAllBasedAirUnitsForPlayer(civId, tiles).length, missileStock: 0, atWar: false, nearbyEnemyClasses: threatened ? computeNearbyEnemyClassCounts(civId, tiles) : {} };
     for (const key in tiles) {
         const t = tiles[key];
         if (t.ownerId === civId && t.city) {
@@ -1728,17 +2242,32 @@ export function runBotTurn(civId) {
     unitCounts.atWar = (turn.playerOrder ?? []).some((id) => id !== civId && isAtWar(civId, id));
     for (const key in tiles) {
         const t = tiles[key];
-        if (t.ownerId !== civId || !t.city || t.city.production) continue;
+        if (t.ownerId !== civId || !t.city) continue;
         const [tx, tz] = key.split(",").map(Number);
         const bot = makeBotIdentity(civId, tx, tz, config);
         if (!bot) continue;
-        const choice = pickProductionChoice(t.city, t, bot, threatened, unitCounts, tx, tz, tiles);
-        if (choice) {
-            cmdStartProduction(bot, choice);
-            if (isMeleeProductionId(choice)) unitCounts.meleeCount++;
-            else if (isRangedProductionId(choice)) unitCounts.rangedCount++;
-            else if (isNavalProductionId(choice)) unitCounts.battleshipCount++;
+
+        // 💡 (賢さ強化: 生産の切り替え) 脅威が出てきたのに非軍事のものを作り続けている都市は、
+        //    防衛ユニットへ切り替える。蓄積した生産力は中止しても次の生産へ引き継がれる。
+        const switchChoice = t.city.production
+            ? pickDefenseSwitchChoice(t.city, t, bot, threatened, unitCounts, tx, tz, tiles)
+            : null;
+        if (switchChoice) cmdCancelProduction(bot);
+        if (!t.city.production) {
+            // 💡 切り替えの場合、切り替え先は上で「今この都市で本当に着工できるもの」として
+            //    確定済みなので、そのまま使う(同じ計算を2度しない)。
+            const choice = switchChoice ?? pickProductionChoice(t.city, t, bot, threatened, unitCounts, tx, tz, tiles);
+            if (choice) {
+                cmdStartProduction(bot, choice);
+                if (isMeleeProductionId(choice)) unitCounts.meleeCount++;
+                else if (isRangedProductionId(choice)) unitCounts.rangedCount++;
+                else if (isNavalProductionId(choice)) unitCounts.battleshipCount++;
+                else if (isAirProductionId(choice)) unitCounts.airCount++;
+            }
         }
+        // 💡 (賢さ強化: ゴールドの使い道) 戦時・脅威時に限り、余剰ゴールドで防衛の生産を
+        //    即時完成させる。以前のBotはゴールドを使う手段を1つも持っていなかった。
+        tryBotRushBuy(bot, t.city, threatened, unitCounts);
     }
 
     // 8. 研究・社会制度(マス座標に依存しないので位置は原点でよい)。脅威がある間は
@@ -1747,6 +2276,10 @@ export function runBotTurn(civId) {
     if (originBot) {
         autoStartProgress(originBot, "technology", threatened ? TECH_PRIORITY_THREATENED : TECH_PRIORITY_SAFE);
         autoStartProgress(originBot, "civic", CIVIC_PRIORITY);
+
+        // 8-2. 偉人: 閾値に達した偉人ポイントを使い切る。研究対象を決めた後に呼ぶことで、
+        //      大科学者・大文人のポイントが今まさに研究中の項目へ乗る。
+        runBotGreatPeople(originBot);
 
         // 9. 外交: 届いた提案を承認し、条件を満たしていれば国力の高い相手へ関係を提案する。
         //    戦争中で圧倒的に劣勢なら自分から講和する。既に誰かと戦争中なら新たな宣戦布告はしない
@@ -1761,7 +2294,18 @@ export function runBotTurn(civId) {
     tiles = getTiles();
     runBotMissile(civId, tiles, config);
 
-    // 12. 戦闘: 自国の戦闘ユニットで、占領・攻撃・移動を行う。
+    // 12. 航空戦: 航空基地の航空ユニットで、空爆・略奪・移設・哨戒を行う(§航空戦)。
+    //     陸軍(13.)より先に処理することで、爆撃で都心のHPが0になった都市を同じターンの
+    //     うちに陸軍が占領できる。
+    runBotAir(civId, tiles, config);
+
+    // 13. 都市の遠距離攻撃: 防壁のある都市から、射程内の敵ユニットを撃つ(1都市1ターン1回)。
+    //     移動も反撃も伴わない無償の火力。陸軍(14.)より先に撃って敵を削っておくことで、
+    //     陸軍の「確実に撃破できる相手を最優先」の判定が通りやすくなる。
+    tiles = getTiles();
+    runBotCityRangedAttacks(civId, tiles, config);
+
+    // 14. 戦闘: 自国の戦闘ユニットで、占領・攻撃・移動を行う。
     runBotCombat(civId, config);
 }
 
