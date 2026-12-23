@@ -68,6 +68,15 @@ const NUCLEAR_MELTDOWN_GRACE_TURNS = 10;
 export function getMeltdownRisk(age) {
     return Math.min(100, Math.max(0, (age ?? 0) - NUCLEAR_MELTDOWN_GRACE_TURNS) * NUCLEAR_MELTDOWN_RISK_PER_TURN);
 }
+// 💡 生産も区域の建設もしていない都市の生産力のうち、ゴールドになる割合(§23)。
+const IDLE_PRODUCTION_GOLD_SHARE = 0.25;
+// 💡 Botの収支の見積もりに、上のゴールドを数える割合。都市がずっと空いているとは限らないので控えめにする。
+const IDLE_GOLD_FORECAST_SHARE = 0.3;
+/** 何も作っていない都市が、1ターンに生産力から得るゴールド(§23)。生産中・建設中なら0。 */
+function getIdleProductionGold(city, production) {
+    if (city.production || city.districtConstruction) return 0;
+    return Math.floor(production * IDLE_PRODUCTION_GOLD_SHARE);
+}
 // 💡 工場(§24)が隣接する自国の都市に与える、電力なしでの生産力。
 const FACTORY_BASE_PRODUCTION = 8;
 // 💡 ミサイル(§17)が都心のHPに与えるダメージ。防壁の軽減は受けない。
@@ -202,13 +211,14 @@ export function getDistrictGoldUpkeep(kind, id) {
     return kind === "building" ? DISTRICT_BUILDING_DEFS[id]?.goldUpkeep ?? BUILDING_GOLD_UPKEEP : DISTRICT_GOLD_UPKEEP;
 }
 
-/** 今生産中・建設中の物がすべて完成したあとの、1ターンのゴールド収支(§23)。Botの着工判断に使う(§3-1)。 */
+/** 今生産中・建設中の物がすべて完成したあとの、1ターンのゴールド収支の見積もり(§23)。Botの着工判断に使う(§3-1)。 */
 export function getProjectedNetGold(playerId, tiles) {
     let net = -calculateGoldUpkeep(playerId, tiles);
     for (const key in tiles) {
         const t = tiles[key];
         if (t.ownerId !== playerId || !t.city) continue;
-        net += getCityCurrentYields(key, tiles).gold;
+        const yields = getCityCurrentYields(key, tiles);
+        net += yields.gold + Math.floor(yields.production * IDLE_PRODUCTION_GOLD_SHARE * IDLE_GOLD_FORECAST_SHARE);
         if (t.city.production) net -= getProductionGoldUpkeep(t.city.production.id);
         const dc = t.city.districtConstruction;
         if (dc) net -= getDistrictGoldUpkeep(dc.kind, dc.id);
@@ -456,16 +466,16 @@ export function getCityCurrentYields(cityKey, tiles) {
 /**
  * 表示用: 指定した都市のゴールド産出量(§23)の内訳を返す。getCityCurrentYieldsのgold算出
  * ロジックのうち「都心の基礎+3」「高級資源のあるマス(労働時)+3ずつ」「施設(キャンプ/
- * プランテーション等)のflatYields.gold」を個別に再計算して返す。合計は必ず
+ * プランテーション等)のflatYields.gold」を個別に再計算して返す。何も作っていない都市では、余った
+ * 生産力から入るゴールド(idle)も足す。idleを除いた合計は必ず
  * getCityCurrentYields(cityKey,tiles).gold と一致させ、まだ内訳化していない将来のゴールド
  * 産出源(建造物/区域など)が追加された場合も other に差分として現れるようにする。
- * @returns {{ base: number, luxuryCount: number, luxuryGold: number, facilityGold: number, other: number, total: number }}
+ * @returns {{ base: number, luxuryCount: number, luxuryGold: number, facilityGold: number, other: number, idle: number, total: number }}
  */
 export function getCityGoldBreakdown(cityKey, tiles) {
     const yields = getCityCurrentYields(cityKey, tiles);
-    const total = yields.gold;
     const cityTile = tiles[cityKey];
-    if (!cityTile?.city) return { base: 0, luxuryCount: 0, luxuryGold: 0, facilityGold: 0, other: 0, total: 0 };
+    if (!cityTile?.city) return { base: 0, luxuryCount: 0, luxuryGold: 0, facilityGold: 0, other: 0, idle: 0, total: 0 };
 
     const assignedTiles = getAssignedTilesForPlayer(cityTile.ownerId, tiles).get(cityKey) ?? [];
     const maxWorkers = Math.min(cityTile.city.population, assignedTiles.length);
@@ -480,8 +490,9 @@ export function getCityGoldBreakdown(cityKey, tiles) {
     // 💡 getCityCurrentYieldsが既に計算済みのfacilityFlatYieldsをキャッシュ済みresultに
     //    載せて(_facilityGold)いるので、ここでassignedTilesを再走査しない。
     const facilityGold = yields._facilityGold ?? 0;
-    const other = total - base - luxuryGold - facilityGold;
-    return { base, luxuryCount, luxuryGold, facilityGold, other, total };
+    const other = yields.gold - base - luxuryGold - facilityGold;
+    const idle = getIdleProductionGold(cityTile.city, yields.production);
+    return { base, luxuryCount, luxuryGold, facilityGold, other, idle, total: yields.gold + idle };
 }
 
 /** getCityGoldBreakdown()の結果を「都心+3、高級資源x2+6」のような表示用テキストに整形する。 */
@@ -490,6 +501,7 @@ export function formatGoldBreakdownText(b) {
     if (b.luxuryGold > 0) parts.push(tr(`高級資源x${b.luxuryCount}+${b.luxuryGold}`, `Luxury x${b.luxuryCount} +${b.luxuryGold}`));
     if (b.facilityGold > 0) parts.push(tr(`施設+${b.facilityGold}`, `Facilities +${b.facilityGold}`));
     if (b.other > 0) parts.push(tr(`他+${b.other}`, `Other +${b.other}`));
+    if (b.idle > 0) parts.push(tr(`余った生産力+${b.idle}`, `Unused production +${b.idle}`));
     return parts.join(tr("、", ", "));
 }
 
@@ -720,6 +732,10 @@ function processPlayerTurnStart(playerId){const config=getMapConfig();if(!config
     for(const key in tiles){const t=tiles[key];if(t.city?.tradingPost?.status==="active"&&t.city.tradingPost.routes){for(const route of t.city.tradingPost.routes){if(t.ownerId===playerId)totalTradeScience+=route.scienceBonus??0;if(tiles[route.targetKey]?.ownerId===playerId)totalTradeScience+=route.scienceBonus??0;}
         if(t.ownerId===playerId){for(const route of t.city.tradingPost.routes)route.remainingTurns--;if(!t.city.tradingPost.routes.length||t.city.tradingPost.routes.some(r=>r.remainingTurns<=0))connectTradeRoutes(key,t.city,tiles);}
     }}
+    // 💡 余った生産力のゴールド(§23)。この手番で完成する都市は含めないよう、生産を進める前に数える。
+    let idleGold=0;
+    for(const c of playerCities)idleGold+=getIdleProductionGold(c.tile.city,cityProductionIncomes[c.key]??0);
+    if(idleGold>0){strategicIncomes.gold+=idleGold;summaryReport.push(tr(`§6[Gold] 何も作っていない都市の生産力がゴールドになりました: +${idleGold}`, `§6[Gold] Unused city production was turned into gold: +${idleGold}`));}
     for(const c of playerCities){const city=c.tile.city;if(!city.production)continue;const r=tickProduction(city,cityProductionIncomes[c.key]??0,{cityKey:c.key,tiles,connectTradeRoutes,isAllied:isAlliedOrSameCiv,player});if(r)summaryReport.push(r.message);}
     for(const c of playerCities){const city=c.tile.city;if(!city.districtConstruction)continue;const r=tickDistrictConstruction(city,cityProductionIncomes[c.key]??0,tiles,c.tile.ownerId);if(r)summaryReport.push(r.message);}
     for(const c of playerCities){const tile=tiles[c.key],city=tile.city,income=cityFoodIncomes[c.key]??0,faithIncome=cityFaithIncomes[c.key]??0;if(faithIncome){city.faithStorage=(city.faithStorage??0)+faithIncome;summaryReport.push(tr(`§d[Faith]【${city.name}】信仰力+${faithIncome}(累計: ${city.faithStorage})`, `§d[Faith] [${city.name}] Faith +${faithIncome} (Total: ${city.faithStorage})`));}const def=city.production?PRODUCTION_DEFS[city.production.id]:null,consumption=city.population+(def?.extraUpkeep??0);city.foodStorage=(city.foodStorage??0)+income-consumption;let grow=false,blocked=false;if(city.foodStorage<0){city.starvationTurns=(city.starvationTurns??0)+1;city.foodStorage=0;if(city.starvationTurns>=3){city.population--;city.starvationTurns=0;if(city.population<=0){destroyCity(tiles,c.key,config,dimension);summaryReport.push(tr(`§c[Fail]【${city.name}】が食料不足により崩壊しました！`, `§c[Fail] [${city.name}] collapsed due to lack of food!`));continue;}summaryReport.push(tr(`§c[Warning]【${city.name}】食料飢餓により人口が ${city.population} に減少！`, `§c[Warning] [${city.name}] Starvation reduced population to ${city.population}!`));}else summaryReport.push(tr(`§c[Warning]【${city.name}】食料不足！(あと ${3-city.starvationTurns} ターンで人口減少)`, `§c[Warning] [${city.name}] Food shortage! (Population drops in ${3-city.starvationTurns} turns)`));}else{city.starvationTurns=0;const threshold=10+(city.population-1)*2;if(city.foodStorage>=threshold){if(city.population<city.housing){city.population++;city.foodStorage-=threshold;grow=true;}else{city.foodStorage=threshold-1;blocked=true;}}let msg=tr(`§7[${city.name}]§f 選択マスからの収穫:+${income} [Food] | 消費:-${consumption} [Food] | 貯留: ${city.foodStorage}/${threshold}`, `§7[${city.name}]§f Harvest from worked tiles: +${income} [Food] | Consumed: -${consumption} [Food] | Stored: ${city.foodStorage}/${threshold}`);if(grow)msg+=tr(` [Complete]§a人口が ${city.population} に増加！`, ` [Complete]§aPopulation grew to ${city.population}!`);else if(blocked)msg+=tr(` [Warning]§e住宅制限(上限:${city.housing})のため成長停止！`, ` [Warning]§eGrowth halted by housing limit (max: ${city.housing})!`);summaryReport.push(msg);}tiles[c.key]=tile;}

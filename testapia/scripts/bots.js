@@ -157,7 +157,8 @@
 // 13. 都市の遠距離攻撃: 防壁を持つ自国の都市それぞれから、射程CITY_RANGED_ATTACK_RANGE以内に
 //     いる戦争状態の敵ユニットのうちHPが最も低いものを撃つ(1都市1ターン1回。移動も反撃も
 //     コストも無い無償の火力)。陸軍(14.)より先に撃つことで、削られた敵に対して14.(c)の
-//     「確実に撃破できる相手を最優先」判定が通りやすくなる。
+//     「確実に撃破できる相手を最優先」判定が通りやすくなる。続けて、余ったゴールドで古い
+//     戦闘ユニットを更新する(runBotUpgrades、§23)。
 // 14. 自国の戦闘ユニットごとに、次の優先順で行動する(攻撃・追跡・占領は戦争状態の
 //     相手のみが対象。「関係なし」・不可侵条約・同盟の相手は対象にしない)。近接ユニット
 //     (戦士等)を遠距離ユニット(弓兵等)より先に処理することで、(g)の移動判断が同ターン内の
@@ -214,7 +215,7 @@ import { isFarEnoughFromCities, listCityPositions } from "./citySpacing.js";
 import { getVirtualCivById, addVirtualCiv, getCivStorageHandle } from "./civs.js";
 import { getAdjacentTiles, getAdjacentTileEntries, resolveOwningCityKey, getAdjacencyBonus } from "./adjacency.js";
 import { isImpassableTerrain, isWaterTerrain } from "./mapGen.js";
-import { canStartProduction, getWorkerCount, PRODUCTION_DEFS, RUSH_BUY_GOLD_PER_PRODUCTION } from "./production.js";
+import { canStartProduction, getWorkerCount, PRODUCTION_DEFS, RUSH_BUY_GOLD_PER_PRODUCTION, getUnitUpgrade } from "./production.js";
 import { getDefinitions, getProgressState, startProgress, hasCompletedProgress, getGreatPersonPoints, GREAT_PERSON_THRESHOLD } from "./progression.js";
 import { getFacilityIds, getFacilityDef, canInstallFacility } from "./facilities.js";
 import { getDistrictIds, getDistrictDef, canStartDistrict, getDistrictBuildingIds, getDistrictBuildingDef, canStartDistrictBuilding } from "./districts.js";
@@ -225,7 +226,7 @@ import { hasFoundedReligion, getReligiousUnitDef, getReligiousUnitIds, getCityDo
 import {
     cmdClaim, cmdSettle, cmdBuyRights, cmdStartProduction,
     cmdInstallFacility, cmdStartDistrict, cmdStartDistrictBuilding,
-    cmdMoveCombatUnit, cmdAttackCombatUnit, cmdAttackCity, cmdCaptureCity, cmdHealCombatUnit, cmdPurgeHeretic,
+    cmdMoveCombatUnit, cmdAttackCombatUnit, cmdAttackCity, cmdCaptureCity, cmdHealCombatUnit, cmdUpgradeCombatUnit, cmdPurgeHeretic,
     cmdLaunchMissile,
     cmdAirStrike, cmdAirPillage, cmdSetAirPatrol, cmdRebaseAirUnit,
     cmdCancelProduction, cmdRushBuyProduction, cmdRecruitGreatPerson, GREAT_PERSON_EFFECTS,
@@ -865,8 +866,13 @@ function getGoldIncomeFacilityIds() {
     return getFacilityIds().filter((id) => (getFacilityDef(id)?.flatYields?.gold ?? 0) > 0);
 }
 
+const RESERVED_FACILITY_BY_RESOURCE = { iron: "blacksmith", horse: "pasture" };
+
 /** このマスに今から設置できる、定義順で最初の施設IDを選ぶ(無ければnull)。 */
 function pickFacilityChoice(tile, botIdentity) {
+    // 💡 鉄・馬は、それぞれの施設でしか手に入らない。技術が無い間は、別の施設で埋めずに空けておく。
+    const reservedId = RESERVED_FACILITY_BY_RESOURCE[tile.resource];
+    if (reservedId) return canInstallFacility(tile, reservedId, botIdentity.id, botIdentity).ok ? reservedId : null;
     if (isBotInGoldCrisis(botIdentity)) {
         for (const id of getGoldIncomeFacilityIds()) {
             if (canInstallFacility(tile, id, botIdentity.id, botIdentity).ok) return id;
@@ -880,6 +886,7 @@ function pickFacilityChoice(tile, botIdentity) {
 
 /** このマスに今から着工できる、定義順で最初の区域IDを選ぶ(無ければnull)。 */
 function pickDistrictChoice(tile, city, botIdentity, tiles, cityKey) {
+    if (RESERVED_FACILITY_BY_RESOURCE[tile.resource]) return null;
     // 💡 区域はそれ自体(まだ何も建てていなくても)DISTRICT_GOLD_UPKEEPがかかるため、
     //    財政危機時は新規着工を見送る(production側のbuilding着工見送りと同じ考え方)。
     if (isBotInGoldCrisis(botIdentity)) return null;
@@ -1902,6 +1909,41 @@ function tryBotRushBuy(botIdentity, city, threatened, unitCounts, tiles) {
 }
 
 /**
+ * 余ったゴールドで、古い戦闘ユニットを更新する(cmdUpgradeCombatUnit、§23)。費用1ゴールドあたりに
+ * 戦闘力が一番上がるユニットから、残高と収支の条件(即時購入と同じ)を満たす間だけ続ける。
+ */
+function runBotUpgrades(civId, config) {
+    const bot = makeBotIdentity(civId, 0, 0, config);
+    if (!bot) return;
+    for (;;) {
+        const tiles = getTiles();
+        const gold = bot.getDynamicProperty("strategic_gold") ?? 0;
+        let net = null;
+        let best = null;
+        for (const key in tiles) {
+            const unit = tiles[key].combatUnit;
+            if (unit?.ownerId !== civId || tiles[key].ownerId !== civId) continue;
+            if ((unit.movementRemaining ?? unit.movement ?? 0) < (unit.movement ?? 0)) continue;
+            const upgrade = getUnitUpgrade(bot, unit.id);
+            if (!upgrade || gold - upgrade.goldCost < BOT_RUSH_BUY_GOLD_RESERVE) continue;
+            net ??= getProjectedNetGold(civId, tiles);
+            const addedUpkeep = getProductionGoldUpkeep(upgrade.id) - getProductionGoldUpkeep(unit.id);
+            if (!isGoldSustainable(gold - upgrade.goldCost, net - addedUpkeep)) continue;
+            const gain = (getMainStrength(upgrade.def.createUnit(civId, "")) - getMainStrength(unit)) / upgrade.goldCost;
+            if (!best || gain > best.gain) best = { gain, key };
+        }
+        if (!best) return;
+        const [tx, tz] = best.key.split(",").map(Number);
+        if (!cmdUpgradeCombatUnit(bot, tx, tz).ok) return;
+    }
+}
+
+/** ユニットの基礎戦闘力のうち、大きいほう(近接・遠距離)。 */
+function getMainStrength(unit) {
+    return Math.max(unit.combatStrength ?? 0, unit.rangedCombatStrength ?? 0);
+}
+
+/**
  * 貯まった偉人ポイントを使い切る(cmdRecruitGreatPerson)。招聘はポイントを消費するだけで
  * ゴールドも生産力も要らず、デメリットも無い。にもかかわらず以前のBotは一度も招聘しなかった
  * ため、ポイントが延々と貯まるだけの完全な死に資産になっていた。
@@ -2486,6 +2528,9 @@ export function runBotTurn(civId) {
     //     陸軍の「確実に撃破できる相手を最優先」の判定が通りやすくなる。
     tiles = getTiles();
     runBotCityRangedAttacks(civId, tiles, config);
+
+    // 13-2. 余ったゴールドで、古い戦闘ユニットを更新する。更新したユニットは今ターン動けない。
+    runBotUpgrades(civId, config);
 
     // 14. 戦闘: 自国の戦闘ユニットで、占領・攻撃・移動を行う。
     runBotCombat(civId, config);

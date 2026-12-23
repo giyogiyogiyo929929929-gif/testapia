@@ -5,7 +5,7 @@ import { ChestFormData } from "./chestForms.js";
 import { getMapConfig, getTile, getTiles, setTiles, getMatchSettings, setMatchSettings, getMapGenSettings, setMapGenSettings, resetMapGenSettings, broadcast } from "./state.js";
 import { worldToTile, TERRAIN_TYPES, RESOURCE_TYPES } from "./mapGen.js"
 import { turnInfoText, isPlayersTurn, joinGame, endGame, getTurnState, setTurnState, calculateCityFoodIncomes, getCityCurrentYields, getCityGoldBreakdown, formatGoldBreakdownText, debugForceVictory, connectTradeRoutes, getPlayerColor, isLuxuryResource, GOLD_PER_LUXURY_RESOURCE, STRATEGIC_RESOURCES, getCivScores, getActiveTurnLimit, getMeltdownRisk } from "./turns.js";
-import { PRODUCTION_DEFS, canStartProduction, getTotalWorkerActionsRemaining, WORKER_ACTIONS_PER_UNIT, getWorkerCount, RUSH_BUY_GOLD_PER_PRODUCTION } from "./production.js";
+import { PRODUCTION_DEFS, canStartProduction, getTotalWorkerActionsRemaining, WORKER_ACTIONS_PER_UNIT, getWorkerCount, RUSH_BUY_GOLD_PER_PRODUCTION, getUnitUpgrade } from "./production.js";
 import { getFacilityIds, getFacilityDef, canInstallFacility } from "./facilities.js";
 import { getDistrictIds, getDistrictDef, canStartDistrict, getDistrictBuildingIds, getDistrictBuildingDef, canStartDistrictBuilding, isSacredSiteTile, hasCityDistrict, findPillageTarget } from "./districts.js";
 import {
@@ -463,7 +463,7 @@ export async function openMainMenu(player) {
                 // 💡 ゴールド産出の内訳(§23)。
                 if ((currentYields.gold ?? 0) > 0) {
                     const goldBreakdown = getCityGoldBreakdown(`${tx},${tz}`, allTiles);
-                    body.push(tr(`§6  - [Gold] 今の産出: ${currentYields.gold} §7(${formatGoldBreakdownText(goldBreakdown)})`, `§6  - [Gold] Current yield: ${currentYields.gold} §7(${formatGoldBreakdownText(goldBreakdown)})`));
+                    body.push(tr(`§6  - [Gold] 今の産出: ${goldBreakdown.total} §7(${formatGoldBreakdownText(goldBreakdown)})`, `§6  - [Gold] Current yield: ${goldBreakdown.total} §7(${formatGoldBreakdownText(goldBreakdown)})`));
                 }
 
                 // 💡 電力(§24)。発電所からの受給量がある、またはこの都市が工場を持つ場合のみ表示する
@@ -648,6 +648,13 @@ export async function openMainMenu(player) {
         if (isFullMovement && (unit.hp ?? unit.maxHp ?? 100) < (unit.maxHp ?? 100)) {
             buttons.push({ text: tr(`§a[Heal] このユニットを休息させて回復する (最大HPの30%)`, `§a[Heal] Rest this unit to heal (30% of max HP)`), action: "healunit" });
         }
+        // 💡 自分の領土にいる未行動のユニットは、ゴールドを払って新しいユニットに変えられる(§23)。
+        const upgrade = isFullMovement && currentTile.ownerId === player.id ? getUnitUpgrade(player, unit.id) : null;
+        if (upgrade) {
+            const resource = STRATEGIC_RESOURCES.find((r) => r.prop === upgrade.def.consumesResource);
+            const costText = tr(`ゴールド${upgrade.goldCost}${resource ? `、${resource.label}1` : ""}`, `${upgrade.goldCost} gold${resource ? `, 1 ${resource.label}` : ""}`);
+            buttons.push({ text: tr(`§6[Upgrade] ${upgrade.def.label}に更新する (${costText})`, `§6[Upgrade] Upgrade to ${upgrade.def.label} (${costText})`), action: "upgradeunit" });
+        }
     }
     if (currentTile?.religiousUnit?.ownerId === player.id) {
         const ownUnit = currentTile.religiousUnit;
@@ -776,6 +783,9 @@ export async function openMainMenu(player) {
         case "healunit":
             if (currentTile?.combatUnit?.ownerId === player.id) (await import("./commands.js")).cmdHealCombatUnit(player, tx, tz);
             break;
+        case "upgradeunit":
+            if (currentTile?.combatUnit?.ownerId === player.id) (await import("./commands.js")).cmdUpgradeCombatUnit(player, tx, tz);
+            break;
         case "citychargedattack":
             if (currentTile?.city && currentTile.ownerId === player.id) await openCityRangedAttackMenu(player, tx, tz);
             break;
@@ -867,6 +877,7 @@ const HELP_TOPICS = [
             tr("・食料が不足すると飢餓が進み、3ターン連続で不足が続くと人口が1減ります。", "- Food shortages cause starvation; after 3 consecutive turns of shortage, population drops by 1."),
             tr("・食料が十分に貯まると、一定量ごとに人口が1増えます(住宅上限まで)。", "- When enough food is stored, population grows by 1 at each threshold (up to the housing limit)."),
             tr("・「施設」はマスを消費して即座に設置できる建造物、「区域」は別のマスを使って複数ターンかけて建てる大型施設です。", "- \"Facilities\" are built instantly on a tile; \"districts\" are large structures built over several turns on a separate tile."),
+            tr("・何も作っていない都市は、生産力の25%が毎ターンゴールドになります。", "- Cities that are not building anything turn 25% of their production into gold each turn."),
             tr("・施設の産出は、人口が働いているマスの分だけ入ります。人口を増やすほど、多くの施設が役に立ちます。", "- Facilities only produce on tiles worked by your population. More population means more working facilities."),
         ],
     },
@@ -876,6 +887,7 @@ const HELP_TOPICS = [
             tr("・ユニットの攻撃や都市の占領は、相手に「宣戦布告」して戦争状態にしてからでないと行えません。", "- You can only attack units or capture cities after declaring war on that civ."),
             tr("・「関係なし」の相手が所有するマスには、ユニットが進入すらできません。", "- Units cannot even enter tiles owned by a civ you have no relationship with."),
             tr("・複数のユニットで敵ユニットを取り囲んでから攻撃すると、包囲ボーナスで有利にダメージを与えられます。", "- Surrounding an enemy unit with several units before attacking gives a flanking bonus to your damage."),
+            tr("・自分の領土にいる、まだ行動していないユニットは、ゴールドを払って新しいユニットに更新できます。HPは引き継ぎ、そのターンは動けません。", "- Units in your own territory that haven't acted this turn can be upgraded to a newer unit for gold. They keep their HP and cannot act that turn."),
             tr("・今ターンまだ行動していないユニットは、その場で休息してHPを回復できます。", "- Units that haven't acted this turn can rest in place to recover HP."),
             tr("・戦争は外交メニューから講和を提案し、相手が承認すると終わります(試合の設定で無効化されていない場合)。講和してから10ターンは、同じ相手に宣戦布告できません。", "- Wars end when you propose peace from the diplomacy menu and the other side accepts (unless disabled in the match settings). After making peace, neither side can declare war on the other for 10 turns."),
         ],
@@ -1397,7 +1409,7 @@ async function openDebugCivDetailMenu(realPlayer, civId) {
                 ? `${getDistrictDef(city.districtConstruction.id)?.label ?? city.districtConstruction.id} (${Math.floor(city.districtConstruction.progress)}/${city.districtConstruction.cost})`
                 : tr("なし", "None");
             lines.push(tr(`§f  ${city.isCapital ? "[首都]" : "[都市]"} ${city.name} (${key}) §7- 人口:${city.population}/住宅:${city.housing}`, `§f  ${city.isCapital ? "[Capital]" : "[City]"} ${city.name} (${key}) §7- Pop:${city.population}/Housing:${city.housing}`));
-            lines.push(tr(`§7    産出: [Food]${yields.food} [Prod]${yields.production} [Faith]${yields.faith ?? 0} [Iron]${yields.iron ?? 0} [Science]${yields.science ?? 0} [Gold]${yields.gold ?? 0} §7| 生産中: ${prodText} §7| 区域建設中: ${districtText}`, `§7    Yield: [Food]${yields.food} [Prod]${yields.production} [Faith]${yields.faith ?? 0} [Iron]${yields.iron ?? 0} [Science]${yields.science ?? 0} [Gold]${yields.gold ?? 0} §7| Producing: ${prodText} §7| District: ${districtText}`));
+            lines.push(tr(`§7    産出: [Food]${yields.food} [Prod]${yields.production} [Faith]${yields.faith ?? 0} [Iron]${yields.iron ?? 0} [Science]${yields.science ?? 0} [Gold]${getCityGoldBreakdown(key, tiles).total} §7| 生産中: ${prodText} §7| 区域建設中: ${districtText}`, `§7    Yield: [Food]${yields.food} [Prod]${yields.production} [Faith]${yields.faith ?? 0} [Iron]${yields.iron ?? 0} [Science]${yields.science ?? 0} [Gold]${yields.gold ?? 0} §7| Producing: ${prodText} §7| District: ${districtText}`));
             if ((yields.gold ?? 0) > 0) {
                 lines.push(tr(`§7    ゴールド内訳: ${formatGoldBreakdownText(getCityGoldBreakdown(key, tiles))}`, `§7    Gold breakdown: ${formatGoldBreakdownText(getCityGoldBreakdown(key, tiles))}`));
             }

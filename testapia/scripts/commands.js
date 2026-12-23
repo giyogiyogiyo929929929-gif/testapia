@@ -3,7 +3,7 @@ import { world, system, BlockPermutation, PlayerPermissionLevel, CustomCommandSt
 import { generateMap, TERRAIN_TYPES, worldToTile, TILE_SIZE, RESOURCE_TYPES, ASSUMED_SIMULATION_RANGE_BLOCKS, isImpassableTerrain, isWaterTerrain } from "./mapGen.js";
 import { getMapConfig, setMapConfig, getTile, setTile, resetAll, setTiles, getTiles, broadcast, getMatchSettings, getMapGenSettings, claimWonder, releaseWonder } from "./state.js";
 import { joinGame, turnInfoText, isPlayersTurn, endGame, getTurnState, setTurnState, getCityCurrentYields, resolveMissileImpact, getPlayerColor, checkAndAnnounceVictory, connectTradeRoutes, isAlliedOrSameCiv, findInterceptingAntiAirCity } from "./turns.js";
-import { PRODUCTION_DEFS, canStartProduction, startProduction, cancelProduction, tickProduction, addWorkers, consumeWorkerAction, hasAvailableWorkerAction, getProductionIds, RUSH_BUY_GOLD_PER_PRODUCTION } from "./production.js";
+import { PRODUCTION_DEFS, canStartProduction, startProduction, cancelProduction, tickProduction, addWorkers, consumeWorkerAction, hasAvailableWorkerAction, getProductionIds, RUSH_BUY_GOLD_PER_PRODUCTION, getUnitUpgrade } from "./production.js";
 import { getDefinition, getKindLabel, startProgress, getDefinitions, getGreatPersonPoints, recruitGreatPerson, grantProgressPoints, GREAT_PERSON_THRESHOLD } from "./progression.js";
 import { hasDiplomaticAgreement, signAgreement, isAtWar } from "./diplomacy.js";
 import {
@@ -2365,6 +2365,41 @@ export function cmdRepairWall(player, tx, tz) {
     setTile(tx, tz, tile);
 
     broadcast(tr(`§e[Repair] ${player.name} が【${tile.city.name}】の防壁を修理しました！ (シールドHP: ${WALL_MAX_HP}/${WALL_MAX_HP})`, `§e[Repair] ${player.name} repaired the walls of [${tile.city.name}]! (Shield HP: ${WALL_MAX_HP}/${WALL_MAX_HP})`));
+    return { ok: true };
+}
+
+/**
+ * 戦闘ユニットを、ゴールドを払って新しいユニットに変える(§23)。自分の領土にいて、今ターンまだ
+ * 行動していないユニットだけが対象。HPは引き継ぎ、移動力は0になる。
+ */
+export function cmdUpgradeCombatUnit(player, tx, tz) {
+    if (!isPlayersTurn(player)) { reply(player, tr("§cあなたのターンではありません。", "§cIt's not your turn.")); return { ok: false }; }
+
+    const tile = getTile(tx, tz);
+    const unit = tile?.combatUnit;
+    if (!unit || unit.ownerId !== player.id) { reply(player, tr("§cこのマスに更新できるあなたの戦闘ユニットはいません。", "§cYou have no combat unit to upgrade on this tile.")); return { ok: false }; }
+    if (tile.ownerId !== player.id) { reply(player, tr("§cユニットを更新できるのは、自分の領土の中だけです。", "§cUnits can only be upgraded inside your own territory.")); return { ok: false }; }
+
+    const maxMovement = unit.movement ?? 0;
+    if ((unit.movementRemaining ?? maxMovement) < maxMovement) { reply(player, tr("§c今ターン既に行動したユニットは更新できません。", "§cUnits that have already acted this turn cannot be upgraded.")); return { ok: false }; }
+
+    const upgrade = getUnitUpgrade(player, unit.id);
+    if (!upgrade) { reply(player, tr("§cこのユニットを今更新できる、新しいユニットはありません。(技術・社会制度・資源が必要です)", "§cThere is no newer unit available for this unit right now. (Requires technology, civics and resources)")); return { ok: false }; }
+
+    const { def, goldCost } = upgrade;
+    const gold = player.getDynamicProperty("strategic_gold") ?? 0;
+    if (gold < goldCost) { reply(player, tr(`§cゴールドが足りません。(必要: ${goldCost}、保有: ${gold})`, `§cNot enough gold. (Needed: ${goldCost}, have: ${gold})`)); return { ok: false }; }
+
+    player.setDynamicProperty("strategic_gold", gold - goldCost);
+    if (def.consumesResource) player.setDynamicProperty(def.consumesResource, player.getDynamicProperty(def.consumesResource) - 1);
+    const upgraded = def.createUnit(unit.ownerId, unit.ownerName);
+    upgraded.hp = Math.min(upgraded.maxHp, unit.hp ?? upgraded.maxHp);
+    upgraded.movementRemaining = 0;
+    tile.combatUnit = upgraded;
+    setTile(tx, tz, tile);
+    refreshUnitLabelAt(tx, tz);
+
+    broadcast(tr(`§6[Upgrade] ${player.name} の${unit.label ?? "戦闘ユニット"} (${tx}, ${tz}) が${upgraded.label}に更新されました！ (ゴールド-${goldCost}、残高: ${gold - goldCost})`, `§6[Upgrade] ${player.name}'s ${unit.label ?? "combat unit"} (${tx}, ${tz}) was upgraded to ${upgraded.label}! (Gold -${goldCost}, balance: ${gold - goldCost})`));
     return { ok: true };
 }
 

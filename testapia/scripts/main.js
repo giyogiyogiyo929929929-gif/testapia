@@ -285,7 +285,7 @@ system.runInterval(() => {
                     // 💡 ゴールド産出の内訳(§23)。都心の基礎値だけの都市も多いため、内訳が
                     //    1件だけ(都心のみ)でもそのまま表示する(何もない訳ではないため)。
                     const goldText = (yields.gold ?? 0) > 0
-                        ? ` §7| §6[Gold]x${yields.gold} §7(${formatGoldBreakdownText(getCachedCityGoldBreakdown(cityKey, tiles))})`
+                        ? ` §7| §6[Gold]x${getCachedCityGoldBreakdown(cityKey, tiles).total} §7(${formatGoldBreakdownText(getCachedCityGoldBreakdown(cityKey, tiles))})`
                         : "";
                     currentYieldLine = tr(`\n§f今の産出(都市全体): §a[Food]x${yields.food} §7| §6[Prod]x${yields.production}${oilText}${ironText}${faithText}${goldText}`, `\n§fCurrent yield (whole city): §a[Food]x${yields.food} §7| §6[Prod]x${yields.production}${oilText}${ironText}${faithText}${goldText}`);
 
