@@ -10,13 +10,6 @@
         },
         "gun": {
           "rotation": ["math.sin(query.anim_time * 26 + 40) * 2.5", 0, 0]
-        },
-        "bucket": {
-          "rotation": [
-            "math.sin(query.anim_time * 80) * 5",
-            0,
-            "math.sin(query.anim_time * 62 + 40) * 4"
-          ]
         }
       }
     }

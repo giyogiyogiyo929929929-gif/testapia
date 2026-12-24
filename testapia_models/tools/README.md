@@ -96,21 +96,19 @@ node tools/preview_model.js dragon
   - warrior: `root` / `body` / `head` / `crest` / `arm_r` / `arm_l` / `spear` / `shield` / `leg_r` / `leg_l`
     → `animations/warrior.animation.json`。`body` / `arm_r` / `spear` は**わざと動かしていない**
       (槍は石突きを地面に突いて立たせているので、根元を動かすと穂先が地面から浮く)。
-  - cannon: `root` / `carriage` / `wheel_r` / `wheel_l` / `gun` / `bucket` / `ball` / `crate`
-    → `animations/cannon.animation.json`。`carriage`(車輪ごと軽く旋回)・`gun`(俯仰)・
-      `bucket`(車軸から吊るした火薬桶の揺れ)を動かしている。`gun` には**静止状態の仰角を
-      geo の rotation で与えてある**ので、アニメーションはそこへの加算になる
-      (pivot を砲耳 (0,30,-6) から動かすと砲身が頬板から抜ける)。
+  - cannon: `root` / `carriage` / `wheel_r` / `wheel_l` / `gun` / `ball` / `crate`
+    → `animations/cannon.animation.json`。`carriage`(車輪ごと軽く旋回)・`gun`(俯仰)を動かしている。
+      `gun` には**静止状態の仰角を geo の rotation で与えてある**ので、アニメーションはそこへの加算になる
+      (pivot を砲耳 (0,15,-1) から動かすと砲身が頬板から抜ける)。
     💡 車輪は「同じ x 幅のキューブを (y,z) 平面で重ならないように敷き詰めた」もの。
-      輪の帯やスポークの矩形を少しでも重ねると側面が同一平面で二重になって z-fighting する
-      (`gen_cannon.js` の `WHEEL_BANDS` / `WHEEL_SPOKES` の注記を読むこと)。
-      `ball` / `crate`(弾丸の山と弾薬箱)は地面に置いてあるだけなので `root` の子。
+      輪やスポークを少しでも重ねると側面が同一平面で二重になって z-fighting する。
+      `ball` / `crate`(砲弾の山と弾薬箱)は地面に置いてあるだけなので `root` の子。
   - artillery: `root` / `carriage` / `wheel_r` / `wheel_l` / `stow` / `mount` / `cradle`
-    → `animations/artillery.animation.json`。`mount` は yaw、`cradle` は pitch。
-      `cradle` には**静止状態の仰角を geo の rotation で与えてある**(pivot は耳軸 (0,32,-6))。
-    💡 防盾は中央 |x|<6 を空けた左右2枚。ここを塞ぐと仰角を付けたとき駐退機が突き抜ける。
-      開脚した脚は**ボーンの回転ではなくキューブの階段**で作ってある(プレビューが
-      ボーン回転を無視するため)。`stow`(弾薬)は旋回しないよう `carriage` の子。
+    → `animations/artillery.animation.json`。`mount` は yaw(防盾の端が車輪に当たるので±6度まで)、
+      `cradle` は pitch。`cradle` には**静止状態の仰角を geo の rotation で与えてある**
+      (pivot は耳軸 (0,16,-1))。
+    💡 防盾は中央 |x|<4 を空けた左右2枚。ここを塞ぐと砲身が突き抜ける。
+      `stow`(砲弾)は旋回しないよう `carriage` の子。
   - dragon: `root` / `body` / `neck` / `head` / `jaw` / `wing_r` / `wing_l` / `wingtip_r` /
     `wingtip_l` / `tail1` / `tail2` / `tail3` / `leg_fr` / `leg_fl` / `leg_hr` / `leg_hl`
     → `animations/dragon.animation.json`。`idle`(呼吸・首振り・顎の開閉・尾のうねり)と
@@ -132,6 +130,7 @@ node tools/preview_model.js dragon
       `belt`(垂れた給弾ベルトの揺れ)だけ。`gun` は `body` の子で腕とは別系統なので、
       `arm_r` / `arm_l` を回すなら `gun` も同じ量だけ回すこと(warrior の槍と同じ理由)。
       `can`(足元の弾薬箱)は地面に置いてあるだけなので `root` の子。
-- 旧モデル一式は `backup/airship_v1/` `backup/tank_v1/` `backup/tank_v2/` `backup/warrior_v1/` `backup/fighter_v1/` に置いてある。
-  `tank_v2` は、マスの中心に置いていた頃の大きい戦車(全長4.3ブロック)。戻すときは、中の geo・png・
-  `gen_tank.js` を元の場所へ写し、`testapia/entities/tank.entity.json` に `"minecraft:scale": { "value": 0.5 }` を足す。
+- 旧モデル一式は `backup/<名前>_v1/`(戦車と戦士は `_v2/` もある)に置いてある。陸軍の5体は小さく作り直す前の
+  大きいモデルが `tank_v2` `warrior_v2` `cannon_v1` `artillery_v1` `machine_gunner_v1` に入っている。
+  戻すときは、中の geo・png・生成スクリプト(あれば animation も)を元の場所へ写し、`testapia/entities/<名前>.entity.json` に
+  `"minecraft:scale": { "value": 0.5 }` のような縮小の指定を足す(足さないと、旗や木に重なる)。

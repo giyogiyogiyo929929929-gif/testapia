@@ -1,28 +1,22 @@
 "use strict";
 /*
- * gen_warrior.js -- civ:warrior のモデル一式ジェネレータ
+ * gen_warrior.js -- civ:warrior(戦士)のモデル一式ジェネレータ
  *
  * 生成物:
  *   models/entity/warrior.geo.json   ... 形状 + per-face UV
  *   textures/entity/warrior.png      ... 上記UVに合わせて手続き的に描いたアトラス
  *
- * 使い方:  node tools/gen_warrior.js      (このリソースパックのルートから)
+ * 使い方:  node tools/gen_warrior.js       (このリソースパックのルートから)
  *
- * 設計方針は gen_tank.js / gen_airship.js と同じ:
- *   - 形状はこのファイル内の cube 定義がソース。Blockbench で開ける普通の geo を吐くが、
- *     UV はここが正なので、形をいじったら必ず再生成すること。
- *   - UV は box UV ではなく per-face UV。面ごとに 1テクセル=1モデル単位。
- *   - 塗りはモデル空間の座標を受け取る関数。左右対称(|x| 依存)の模様だけを使う。
- *   - キューブは必ず整数座標(アトラスの矩形幅がテクセル数と一致する必要があるため)。
- *   - 同じ向きの面が同一平面で重なると z-fighting するので、重ねるパーツは必ずどこかの
- *     座標をずらす(接するだけの背中合わせは面同士が逆向きなので安全)。
+ * 設計方針(gen_tank.js と同じ):
+ *   - マスの角寄りに立つ小さいモデル。縮小せずにそのままの大きさで作り、1テクセル =
+ *     Minecraft のブロックの1ドットに揃える。細かい部品やノイズは足さない。
+ *   - 見えない面は flat 指定。形をいじったら必ず再生成すること。
+ *   - 塗りはモデル空間の座標を受け取る関数。
  *
- * 座標系: 16単位 = 1ブロック。正面は -Z(scripts/unitModels.js の yawTowards が
- *   yaw=0 で -Z を向く前提)。y=0 が接地面。
- *   全高: 冠毛の先で 51(約3.2ブロック)、槍の穂先で 50。左右は盾の縁 x=-16 〜 槍 x=13。
- *
- * 造形: 青銅器時代の重装歩兵。冠毛付きの兜 + 鱗革の胸甲 + 赤い上衣 + 脛当て、
- *   右手に石突きを地面へ突いた長槍、左腕に円盾(正面に戦車・飛行船と同じ赤白の国籍マーク)。
+ * 座標系: 16単位 = 1ブロック。正面は -Z 方向、底面 y=0 が接地面。
+ *   高さ 31(約1.9ブロック。頭が大きい3頭身)。マスの中心の旗に当たらないよう、
+ *   原点から 22 より遠くへ出さないこと。高さは 32 未満(名前の文字がその上に出る)。
  */
 
 const fs = require("fs");
@@ -33,30 +27,20 @@ const RP = path.resolve(__dirname, "..");
 
 /* ============================ パレット ============================ */
 const C = {
-    skin:        [0xA6, 0x74, 0x4E],
-    skinDark:    [0x74, 0x4D, 0x33],
-    skinLight:   [0xC2, 0x91, 0x66],
-    hair:        [0x33, 0x22, 0x18],
-    eye:         [0xE2, 0xDC, 0xCE],
-    pupil:       [0x27, 0x1E, 0x18],
-    tunic:       [0x9A, 0x33, 0x2C], // 上衣の赤
-    tunicDark:   [0x64, 0x1E, 0x1B],
-    tunicLight:  [0xBE, 0x50, 0x42],
-    leather:     [0x60, 0x40, 0x27],
-    leatherDark: [0x43, 0x2D, 0x1B],
-    leatherLight:[0x91, 0x69, 0x42],
-    bronze:      [0xBE, 0x8B, 0x3E],
-    bronzeDark:  [0x74, 0x51, 0x20],
-    bronzeLight: [0xE8, 0xC7, 0x7B],
-    verdigris:   [0x4F, 0x8C, 0x74], // 緑青
-    wood:        [0x8A, 0x69, 0x41],
-    woodDark:    [0x59, 0x42, 0x28],
-    crest:       [0x93, 0x24, 0x20], // 冠毛(染めた馬毛)
-    crestDark:   [0x48, 0x11, 0x10],
-    red:         [0xA8, 0x32, 0x26], // 国籍マーク(戦車・飛行船と共通)
-    redDark:     [0x74, 0x20, 0x17],
-    white:       [0xD6, 0xD0, 0xC2],
-    black:       [0x1E, 0x1C, 0x1A],
+    skin:       [0xC0, 0x88, 0x5E],
+    skinDark:   [0x8E, 0x5F, 0x40],
+    eye:        [0xF0, 0xEA, 0xDC],
+    pupil:      [0x2A, 0x20, 0x1A],
+    tunic:      [0xB0, 0x38, 0x30], // 上衣の赤
+    tunicDark:  [0x78, 0x24, 0x20],
+    leather:    [0x70, 0x4C, 0x2E],
+    bronze:     [0xD0, 0x9A, 0x46],
+    bronzeDark: [0x8A, 0x62, 0x28],
+    bronzeLight:[0xF0, 0xCE, 0x80],
+    wood:       [0x8E, 0x6A, 0x3E],
+    blade:      [0xC4, 0xC8, 0xC8],
+    red:        [0xB4, 0x34, 0x28], // 国籍マーク(ほかのユニットと共通)
+    white:      [0xE2, 0xDC, 0xCE],
 };
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -66,218 +50,73 @@ function hash(x, y, z) {
     const h = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453;
     return h - Math.floor(h);
 }
-const smooth = (t) => t * t * (3 - 2 * t);
-/** 格子サイズ s の値ノイズ。布のムラ・金属の打ち出し痕用。 */
-function vnoise(x, y, z, s) {
-    const fx = x / s, fy = y / s, fz = z / s;
-    const ix = Math.floor(fx), iy = Math.floor(fy), iz = Math.floor(fz);
-    const tx = smooth(fx - ix), ty = smooth(fy - iy), tz = smooth(fz - iz);
-    let v = 0;
-    for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) for (let k = 0; k < 2; k++) {
-        v += (i ? tx : 1 - tx) * (j ? ty : 1 - ty) * (k ? tz : 1 - tz) * hash(ix + i, iy + j, iz + k);
+const isSide = (f) => f === "east" || f === "west";
+const grain = (p, n) => (hash(p.x, p.y, p.z) - 0.5) * n;
+const WHITE = [255, 255, 255], BLACK = [0, 0, 0];
+
+/** 面の向きの明暗と、上の縁の明かり・下の縁の影。小さくても部品の境目が読めるようにする。 */
+function form(c, f, q) {
+    if (f === "up") {
+        c = mix(c, WHITE, 0.08);
+        if (q.u === 0 || q.v === 0 || q.u === q.fw - 1 || q.v === q.fh - 1) c = mix(c, WHITE, 0.10);
+        return c;
     }
-    return v;
-}
-const nz = (p, k) => (hash(p.x * 1.7, p.y * 2.3, p.z * 1.1) - 0.5) * k;
-
-/** 面の外周を暗くしてパーツの輪郭を立たせる(細い面には掛けない)。 */
-function edge(c, q, amt) {
-    if (q.fw <= 2 || q.fh <= 2) return c;
-    if (q.u === 0 || q.v === 0 || q.u === q.fw - 1 || q.v === q.fh - 1) return mix(c, C.black, amt);
+    if (f === "down") return mix(c, BLACK, 0.40);
+    if (q.fh > 2 && q.v === 0) c = mix(c, WHITE, 0.14);
+    if (q.fh > 2 && q.v === q.fh - 1) c = mix(c, BLACK, 0.22);
     return c;
 }
-
-/** 面の向きによる明暗。上面は明るく、下面と背面は暗く。 */
-function faceShade(c, f) {
-    if (f === "up") return mix(c, C.white, 0.10);
-    if (f === "down") return mix(c, C.black, 0.45);
-    if (f === "south") return mix(c, C.black, 0.16);
-    if (f === "north") return mix(c, C.white, 0.04);
-    return c;
-}
-
-/* ============================ 素材の下地 ============================ */
-function skinBase(p) {
-    const n = vnoise(Math.abs(p.x) * 1.3, p.y * 1.3, p.z * 1.3, 5);
-    return mix(C.skin, n > 0.5 ? C.skinLight : C.skinDark, Math.abs(n - 0.5) * 0.55);
-}
-
-/** 布地。ノイズのムラ + |x| 基準の縦皺(左右対称に繋がる)。 */
-function clothBase(p, base, dark) {
-    const n = vnoise(Math.abs(p.x) * 1.2, p.y * 0.9, p.z * 1.2, 4);
-    let c = mix(base, dark, 0.30 * n);
-    const fold = Math.sin(Math.abs(p.x) * 1.15 + p.z * 0.35);
-    c = mix(c, dark, clamp(0.28 * (0.5 - fold * 0.5), 0, 0.28));
-    return c;
-}
-
-/** 打ち出しの青銅。緑青の点と磨き上がった面を散らす。 */
-function bronzeBase(p) {
-    const n = vnoise(Math.abs(p.x) * 1.4, p.y * 1.4, p.z * 1.4, 4);
-    let c = mix(C.bronze, n > 0.5 ? C.bronzeLight : C.bronzeDark, Math.abs(n - 0.5) * 0.7);
-    const h = hash(p.x * 3.1, p.y * 2.7, p.z * 1.9);
-    if (h > 0.972) c = mix(c, C.verdigris, 0.55);
-    else if (h > 0.958) c = mix(c, C.bronzeLight, 0.5);
-    return c;
-}
+/** 単色の素材。縁の明暗とごく弱い粒だけを付ける。 */
+const plain = (color, n = 8) => (f, p, q) => jit(form(color, f, q), grain(p, n));
 
 /* ============================ マテリアル ============================ */
 /* (face, p={x,y,z}(モデル空間), q={u,v,fw,fh,cube}) -> [r,g,b] */
+const SHIELD = { x: 9, y: 11 };   // 盾の中心
 
 const MAT = {
-    skin: (f, p, q) => jit(faceShade(edge(skinBase(p), q, 0.20), f), nz(p, 8)),
+    skin: plain(C.skin),
+    leather: plain(C.leather),
+    bronze: plain(C.bronze),
+    helmet: plain(C.bronze, 6),
+    wood: plain(C.wood),
+    crest: (f, p, q) => jit(form(((Math.floor(p.z) % 3) + 3) % 3 === 0 ? C.tunicDark : C.tunic, f, q), grain(p, 10)),
+    blade: plain(C.blade, 6),
+    tunic: plain(C.tunic),
 
-    /*
-     * 頭部。正面(north)だけ顔を描く。兜のドーム(y>=39)・頬当て(|x|>=4)・鼻当て(|x|<1)に
-     * 隠れない帯 y=33.5〜38.5 / |x|=1.5〜3.5 に眉・目・髭が収まるよう配置している。
-     */
-    head: (f, p, q) => {
-        let c = skinBase(p);
-        if (f === "north") {
-            const ax = Math.abs(p.x);
-            if (p.y > 38) c = mix(c, C.black, 0.42);                        // 兜のひさしの影
-            else if (p.y > 37) c = mix(c, C.hair, 0.55);                    // 眉
-            else if (p.y > 36) {                                            // 目(Steve と同じ 2px。外が白目、内が瞳)
-                if (ax > 3 && ax < 4) c = mix(C.eye, C.skinDark, 0.18);
-                else if (ax > 2 && ax < 3) c = C.pupil;
-                else c = mix(c, C.skinDark, 0.45);
-            } else if (p.y > 35) c = mix(c, C.hair, ax < 3 ? 0.55 : 0.30);  // 口髭
-            else c = mix(c, C.hair, 0.72 + 0.12 * vnoise(ax, p.y, p.z, 3)); // 顎髭
-        } else if (f === "south" || f === "up") {
-            c = mix(c, C.hair, 0.80);                                       // 後頭部は髪
-        } else {
-            c = mix(c, C.hair, p.y > 36 ? 0.62 : 0.30);                     // 側頭は髪と頬の境
-        }
-        return jit(faceShade(edge(c, q, 0.16), f), nz(p, 7));
-    },
+    // 裾。いちばん下に白い縁取り
+    hem: (f, p, q) => jit(form(p.y < 7 ? C.white : p.y > 9 ? C.leather : C.tunic, f, q), grain(p, 8)),
 
-    bronze: (f, p, q) => jit(faceShade(edge(bronzeBase(p), q, 0.34), f), nz(p, 8)),
-
-    /* 兜のドーム。上ほど明るく、ひさしの縁は暗く落とす。 */
-    helmet: (f, p, q) => {
-        let c = bronzeBase(p);
-        c = mix(c, C.bronzeLight, clamp((p.y - 39) / 6, 0, 1) * 0.30);
-        if (f === "down") c = mix(c, C.black, 0.50);
-        if (p.y < 40) c = mix(c, C.bronzeDark, 0.35);
-        return jit(faceShade(edge(c, q, 0.30), f), nz(p, 8));
-    },
-
-    /* 冠毛。前後(z)方向に房が並ぶので z を刻んで縞にする。 */
-    crest: (f, p, q) => {
-        const s = hash(Math.floor(p.z * 2), 3, Math.floor(p.x * 2));
-        let c = mix(C.crestDark, C.crest, 0.30 + 0.70 * s);
-        if (((Math.floor(p.z) % 2) + 2) % 2 === 0) c = mix(c, C.black, 0.22);
-        c = mix(c, C.black, clamp((46.5 - p.y) / 3, 0, 0.45));              // 根本は暗い
-        if (f === "up") c = mix(c, C.crest, 0.35);
-        return jit(edge(c, q, 0.18), nz(p, 10));
-    },
-
-    tunic: (f, p, q) => jit(faceShade(edge(clothBase(p, C.tunic, C.tunicDark), q, 0.20), f), nz(p, 9)),
-
-    /* 上衣の裾。下端に白の縁取りと青銅の飾り帯、いちばん下は房飾り。 */
-    tunicHem: (f, p, q) => {
-        let c = clothBase(p, C.tunic, C.tunicDark);
-        if (p.y < 14.2) {
-            c = (q.u % 2 === 0) ? mix(C.tunicDark, C.black, 0.35) : mix(c, C.tunicLight, 0.25);
-        } else if (p.y < 15.2) c = mix(C.white, C.tunicDark, 0.20);
-        else if (p.y < 16.2) c = mix(c, C.bronze, 0.55);
-        return jit(faceShade(edge(c, q, 0.18), f), nz(p, 9));
-    },
-
-    /*
-     * 鱗革の胸甲。3段 x 4列で鱗を敷き詰め、上端を光らせ下端に影を落とす。
-     * 段ごとに半列ずらして互い違いにするのは実物の綴じ方と同じ。
-     */
+    // 胸甲。鱗の段を2ドットごとに刻む
     cuirass: (f, p, q) => {
-        const rowH = 3, colW = 4;
-        const row = Math.floor((41 - p.y) / rowH);
-        const yy = ((41 - p.y) % rowH + rowH) % rowH;
-        const cu = ((q.u + ((((row % 2) + 2) % 2) ? colW / 2 : 0)) % colW + colW) % colW;
-        let c = mix(C.leather, C.leatherDark, 0.20 + 0.35 * vnoise(Math.abs(p.x), p.y, p.z, 4));
-        if (yy < 1) c = mix(c, C.leatherLight, 0.38);                       // 鱗の上端(光)
-        if (yy > rowH - 1.2) c = mix(c, C.black, 0.34);                     // 鱗の下端(影)
-        if (cu === 0) c = mix(c, C.black, 0.26);                            // 鱗の継ぎ目
-        if (yy > 1 && yy < 2 && cu === 2) c = mix(c, C.bronze, 0.70);       // 綴じの鋲
-        return jit(faceShade(edge(c, q, 0.24), f), nz(p, 8));
+        let c = form(C.bronze, f, q);
+        if (f !== "up" && Math.floor(p.y) % 3 === 0) c = mix(c, C.bronzeDark, 0.55);
+        return jit(c, grain(p, 8));
     },
 
-    /* 帯。縫い目の線と、正面中央の青銅の留め金。 */
-    belt: (f, p, q) => {
-        let c = mix(C.leather, C.leatherDark, 0.35 + 0.25 * vnoise(p.x, p.y, p.z, 3));
-        if (q.v === 0 || q.v === q.fh - 1) c = mix(c, C.leatherDark, 0.55);
-        if (q.u % 3 === 0 && q.v > 0 && q.v < q.fh - 1) c = mix(c, C.leatherLight, 0.30);
-        if (f === "north" && Math.abs(p.x) < 2.5 && p.y > 21.4 && p.y < 23.6) {
-            c = (Math.abs(p.x) < 1.5 && p.y > 22 && p.y < 23) ? mix(C.bronzeDark, C.black, 0.40) : bronzeBase(p);
+    // 顔。目だけを大きく描く
+    head: (f, p, q) => {
+        let c = form(C.skin, f, q);
+        const x = Math.abs(p.x);
+        if (f === "north" && p.y > 19 && p.y < 21) {
+            if (x > 1 && x < 2) c = C.eye;
+            else if (x > 2 && x < 3) c = C.pupil;
         }
-        return jit(faceShade(edge(c, q, 0.26), f), nz(p, 8));
+        if (f === "north" && p.y < 18) c = C.skinDark;
+        return jit(c, grain(p, 6));
     },
 
-    leather: (f, p, q) => {
-        let c = mix(C.leather, C.leatherDark, 0.28 + 0.30 * vnoise(Math.abs(p.x) + 2, p.y, p.z, 3));
-        if (q.u % 4 === 0) c = mix(c, C.leatherLight, 0.22);                // 巻き革の重なり
-        return jit(faceShade(edge(c, q, 0.28), f), nz(p, 9));
-    },
-
-    /* 槍の柄。木目 + 握りの革巻き + 青銅の補強帯。 */
-    wood: (f, p, q) => {
-        let c = mix(C.wood, C.woodDark, 0.25 + 0.45 * vnoise(Math.abs(p.x) * 3, p.y * 0.35, p.z * 3, 3));
-        if (p.y > 12 && p.y < 19) {
-            c = mix(C.leather, C.leatherDark, (((Math.floor(p.y) % 2) + 2) % 2) ? 0.55 : 0.15);
-        } else if (Math.abs(p.y - 20.5) < 1 || Math.abs(p.y - 10.5) < 1) {
-            c = bronzeBase(p);
-        }
-        return jit(faceShade(edge(c, q, 0.30), f), nz(p, 8));
-    },
-
-    /* 穂先。中央に稜線を通し、外側の刃を明るく研ぎ出す。 */
-    blade: (f, p, q) => {
-        let c = bronzeBase(p);
-        const ridge = Math.abs(p.x - 9.5);
-        c = mix(c, C.bronzeLight, clamp((1.6 - ridge) / 1.6, 0, 1) * 0.45);
-        c = mix(c, C.white, clamp((ridge - 2.2) / 1.5, 0, 1) * 0.35);
-        if (f === "north" || f === "south") c = mix(c, C.bronzeDark, 0.10);
-        return jit(faceShade(edge(c, q, 0.30), f), nz(p, 7));
-    },
-
-    /*
-     * 円盾。正面(north)は中心 (-9, 24) からの半径で塗り分け、外周に青銅の縁と鋲、
-     * 内側に戦車・飛行船と同じ赤白の国籍マークを描く。裏面は板を張った木地。
-     */
+    // 円盾。前面に国籍マーク、縁は青銅
     shield: (f, p, q) => {
-        const dx = p.x + 9, dy = p.y - 24;
-        const r = Math.hypot(dx, dy);
-        let c;
-        if (f === "north") {
-            if (r > 6.2) {
-                c = bronzeBase(p);
-                const a = Math.atan2(dy, dx);
-                if (Math.cos(a * 8) > 0.86) c = mix(c, C.bronzeLight, 0.55); // 縁の鋲
-                c = mix(c, C.bronzeDark, clamp((r - 7.5) / 2, 0, 0.5));
-            } else if (r > 5.2) c = mix(C.redDark, C.black, 0.20);
-            else if (r > 4.0) c = mix(C.red, C.redDark, 0.15);
-            else if (r > 2.8) c = mix(C.white, C.red, 0.10);
-            else c = C.red;
-            if (r <= 6.2) {
-                c = mix(c, C.woodDark, 0.10 * vnoise(Math.abs(p.x), p.y, 0, 3));
-                if (((Math.floor(p.x) % 5) + 5) % 5 === 0) c = mix(c, C.black, 0.14); // 板の継ぎ目
-            }
-        } else if (f === "south") {
-            c = mix(C.wood, C.woodDark, 0.35 + 0.35 * vnoise(p.x, p.y * 0.4, p.z, 3));
-            if (((Math.floor(p.x) % 5) + 5) % 5 === 0) c = mix(c, C.woodDark, 0.55);
-            c = mix(c, C.black, 0.20);
-        } else {
-            c = mix(bronzeBase(p), C.bronzeDark, 0.25);                     // 縁金
-        }
-        return jit(faceShade(edge(c, q, 0.26), f), nz(p, 8));
+        if (f !== "north") return jit(form(f === "south" ? C.wood : C.bronzeDark, f, q), grain(p, 6));
+        const r = Math.hypot(p.x - SHIELD.x, p.y - SHIELD.y);
+        return jit(r > 5.2 ? C.bronze : r > 3.9 ? C.red : r > 2.6 ? C.white : C.red, grain(p, 6));
     },
 };
 
 // flat 指定の面が参照する単色パッチ
 const SWATCH = {
-    skin: C.skinDark, head: C.skinDark, bronze: C.bronzeDark, helmet: C.bronzeDark,
-    crest: C.crestDark, tunic: C.tunicDark, tunicHem: C.tunicDark, cuirass: C.leatherDark,
-    belt: C.leatherDark, leather: C.leatherDark, wood: C.woodDark, blade: C.bronzeDark,
-    shield: C.woodDark,
+    skin: C.skinDark, leather: C.leather, bronze: C.bronzeDark, helmet: C.bronzeDark, wood: C.wood, crest: C.tunicDark,
+    blade: C.blade, tunic: C.tunicDark, hem: C.tunicDark, cuirass: C.bronzeDark, head: C.skinDark, shield: C.wood,
 };
 
 /* ============================ モデル定義 ============================ */
@@ -286,84 +125,65 @@ const cubes = [];
 function B(bone, x0, y0, z0, x1, y1, z1, mat, opts) {
     cubes.push(Object.assign({ bone, x0, y0, z0, x1, y1, z1, mat }, opts || {}));
 }
-function mirrorOpts(opts) {
+/**
+ * x>0 側の座標を渡すと、左右対称に2個置く。boneR は本人から見て右側。
+ * 💡 Bedrock は x 軸が左右逆なので、正面(-Z)を向いたモデルの右側は x<0 になる。
+ */
+function LR(boneR, boneL, x0, y0, z0, x1, y1, z1, mat, opts) {
+    B(boneL, x0, y0, z0, x1, y1, z1, mat, opts);
     const o = Object.assign({}, opts || {});
     // 左右で「内側/外側」が入れ替わるので、east/west の flat 指定も入れ替える
     if (o.flat) o.flat = o.flat.map((f) => (f === "east" ? "west" : f === "west" ? "east" : f));
-    return o;
+    B(boneR, -x1, y0, z0, -x0, y1, z1, mat, o);
 }
-/** 同じボーン内で x>0 側を左右対称に2個置く(胴に付く肩当てなど)。 */
-function BM(bone, x0, y0, z0, x1, y1, z1, mat, opts) {
-    B(bone, x0, y0, z0, x1, y1, z1, mat, opts);
-    B(bone, -x1, y0, z0, -x0, y1, z1, mat, mirrorOpts(opts));
-}
-/** 左右で別ボーンに分かれる部品(腕・脚)。x>0 側の座標を渡す。 */
-function LR(boneR, boneL, x0, y0, z0, x1, y1, z1, mat, opts) {
-    B(boneR, x0, y0, z0, x1, y1, z1, mat, opts);
-    B(boneL, -x1, y0, z0, -x0, y1, z1, mat, mirrorOpts(opts));
-}
-const D = ["down"];   // 接地面。どの角度からも見えない
+const BM = (bone, ...rest) => LR(bone, bone, ...rest);
+const D = ["down"];   // 接地面など、どの角度からも見えない面
 
-/* ---- 脚(x=1..6)。爪先が前(-Z)に出る草鞋、脛当ては前へ少し張り出す ---- */
-LR("leg_r", "leg_l", 1,  0, -5,  6,  2,  3, "leather", { flat: D });  // 草鞋
-LR("leg_r", "leg_l", 1,  2, -3,  6,  6,  3, "skin");                  // 足首
-LR("leg_r", "leg_l", 1,  6, -4,  6, 11,  3, "bronze");                // 脛当て
-LR("leg_r", "leg_l", 1, 11, -3,  6, 15,  3, "skin");                  // 腿
+/* ---- 脚。草鞋と脛当て ---- */
+LR("leg_r", "leg_l", 1, 0, -4, 5, 2, 3, "leather", { flat: D });
+LR("leg_r", "leg_l", 1, 2, -3, 5, 7, 2, "bronze", { flat: D });
 
-/* ---- 胴。裾 -> 腰 -> 帯 -> 胸甲 -> 首 の順に積む ---- */
-B("body", -8, 12, -5, 8, 19, 5, "tunicHem");
-B("body", -7, 19, -4, 7, 23, 4, "tunic");
-B("body", -8, 21, -5, 8, 24, 5, "belt");
-B("body", -7, 23, -4, 7, 31, 4, "cuirass");
-BM("body", 6, 27, -5, 10, 32, 5, "bronze");   // 肩当て
-B("body", -3, 30, -3, 3, 34, 3, "skin");      // 首
+/* ---- 胴 ---- */
+B("body", -6, 6, -4, 6, 11, 4, "hem");
+B("body", -5, 11, -3, 5, 17, 3, "cuirass", { flat: ["down", "up"] });
 
-/* ---- 頭と兜 ---- */
-B("head", -5, 33, -5, 5, 42, 4, "head");
-B("head", -6, 39, -6, 6, 44, 5, "helmet");          // 兜のドーム
-B("head", -5, 34,  4, 5, 40, 6, "helmet");          // 錣(後ろ首の垂れ)
-LR("head", "head", 4, 34, -6, 6, 39, 1, "helmet");  // 頬当て
-B("head", -1, 36, -7, 1, 41, -4, "helmet");         // 鼻当て
-B("head", -2, 43, -5, 2, 45, 4, "bronze");          // 冠毛の台座
-B("crest", -2, 45, -4, 2, 48, 3, "crest");          // 冠毛(前後に長い房)
-B("crest", -2, 48, -2, 2, 51, 1, "crest");          // 中央だけ高く盛り上げる
+/* ---- 頭と兜。目のまわりだけを空ける ---- */
+B("head", -5, 17, -5, 5, 23, 4, "head", { flat: ["up"] });
+B("head", -6, 22, -6, 6, 27, 5, "helmet");
+BM("head", 4, 17, -6, 6, 22, 5, "helmet");              // 頬当て
+B("head", -4, 17, 4, 4, 22, 5, "helmet");               // 首の後ろ
+B("head", -1, 18, -6, 1, 22, -5, "helmet");             // 鼻当て
+B("crest", -1, 27, -7, 1, 31, 6, "crest");              // 冠毛(前後に長い)
+B("crest", -1, 19, 5, 1, 27, 8, "crest");               // 後ろへ垂れる房
 
-/* ---- 腕(x=7..12)。袖 -> 前腕 -> 篭手 -> 拳 ---- */
-LR("arm_r", "arm_l", 7, 25, -3, 12, 31, 3, "tunic");
-LR("arm_r", "arm_l", 7, 20, -3, 12, 25, 3, "skin");
-LR("arm_r", "arm_l", 7, 16, -4, 13, 20, 4, "leather");   // 篭手(外側にだけ張り出す)
-LR("arm_r", "arm_l", 7, 13, -4, 12, 16, 3, "skin");      // 拳
+/* ---- 腕。拳は前へ出して、槍と盾を握る ---- */
+LR("arm_r", "arm_l", 5, 13, -3, 9, 18, 3, "tunic");
+LR("arm_r", "arm_l", 5, 9, -2, 9, 13, 2, "skin", { flat: ["up"] });
+LR("arm_r", "arm_l", 6, 9, -6, 10, 12, -2, "skin", { flat: ["south"] });
 
-/* ---- 槍(右手。石突きを地面に突いて立てている) ---- */
-B("spear",  8,  0, -6, 11,  2, -3, "bronze", { flat: D });  // 石突き
-B("spear",  8,  2, -6, 11, 34, -3, "wood");                 // 柄
-B("spear",  7, 34, -7, 12, 37, -2, "bronze");               // 袋部
-B("spear",  6, 37, -6, 13, 41, -3, "blade");                // 穂先(いちばん広い所)
-B("spear",  7, 41, -6, 12, 45, -3, "blade");
-B("spear",  8, 45, -5, 11, 48, -4, "blade");
-B("spear",  9, 48, -5, 10, 50, -4, "blade");
+/* ---- 槍(右手。石突きを地面に突いている) ---- */
+B("spear", -9, 0, -5, -7, 24, -3, "wood", { flat: D });
+B("spear", -10, 24, -5, -6, 28, -3, "blade");
+B("spear", -9, 28, -5, -7, 31, -3, "blade", { flat: D });
 
-/* ---- 円盾(左腕の前)。段を積んで丸みを出す ---- */
-B("shield", -13, 15,  -8,  -5, 18, -5, "shield");
-B("shield", -15, 18,  -8,  -3, 21, -5, "shield");
-B("shield", -16, 21,  -8,  -2, 27, -5, "shield");
-B("shield", -15, 27,  -8,  -3, 30, -5, "shield");
-B("shield", -13, 30,  -8,  -5, 33, -5, "shield");
-B("shield", -12, 21, -10,  -6, 27, -8, "bronze");           // 盾の臍(うず)
-B("shield", -11, 22,  -6,  -7, 26, -3, "leather");          // 握り
+/* ---- 円盾(左手の前) ---- */
+B("shield", 5, 5, -8, 13, 7, -6, "shield");
+B("shield", 3, 7, -8, 15, 15, -6, "shield");
+B("shield", 5, 15, -8, 13, 17, -6, "shield");
+B("shield", 8, 10, -9, 10, 12, -8, "bronze", { flat: ["south"] });
 
 /* ボーン階層 (name, parent, pivot)。アニメーションはこの軸で回す。 */
 const BONES = [
     ["root", null, [0, 0, 0]],
-    ["body", "root", [0, 15, 0]],
-    ["head", "body", [0, 33, 0]],
-    ["crest", "head", [0, 44, 0]],
-    ["arm_r", "body", [9, 31, 0]],
-    ["arm_l", "body", [-9, 31, 0]],
-    ["spear", "arm_r", [9, 15, -4]],
-    ["shield", "arm_l", [-9, 24, -6]],
-    ["leg_r", "root", [3, 15, 0]],
-    ["leg_l", "root", [-3, 15, 0]],
+    ["body", "root", [0, 7, 0]],
+    ["head", "body", [0, 17, 0]],
+    ["crest", "head", [0, 27, 0]],
+    ["arm_r", "body", [-7, 17, 0]],
+    ["arm_l", "body", [7, 17, 0]],
+    ["spear", "arm_r", [-8, 10, -4]],
+    ["shield", "arm_l", [9, 11, -6]],
+    ["leg_r", "root", [-3, 7, 0]],
+    ["leg_l", "root", [3, 7, 0]],
 ];
 
 /* ============================ 面の定義とUVパッキング ============================ */
@@ -532,9 +352,9 @@ const geo = {
             identifier: "geometry.civ.warrior",
             texture_width: TW,
             texture_height: TH,
-            visible_bounds_width: 3,
-            visible_bounds_height: 3.8,
-            visible_bounds_offset: [0, 1.7, 0],
+            visible_bounds_width: 4,
+            visible_bounds_height: 2.5,
+            visible_bounds_offset: [0, 1, 0],
         },
         bones,
     }],

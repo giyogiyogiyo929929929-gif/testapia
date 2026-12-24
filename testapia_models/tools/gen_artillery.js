@@ -3,37 +3,20 @@
  * gen_artillery.js -- civ:artillery(近代砲兵)のモデル一式ジェネレータ
  *
  * 生成物:
- *   models/entity/artillery.geo.json  ... 形状 + per-face UV
- *   textures/entity/artillery.png     ... 上記UVに合わせて手続き的に描いたアトラス
+ *   models/entity/artillery.geo.json   ... 形状 + per-face UV
+ *   textures/entity/artillery.png      ... 上記UVに合わせて手続き的に描いたアトラス
  *
- * 使い方:  node tools/gen_artillery.js      (このリソースパックのルートから)
+ * 使い方:  node tools/gen_artillery.js       (このリソースパックのルートから)
  *
- * 設計方針(gen_tank.js / gen_anti_air.js と同じ):
- *   - 形状はこのファイル内の cube 定義がソース。UV はここが正なので、
- *     形をいじったら必ず再生成すること。
- *   - UV は box UV ではなく per-face UV。面ごとに 1テクセル=1モデル単位。
- *   - 見えない面(接地面など)は flat 指定で単色パッチを共有する。
- *   - 塗りはモデル空間の座標を受け取る関数。左右対称(|x| 依存)か、
- *     車輪の中心からの距離のような「左右反転しても崩れない」模様だけを使う。
- *   - キューブは必ず整数座標(アトラスの矩形幅がテクセル数と一致する必要があるため)。
+ * 設計方針(gen_tank.js と同じ):
+ *   - マスの角寄りに立つ小さいモデル。縮小せずにそのままの大きさで作り、1テクセル =
+ *     Minecraft のブロックの1ドットに揃える。細かい部品やノイズは足さない。
+ *   - 見えない面は flat 指定。形をいじったら必ず再生成すること。
+ *   - 塗りはモデル空間の座標を受け取る関数。
  *
- * 座標系: 16単位 = 1ブロック。砲口は -Z 方向(scripts/unitModels.js の yawTowards が
- *   yaw=0 で -Z を向く前提)。y=0 が接地面(タイヤ・駐鋤(ちゅうじょ)・射撃ジャッキが着く)。
- *   前後は砲口制退器 z=-42 〜 駐鋤 z=38(80単位)でちょうど1マス(5ブロック)。
- *   左右は弾薬箱まで含めて x=-26〜26、全高は防盾の折り返しで y=43。
- *
- * 造形: 産業化の時代の開脚式(スプリットトレイル)牽引榴弾砲。ゴムタイヤ + 開いた2本の
- *   脚 + 防盾 + 砲口制退器付きの長砲身。大砲(gen_cannon.js。木の砲架に青銅砲身)から
- *   一目で世代が上がったと分かるよう、オリーブドラブの鋼と直線的な輪郭で作ってある。
- *
- * 💡 【砲身の俯仰と防盾の隙間】
- *   cradle(砲身)は mount(旋回架)の中で上下する。防盾は |x|>6 の左右2枚に分けてあり、
- *   中央 |x|<6 を空けてそこを砲身と駐退機が通る。防盾の上に横板を渡すと、仰角を付けた
- *   ときに駐退機が突き抜けるので渡していない。防盾を広げるときはこの隙間を潰さないこと。
- *
- * 💡 【脚(トレイル)は階段で開き角を作っている】
- *   ボーンの rotation で開くとプレビュー(tools/preview_model.js は回転を無視する)が
- *   嘘になるため、後ろへ行くほど外側へずれるキューブの階段で表現している。
+ * 座標系: 16単位 = 1ブロック。正面は -Z 方向、底面 y=0 が接地面。
+ *   全長 z=-21..20(約2.5ブロック)、幅 x=±13(約1.6ブロック)、防盾の上まで 1.25ブロック。
+ *   マスの中心の旗に当たらないよう、原点から 22 より遠くへ出さないこと。
  */
 
 const fs = require("fs");
@@ -43,29 +26,18 @@ const zlib = require("zlib");
 const RP = path.resolve(__dirname, "..");
 
 /* ============================ パレット ============================ */
-/* 💡 陸戦装備は戦車(gen_tank.js)・対空砲(gen_anti_air.js)と同じオリーブドラブ系。 */
 const C = {
-    olive:      [0x4C, 0x55, 0x3A],
-    oliveLight: [0x62, 0x6E, 0x4C],
-    oliveDark:  [0x34, 0x3C, 0x28],
-    steel:      [0x45, 0x49, 0x4C],
-    steelDark:  [0x25, 0x28, 0x2A],
-    steelLight: [0x6C, 0x72, 0x78],
-    gunmetal:   [0x33, 0x36, 0x39], // 砲身の焼き入れ色
-    heat:       [0x6E, 0x5C, 0x4C], // 砲口寄りの焼け
-    rubber:     [0x2B, 0x2B, 0x2D], // タイヤ
-    rubberLight:[0x45, 0x45, 0x48],
-    brass:      [0xB0, 0x8A, 0x44], // 薬莢
-    brassDark:  [0x76, 0x5B, 0x2B],
-    wood:       [0x77, 0x5C, 0x39], // 弾薬箱
-    woodDark:   [0x4F, 0x3C, 0x25],
-    canvas:     [0x7C, 0x6D, 0x4E], // 砲手席の帆布
-    canvasDark: [0x55, 0x4A, 0x36],
-    rust:       [0x6E, 0x46, 0x2B],
-    black:      [0x1F, 0x21, 0x23],
-    white:      [0xD6, 0xD0, 0xC2],
-    red:        [0xA8, 0x32, 0x26],
-    redDark:    [0x74, 0x20, 0x17],
+    green:      [0x66, 0x74, 0x42], // 車体(戦車の緑と共通)
+    greenDark:  [0x3F, 0x4A, 0x2A],
+    steel:      [0x5A, 0x60, 0x64],
+    steelDark:  [0x2E, 0x31, 0x34],
+    steelLight: [0x8C, 0x94, 0x9A],
+    gun:        [0x50, 0x59, 0x4C], // 砲身
+    rubber:     [0x2A, 0x2B, 0x2E],
+    rubberDark: [0x18, 0x19, 0x1B],
+    brass:      [0xD0, 0xA2, 0x4C],
+    red:        [0xB4, 0x34, 0x28], // 国籍マーク(ほかのユニットと共通)
+    white:      [0xE2, 0xDC, 0xCE],
 };
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -75,214 +47,70 @@ function hash(x, y, z) {
     const h = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453;
     return h - Math.floor(h);
 }
-const smooth = (t) => t * t * (3 - 2 * t);
-/** 格子サイズ s の値ノイズ。塗装のむら用。 */
-function vnoise(x, y, z, s) {
-    const fx = x / s, fy = y / s, fz = z / s;
-    const ix = Math.floor(fx), iy = Math.floor(fy), iz = Math.floor(fz);
-    const tx = smooth(fx - ix), ty = smooth(fy - iy), tz = smooth(fz - iz);
-    let v = 0;
-    for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) for (let k = 0; k < 2; k++) {
-        v += (i ? tx : 1 - tx) * (j ? ty : 1 - ty) * (k ? tz : 1 - tz) * hash(ix + i, iy + j, iz + k);
+const isSide = (f) => f === "east" || f === "west";
+const grain = (p, n) => (hash(p.x, p.y, p.z) - 0.5) * n;
+const WHITE = [255, 255, 255], BLACK = [0, 0, 0];
+
+/** 面の向きの明暗と、上の縁の明かり・下の縁の影。小さくても部品の境目が読めるようにする。 */
+function form(c, f, q) {
+    if (f === "up") {
+        c = mix(c, WHITE, 0.08);
+        if (q.u === 0 || q.v === 0 || q.u === q.fw - 1 || q.v === q.fh - 1) c = mix(c, WHITE, 0.10);
+        return c;
     }
-    return v;
-}
-const nz = (p, k) => (hash(p.x * 1.7, p.y * 2.3, p.z * 1.1) - 0.5) * k;
-/** 整数化した値の剰余(負数でも 0..m-1 に収める) */
-const mod = (v, m) => ((Math.round(v) % m) + m) % m;
-
-/** 面の外周を暗くしてパーツの輪郭を立たせる(細い面には掛けない)。 */
-function edge(c, q, amt) {
-    if (q.fw <= 2 || q.fh <= 2) return c;
-    if (q.u === 0 || q.v === 0 || q.u === q.fw - 1 || q.v === q.fh - 1) return mix(c, C.black, amt);
+    if (f === "down") return mix(c, BLACK, 0.40);
+    if (q.fh > 2 && q.v === 0) c = mix(c, WHITE, 0.14);
+    if (q.fh > 2 && q.v === q.fh - 1) c = mix(c, BLACK, 0.22);
     return c;
 }
-
-/** 面の向きによる明暗。上面は明るく、下面と背面は暗く。 */
-function faceShade(c, f) {
-    if (f === "up") return mix(c, C.white, 0.09);
-    if (f === "down") return mix(c, C.black, 0.38);
-    if (f === "south") return mix(c, C.black, 0.12);
-    return c;
-}
-
-/* 面に沿った「横方向」の座標。溶接線・鋲列を面をまたいで繋げるのに使う。 */
-function alongOf(p, f) {
-    return (f === "east" || f === "west") ? p.z : p.x;
-}
-
-/* 泥はね。地面に近いほど濃い。 */
-function splash(c, p) {
-    const t = clamp((10 - p.y) / 10, 0, 1);
-    if (t <= 0) return c;
-    const n = vnoise(p.x * 1.6, p.y * 3.0, p.z * 1.6, 4);
-    if (n > 0.58) return mix(c, C.woodDark, (n - 0.58) * 1.4 * t);
-    return c;
-}
-
-/** オリーブドラブの下地に鋲列・溶接線・塗装の剥がれを重ねる。 */
-function oliveBase(p, f) {
-    let c = mix(C.olive, C.oliveDark, 0.15 + 0.35 * vnoise(p.x * 0.9, p.y * 0.7, p.z * 0.8, 12));
-    const along = Math.round(Math.abs(alongOf(p, f)));
-    if (mod(p.y, 7) === 0 && mod(along, 4) === 0) c = mix(c, C.steelLight, 0.28);   // 鋲
-    if (mod(p.y, 7) === 4) c = mix(c, C.oliveDark, 0.18);                           // 溶接線
-    if (hash(p.x * 2.3, p.y * 1.7, p.z * 3.1) > 0.988) c = mix(c, C.steelLight, 0.35);
-    return c;
-}
-
-/* ============================ 車輪の寸法 ============================ */
-/* 💡 tire マテリアルがここを参照して「中心からの距離」で塗り分ける。
-      車輪のキューブ位置を動かすときはこの3つも合わせること。 */
-const WCY = 14, WCZ = 6, WR = 14;
-const wheelR = (p) => Math.hypot(p.y - WCY, p.z - WCZ);
+/** 単色の素材。縁の明暗とごく弱い粒だけを付ける。 */
+const plain = (color, n = 8) => (f, p, q) => jit(form(color, f, q), grain(p, n));
 
 /* ============================ マテリアル ============================ */
 /* (face, p={x,y,z}(モデル空間), q={u,v,fw,fh,cube}) -> [r,g,b] */
+const WY = 7, WZ = 4;   // 車輪の中心
 
 const MAT = {
-    /* 砲架・脚・車軸箱の装甲鋼。 */
-    armor: (f, p, q) => {
-        let c = oliveBase(p, f);
-        if (f === "up") c = mix(c, C.oliveLight, 0.12);
-        c = splash(c, p);
-        return jit(faceShade(edge(c, q, 0.24), f), nz(p, 8));
+    armor: plain(C.green),
+    steel: plain(C.steel, 6),
+    gun: (f, p, q) => jit(f === "up" ? mix(C.gun, WHITE, 0.16) : form(C.gun, f, q), grain(p, 6)),
+
+    // ゴムタイヤ。側面に鉄のホイール、接地面に溝
+    tire: (f, p, q) => {
+        if (!isSide(f)) return jit(Math.floor(p.y + p.z + 40) % 2 ? C.rubberDark : C.rubber, grain(p, 5));
+        const r = Math.hypot(p.z - WZ, p.y - WY);
+        return jit(r > 5 ? C.rubber : r > 4 ? C.rubberDark : form(C.green, f, { ...q, v: 1, fh: 3 }), grain(p, 6));
     },
 
-    /*
-     * 防盾。上端に白い識別帯、左右の板それぞれの中央に赤白の国籍マークを描く。
-     * 💡 マークは |x| と板の中心からの距離だけで決めているので、面の UV が
-     *    左右反転しても位置がずれない(README「触るときの注意」参照)。
-     */
+    // 防盾。前面の左右に国籍マーク
     shield: (f, p, q) => {
-        let c = oliveBase(p, f);
-        if (f === "north" && Math.abs(p.x) > 6) {
-            const r = Math.hypot(Math.abs(p.x) - 14, p.y - 28);
-            if (r < 5.2) {
-                if (r > 4.2) c = mix(c, C.black, 0.35);
-                else if (r > 3.0) c = mix(C.redDark, C.black, 0.15);
-                else if (r > 1.9) c = mix(C.white, C.red, 0.12);
-                else c = C.red;
-            }
+        let c = form(C.green, f, q);
+        if (f === "north") {
+            const r = Math.hypot(Math.abs(p.x) - 8, p.y - 14);
+            if (r < 1.2) c = C.red;
+            else if (r < 2.2) c = C.white;
+            else if (r < 3.1) c = C.red;
         }
-        if (p.y > 38) c = mix(c, C.white, 0.22);                // 上端の識別帯
-        else if (Math.round(p.y) === 38) c = mix(c, C.black, 0.30);
-        if (f === "north") c = mix(c, C.steelLight, 0.08);      // 正面は擦れて明るい
-        c = splash(c, p);
-        return jit(faceShade(edge(c, q, 0.26), f), nz(p, 8));
+        return jit(c, grain(p, 8));
     },
 
-    /* 駐退復座機・旋回台・脚の金具などの鋼材。 */
-    steel: (f, p, q) => {
-        let c = mix(C.steel, C.steelDark, 0.25 + 0.30 * vnoise(p.x, p.y, p.z, 5));
-        if (mod(alongOf(p, f), 4) === 0) c = mix(c, C.steelLight, 0.18);
-        if (hash(p.x * 1.9, p.y * 2.7, p.z * 1.1) > 0.99) c = mix(c, C.rust, 0.45);
-        c = splash(c, p);
-        return jit(faceShade(edge(c, q, 0.30), f), nz(p, 9));
-    },
-
-    /*
-     * 砲身。放熱の輪が入り、砲口へ行くほど焼けて色が変わる。
-     * 砲口側の面は砲口制退器に塞がれるので、丸い砲腔は brake 側で描く。
-     */
-    gun: (f, p, q) => {
-        const t = clamp((-p.z - 10) / 26, 0, 1);
-        let c = mix(C.gunmetal, C.steel, 0.25 + 0.30 * vnoise(p.x, p.y, p.z, 6));
-        if (mod(p.z, 6) === 0) c = mix(c, C.steelDark, 0.28);
-        else if (mod(p.z, 6) === 1) c = mix(c, C.steelLight, 0.14);
-        c = mix(c, C.heat, t * 0.40);
-        if (f === "up") c = mix(c, C.steelLight, 0.10);
-        return jit(faceShade(edge(c, q, 0.28), f), nz(p, 8));
-    },
-
-    /*
-     * 砲口制退器。北面に同心の環と暗い砲腔を描き、側面には発射ガスを逃がす溝を刻む。
-     */
+    // 砲口制退器。前面に丸い穴、横に排気の切れ込み
     brake: (f, p, q) => {
         if (f === "north") {
-            const cu = q.fw / 2 - 0.5, cv = q.fh / 2 - 0.5;
-            const rr = Math.min(cu, cv);
-            const r = Math.hypot(q.u - cu, q.v - cv);
-            if (r > rr - 0.4) return jit(mix(C.gunmetal, C.steelDark, 0.35), -4);
-            if (r > rr - 2.2) return jit(mix(C.steelLight, C.steel, 0.30), 3);   // 砲口の環
-            return jit(mix(C.black, C.steelDark, 0.20), (hash(p.x, p.y, p.z) - 0.5) * 6);
+            const r = Math.hypot(p.x, p.y - 16);
+            return jit(r < 2.2 ? BLACK : r < 3 ? C.steelLight : C.steelDark, grain(p, 5));
         }
-        let c = mix(C.gunmetal, C.steelDark, 0.20 + 0.30 * vnoise(p.x, p.y, p.z, 4));
-        if (mod(p.z, 3) === 0) c = mix(c, C.black, 0.55);                       // 排気の溝
-        else if (mod(p.z, 3) === 1) c = mix(c, C.steelLight, 0.20);
-        c = mix(c, C.heat, 0.25);
-        return jit(faceShade(edge(c, q, 0.26), f), nz(p, 8));
+        if (isSide(f) && q.v > 1 && q.v < q.fh - 2 && q.u > 0 && q.u < q.fw - 1) return jit(BLACK, 8);
+        return jit(form(C.steelDark, f, q), grain(p, 6));
     },
 
-    /*
-     * 車輪。外周はゴムタイヤ(斜めのラグ)、内側は鋼のホイールディスク(6つの軽め穴とハブ)。
-     * 💡 軽め穴は 60度おき=左右反転しても同じ配置になるので、左右の車輪で崩れない。
-     */
-    tire: (f, p, q) => {
-        const r = wheelR(p);
-        const side = f === "east" || f === "west";
-        if (!side || r > 9.5) {
-            let c = mix(C.rubber, C.rubberLight, 0.18 + 0.30 * vnoise(p.x, p.y * 1.4, p.z * 1.4, 3));
-            const ang = Math.atan2(p.y - WCY, p.z - WCZ) * (18 / Math.PI);
-            if (mod(ang, 2) === 0) c = mix(c, C.rubberLight, 0.30);            // トレッドのラグ
-            if (side && r < 11) c = mix(c, C.black, 0.30);                     // タイヤの内輪
-            c = splash(c, p);
-            return jit(faceShade(edge(c, q, 0.20), f), nz(p, 6));
-        }
-        let c = mix(C.olive, C.oliveDark, 0.30 + 0.30 * vnoise(p.x, p.y, p.z, 6));
-        const ang = Math.atan2(p.y - WCY, p.z - WCZ);
-        const hx = Math.cos(Math.round(ang / (Math.PI / 3)) * (Math.PI / 3)) * 6;
-        const hy = Math.sin(Math.round(ang / (Math.PI / 3)) * (Math.PI / 3)) * 6;
-        if (Math.hypot(p.z - WCZ - hx, p.y - WCY - hy) < 2.4) c = mix(C.black, C.steelDark, 0.35); // 軽め穴
-        if (r < 3.2) c = mix(C.steel, C.steelDark, 0.30);                      // ハブ
-        if (r > 8.6) c = mix(c, C.steelDark, 0.35);                            // リムの縁
-        c = splash(c, p);
-        return jit(edge(c, q, 0.22), nz(p, 7));
-    },
-
-    /* 弾薬箱(木箱)。板目・帯金・ステンシル。 */
-    crate: (f, p, q) => {
-        let c = mix(C.wood, C.woodDark, 0.20 + 0.45 * vnoise(p.x * 2.2, p.y, p.z * 0.6, 5));
-        const along = alongOf(p, f);
-        if (f === "up") {
-            if (mod(p.z, 4) === 0) c = mix(c, C.woodDark, 0.45);
-            if (mod(p.x, 9) === 0) c = mix(c, C.steelDark, 0.35);
-        } else if (f !== "down") {
-            if (mod(p.y, 4) === 0) c = mix(c, C.woodDark, 0.45);
-            if (mod(along, 9) === 0) c = mix(c, C.steelDark, 0.35);
-            else if (mod(p.y, 4) === 2 && mod(along, 9) > 2 && mod(along, 9) < 7) c = mix(c, C.white, 0.28);
-        }
-        c = splash(c, p);
-        return jit(faceShade(edge(c, q, 0.28), f), nz(p, 9));
-    },
-
-    /* 立てて並べた砲弾(真鍮の薬莢に炸薬部の色帯)。 */
-    shell: (f, p, q) => {
-        if (f === "up") {
-            const cu = q.fw / 2 - 0.5, cv = q.fh / 2 - 0.5;
-            const r = Math.hypot(q.u - cu, q.v - cv) / Math.max(1, Math.min(cu, cv));
-            return jit(mix(C.brass, C.brassDark, clamp(r, 0, 1) * 0.8), 3);
-        }
-        let c = mix(C.brass, C.brassDark, 0.25 + 0.40 * vnoise(p.x, p.y * 0.6, p.z, 4));
-        if (p.y > 9) c = mix(C.olive, C.oliveDark, 0.30);                      // 弾頭
-        else if (Math.round(p.y) === 9) c = mix(c, C.red, 0.45);               // 弾帯の色標
-        else if (mod(p.y, 6) === 0) c = mix(c, C.brassDark, 0.45);
-        return jit(faceShade(edge(c, q, 0.26), f), nz(p, 8));
-    },
-
-    /* 砲手の座席(鋼の枠に帆布)。 */
-    seat: (f, p, q) => {
-        let c = mix(C.canvas, C.canvasDark, 0.25 + 0.35 * vnoise(p.x * 2, p.y, p.z * 2, 4));
-        if (mod(p.y, 3) === 0) c = mix(c, C.canvasDark, 0.35);                 // 縫い目
-        if (f === "down") c = mix(C.steel, C.steelDark, 0.35);                 // 枠
-        return jit(faceShade(edge(c, q, 0.28), f), nz(p, 8));
-    },
+    // 立てた砲弾。真鍮の薬莢と赤い弾頭
+    shell: (f, p, q) => jit(form(p.y > 7 ? C.red : p.y > 6 ? C.steelDark : C.brass, f, q), grain(p, 7)),
 };
 
-// flat 指定の面が参照する単色パッチ(接地面など、絶対に見えない面)
+// flat 指定の面が参照する単色パッチ
 const SWATCH = {
-    armor: C.oliveDark, shield: C.oliveDark, steel: C.steelDark, gun: C.steelDark,
-    brake: C.steelDark, tire: C.black, crate: C.woodDark, shell: C.brassDark,
-    seat: C.canvasDark,
+    armor: C.greenDark, steel: C.steelDark, gun: C.steelDark, tire: C.rubberDark, shield: C.greenDark, brake: C.steelDark, shell: C.steelDark,
 };
 
 /* ============================ モデル定義 ============================ */
@@ -291,104 +119,62 @@ const cubes = [];
 function B(bone, x0, y0, z0, x1, y1, z1, mat, opts) {
     cubes.push(Object.assign({ bone, x0, y0, z0, x1, y1, z1, mat }, opts || {}));
 }
-function mirrorOpts(opts) {
+/**
+ * x>0 側の座標を渡すと、左右対称に2個置く。boneR は本人から見て右側。
+ * 💡 Bedrock は x 軸が左右逆なので、正面(-Z)を向いたモデルの右側は x<0 になる。
+ */
+function LR(boneR, boneL, x0, y0, z0, x1, y1, z1, mat, opts) {
+    B(boneL, x0, y0, z0, x1, y1, z1, mat, opts);
     const o = Object.assign({}, opts || {});
     // 左右で「内側/外側」が入れ替わるので、east/west の flat 指定も入れ替える
     if (o.flat) o.flat = o.flat.map((f) => (f === "east" ? "west" : f === "west" ? "east" : f));
-    return o;
+    B(boneR, -x1, y0, z0, -x0, y1, z1, mat, o);
 }
-/** 同じボーン内で x>0 側を左右対称に2個置く。 */
-function BM(bone, x0, y0, z0, x1, y1, z1, mat, opts) {
-    B(bone, x0, y0, z0, x1, y1, z1, mat, opts);
-    B(bone, -x1, y0, z0, -x0, y1, z1, mat, mirrorOpts(opts));
+const BM = (bone, ...rest) => LR(bone, bone, ...rest);
+const D = ["down"];   // 接地面など、どの角度からも見えない面
+
+/* ---- 車輪。z で切った縦の帯を並べて丸くする(帯どうしは重ねない) ---- */
+for (const [z0, z1, r] of [[-3, 3, 7], [3, 5, 6], [-5, -3, 6], [5, 7, 4], [-7, -5, 4]]) {
+    LR("wheel_r", "wheel_l", 8, WY - r, WZ + z0, 12, WY + r, WZ + z1, "tire", { flat: ["west"] });
 }
-/** 左右で別ボーンに分かれる部品(車輪)。x>0 側の座標を渡す。 */
-function LR(boneR, boneL, x0, y0, z0, x1, y1, z1, mat, opts) {
-    B(boneR, x0, y0, z0, x1, y1, z1, mat, opts);
-    B(boneL, -x1, y0, z0, -x0, y1, z1, mat, mirrorOpts(opts));
-}
-const D = ["down"];   // 接地面。どの角度からも見えない
+LR("wheel_r", "wheel_l", 12, WY - 2, WZ - 2, 13, WY + 2, WZ + 2, "steel", { flat: ["west"] });
 
-/*
- * ---- 車輪(中身の詰まった円板。z で切った縦帯を並べて丸くする) ----
- * 💡 帯どうしは z の面で接するだけで面積が重ならないので、同じ x 幅でも側面が二重にならない。
- *    [dz0, dz1, 半径](dz は車輪中心 WCZ からの相対)
- */
-const WHEEL_BANDS = [
-    [-4, 4, 14],
-    [4, 9, 12], [-9, -4, 12],
-    [9, 14, 8], [-14, -9, 8],
-];
-for (const [dz0, dz1, ro] of WHEEL_BANDS) {
-    LR("wheel_r", "wheel_l", 15, WCY - ro, WCZ + dz0, 20, WCY + ro, WCZ + dz1, "tire", { flat: dz0 === -4 ? D : [] });
-}
-LR("wheel_r", "wheel_l", 20, WCY - 4, WCZ - 4, 22, WCY + 4, WCZ + 4, "steel");   // ハブキャップ
+/* ---- 車軸箱と、後ろへ開いた2本の脚 ---- */
+B("carriage", -8, 5, 0, 8, 10, 7, "armor", { flat: ["east", "west"] });
+BM("carriage", 3, 4, 7, 7, 8, 13, "armor", { flat: ["north"] });
+BM("carriage", 5, 2, 13, 9, 6, 18, "armor");
+BM("carriage", 5, 0, 18, 10, 6, 20, "steel", { flat: D });
 
-/* ---- 車軸箱と旋回台 ---- */
-B("carriage", -15, 8, -9, 15, 18, 7, "armor");
-B("carriage", -12, 17, -8, 12, 20, 6, "steel");
-/* 射撃ジャッキ(発砲時に車軸の下を地面に着けて安定させる) */
-B("carriage", -6, 0, -6, 6, 10, 6, "steel", { flat: D });
+/* ---- 旋回架と防盾(mount ボーン)。中央の |x|<4 は砲身が通るので空ける ---- */
+B("mount", -6, 10, -4, 6, 12, 6, "steel", { flat: D });
+BM("mount", 4, 12, -4, 6, 19, 4, "armor", { flat: ["down", "north"] });
+BM("mount", 4, 8, -6, 12, 20, -4, "shield");
+B("mount", -4, 8, -6, 4, 12, -4, "shield", { flat: ["east", "west"] });
 
-/*
- * ---- 開いた脚(スプリットトレイル) ----
- * 後ろへ行くほど外側へずれる階段。段どうしは z の面で背中合わせに接するだけにしてある。
- */
-BM("carriage", 6, 6, 7, 12, 15, 17, "armor");
-BM("carriage", 9, 4, 17, 15, 11, 25, "armor");
-BM("carriage", 12, 2, 25, 18, 8, 32, "armor");
-BM("carriage", 14, 0, 32, 21, 6, 38, "armor", { flat: D });   // 駐鋤(地面に食い込む鋤)
-BM("carriage", 16, 6, 34, 19, 13, 37, "steel");               // 脚を担ぐ握り
+/* ---- 砲身(cradle ボーン。耳軸 (0,16,-1) を軸に俯仰する) ---- */
+B("cradle", -4, 12, -5, 4, 20, 7, "steel");
+B("cradle", -3, 13, -17, 3, 19, -5, "gun", { flat: ["north", "south"] });
+B("cradle", -4, 12, -21, 4, 20, -17, "brake");
+B("cradle", -2, 19, -14, 2, 22, 3, "gun", { flat: D });
 
-/* ---- 砲手の座席(右側。車輪に触れないよう x=15 で止める) ---- */
-B("carriage", 9, 14, 2, 15, 17, 10, "seat");
-B("carriage", 10, 17, 8, 14, 23, 10, "seat");
-
-/*
- * ---- 旋回架(mount ボーン。yaw で旋回する) ----
- * 防盾は |x|>6 の左右2枚 + 中央下段。中央上側は砲身と駐退機が通るので空けてある。
- */
-BM("mount", 6, 20, -10, 12, 34, 8, "armor");                  // 耳軸を抱える頬板
-B("mount", -6, 20, -10, 6, 26, 8, "armor");                   // 頬板をつなぐ底板
-BM("mount", 6, 16, -14, 22, 40, -11, "shield");               // 防盾(左右)
-B("mount", -6, 16, -14, 6, 27, -11, "shield");                // 防盾(中央下段)
-BM("mount", 6, 40, -14, 22, 43, -10, "shield");               // 上端の折り返し
-BM("mount", 20, 16, -11, 22, 40, -4, "shield");               // 側面の折り返し
-B("mount", -14, 24, -4, -10, 32, 4, "steel");                 // 俯仰ハンドル(左寄せ)
-B("mount", 10, 24, -4, 14, 32, 4, "steel");                   // 旋回ハンドル(右)
-
-/*
- * ---- 砲身と駐退機(cradle ボーン。耳軸 (0,32,-6) を軸に俯仰する) ----
- * 💡 静止仰角は BONES の rotation で与えている(負 = 砲口(-Z)側が上を向く)。
- *    後座部(尾栓)が下がりすぎると mount の底板を突き抜けるので、角度を強めるときは
- *    尾栓後端 z=12 の沈み込み (18 * sin角) が 5 単位を超えないか確かめること。
- */
-B("cradle", -7, 25, -8, 7, 39, 12, "steel");                  // 尾栓・閉鎖機
-B("cradle", -5, 27, -36, 5, 37, -8, "gun");                   // 砲身
-B("cradle", -7, 25, -42, 7, 39, -36, "brake");                // 砲口制退器
-BM("cradle", 2, 37, -30, 6, 42, -4, "steel");                 // 駐退復座機(砲身の上)
-BM("cradle", 6, 28, -10, 10, 34, -2, "steel");                // 耳軸(頬板に載る)
-B("cradle", -4, 21, -4, 4, 25, 8, "steel");                   // 揺架の下の緩衝器
-
-/* ---- 弾薬(左脚の外側。箱と立てた砲弾) ---- */
-B("stow", -26, 0, 18, -16, 8, 30, "crate", { flat: D });
-B("stow", -24, 8, 20, -18, 13, 28, "crate");
-B("stow", -13, 0, 20, -9, 12, 24, "shell", { flat: D });
-B("stow", -13, 0, 25, -9, 12, 29, "shell", { flat: D });
+/* ---- 脚のあいだに立てた砲弾 ---- */
+B("stow", -4, 0, 13, -1, 10, 16, "shell", { flat: D });
+B("stow", 1, 0, 13, 4, 10, 16, "shell", { flat: D });
 
 /*
  * ボーン階層 (name, parent, pivot[, rotation])。
- * 💡 cradle の rotation で仰角を付けている(負 = 砲口(-Z)側が上を向く。gen_anti_air.js と同じ)。
- *    animations/artillery.animation.json の照準はこの静止姿勢に加算される。
+ * 💡 cradle の rotation で仰角を付けている(負 = 砲口(-Z)側が上を向く)。
+ *    animations/artillery.animation.json の動きはこの静止姿勢に加算される。mount は
+ *    大きく振ると防盾の端が車輪に当たるので、±6度までにする。
  */
 const BONES = [
     ["root", null, [0, 0, 0]],
     ["carriage", "root", [0, 0, 0]],
-    ["wheel_r", "carriage", [17, WCY, WCZ]],
-    ["wheel_l", "carriage", [-17, WCY, WCZ]],
+    ["wheel_r", "carriage", [-10, WY, WZ]],
+    ["wheel_l", "carriage", [10, WY, WZ]],
     ["stow", "carriage", [0, 0, 0]],
-    ["mount", "carriage", [0, 20, 0]],
-    ["cradle", "mount", [0, 32, -6], [-10, 0, 0]],
+    ["mount", "carriage", [0, 10, 0]],
+    ["cradle", "mount", [0, 16, -1], [-12, 0, 0]],
 ];
 
 /* ============================ 面の定義とUVパッキング ============================ */
@@ -558,9 +344,9 @@ const geo = {
             identifier: "geometry.civ.artillery",
             texture_width: TW,
             texture_height: TH,
-            visible_bounds_width: 5,
-            visible_bounds_height: 3.5,
-            visible_bounds_offset: [0, 1.4, 0],
+            visible_bounds_width: 4,
+            visible_bounds_height: 2.5,
+            visible_bounds_offset: [0, 1, 0],
         },
         bones,
     }],
