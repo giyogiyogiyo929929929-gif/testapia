@@ -1,7 +1,7 @@
 // turns.js
 import { world, system, BlockPermutation } from "@minecraft/server";
 import { getTurnState, setTurnState, resetAll, getTiles, setTiles, getMapConfig, getStateVersion, getMatchSettings, broadcast, releaseWonder } from "./state.js";
-import { PRODUCTION_DEFS, tickProduction, releaseCityCompletedWonders, loseSpaceProgram, getSpaceTurnsLeft, getHousingTips } from "./production.js";
+import { PRODUCTION_DEFS, tickProduction, releaseCityCompletedWonders, loseSpaceProgram, getSpaceStage, getSpaceTurnsLeft, getHousingTips } from "./production.js";
 import { grantProgressPoints, resetProgress, hasCompletedProgress, addGreatPersonPoints, getProgressState } from "./progression.js";
 import { resetDiplomacy, getRelation, isAtWar } from "./diplomacy.js";
 import { CITY_MAX_HP, CITY_HP_REGEN_PER_TURN } from "./combat.js";
@@ -615,12 +615,15 @@ function awardVictoryPoints(civIds){for(const id of civIds){const h=getCivStorag
 //    isAllied判定を再利用できるようexportしている。
 export function isAlliedOrSameCiv(a,b){if(!a||!b)return false;if(a===b)return true;const h=getCivStorageHandle(a);return!!h&&getRelation(h,b)==="alliance";}
 function areAllMutuallyAllied(ids){for(let i=0;i<ids.length;i++){const h=getCivStorageHandle(ids[i]);if(!h)return false;for(let j=0;j<ids.length;j++)if(i!==j&&getRelation(h,ids[j])!=="alliance")return false;}return true;}
-function checkReligiousVictory(aliveIds,tiles){const by={};for(const id of aliveIds)by[id]=[];for(const key in tiles){const t=tiles[key];if(t.city&&by[t.ownerId])by[t.ownerId].push({key,tile:t});}const religions={};for(const id of aliveIds)religions[id]=getNationalDominantReligion(by[id]);for(const id of aliveIds){const h=getCivStorageHandle(id);if(h&&hasFoundedReligion(h)&&aliveIds.every(x=>religions[x]===id))return id;}return null;}
+/** 都市を持つ国それぞれの、国家主流宗教(§11)。 */
+function getNationalReligions(aliveIds,tiles){const by={};for(const id of aliveIds)by[id]=[];for(const key in tiles){const t=tiles[key];if(t.city&&by[t.ownerId])by[t.ownerId].push({key,tile:t});}return Object.fromEntries(aliveIds.map(id=>[id,getNationalDominantReligion(by[id])]));}
+function checkReligiousVictory(aliveIds,tiles){const religions=getNationalReligions(aliveIds,tiles);for(const id of aliveIds){const h=getCivStorageHandle(id);if(h&&hasFoundedReligion(h)&&aliveIds.every(x=>religions[x]===id))return id;}return null;}
 
 // 💡 宗教勝利が成立し始めるターン(§16)。都市が1つずつしか無い序盤に、布教1回で決着するのを防ぐ。
 const RELIGIOUS_VICTORY_MIN_TURN = 50;
 const RELIGIOUS_VICTORY_HOLD_TURNS = 10; // 条件を満たしてから勝つまでに保つターン数。他国が防ぐ時間になる(§16)
 const TURN_LIMIT_NOTICE_TURNS = 10; // 残りがこのターン数になったら全員へ知らせる(§16)
+const ALLIANCE_VICTORY_MIN_CIVS = 4; // 同盟勝利がある試合の、最初の参加国の数(§16)
 const SCORE_PER_CITY = 5;
 const SCORE_PER_POPULATION = 2;
 const SCORE_PER_PROGRESS = 3; // 取得した技術・社会制度1つあたり
@@ -651,7 +654,7 @@ function recordProgressCount(civId) {
 
 /**
  * 都市を持つ参加国の得点(§16)を高い順に返す。同点の国は同じ順位になる。
- * @returns {{ id: string, name: string, score: number, rank: number }[]}
+ * @returns {{ id: string, name: string, score: number, rank: number, cityPoints: number, populationPoints: number, progressPoints: number }[]} 〜Points は得点の内訳
  */
 export function getCivScores(tiles = getTiles()) {
     const byId = new Map();
@@ -667,8 +670,9 @@ export function getCivScores(tiles = getTiles()) {
     for (const id of getTurnState().playerOrder ?? []) {
         const c = byId.get(id);
         if (!c) continue;
-        const score = c.cities * SCORE_PER_CITY + c.population * SCORE_PER_POPULATION + getProgressCount(id) * SCORE_PER_PROGRESS;
-        scores.push({ id, name: resolveCivName(id) ?? c.ownerName ?? tr("不明な国家", "Unknown civ"), score, rank: 1 });
+        const cityPoints = c.cities * SCORE_PER_CITY, populationPoints = c.population * SCORE_PER_POPULATION, progressPoints = getProgressCount(id) * SCORE_PER_PROGRESS;
+        const score = cityPoints + populationPoints + progressPoints;
+        scores.push({ id, name: resolveCivName(id) ?? c.ownerName ?? tr("不明な国家", "Unknown civ"), score, rank: 1, cityPoints, populationPoints, progressPoints });
     }
     scores.sort((a, b) => b.score - a.score);
     for (const s of scores) s.rank = 1 + scores.filter(o => o.score > s.score).length;
@@ -716,6 +720,11 @@ function formatTurnCount(turnNumber) {
     return limit ? `${turnNumber}/${limit}` : `${turnNumber}`;
 }
 
+/** since ターン目に条件を満たした国が、そのまま保てば宗教勝利になるターン(§16)。 */
+function getReligiousWinTurn(since) {
+    return Math.max(since + RELIGIOUS_VICTORY_HOLD_TURNS, RELIGIOUS_VICTORY_MIN_TURN);
+}
+
 /**
  * 宗教勝利(§16)が今成立したかを返す(成立した国家のID、無ければnull)。条件を満たした国を
  * ターン状態(religiousHold)に記録し、満たしたときと崩れたときに全員へ知らせる。
@@ -732,11 +741,11 @@ function updateReligiousHold(aliveIds, tiles) {
     if (hold?.id !== holderId) {
         turn.religiousHold = { id: holderId, since: turn.turnNumber };
         setTurnState(turn);
-        const winTurn = Math.max(turn.turnNumber + RELIGIOUS_VICTORY_HOLD_TURNS, RELIGIOUS_VICTORY_MIN_TURN);
+        const winTurn = getReligiousWinTurn(turn.turnNumber);
         broadcastLocalized(tr(`§d[Religion] 【${nameOf(holderId)}】の宗教が全ての国に広まりました！ このまま${winTurn}ターン目まで保つと宗教勝利です。`, `§d[Religion] [${nameOf(holderId)}]'s religion has spread to every civ! If it holds until turn ${winTurn}, they win a Religious victory.`));
         return null;
     }
-    return turn.turnNumber >= RELIGIOUS_VICTORY_MIN_TURN && turn.turnNumber - hold.since >= RELIGIOUS_VICTORY_HOLD_TURNS ? holderId : null;
+    return turn.turnNumber >= getReligiousWinTurn(hold.since) ? holderId : null;
 }
 
 /** 宇宙船が到着した国(§16の科学勝利)。複数あれば、先に打ち上げた国(同じターンなら手番が早い国)。無ければnull。 */
@@ -765,7 +774,41 @@ function announceSpaceArrivals(previousTurn) {
     }
 }
 
-export function checkAndAnnounceVictory(tiles){const turn=getTurnState();if(!turn.started||!Array.isArray(turn.playerOrder)||turn.playerOrder.length<2)return false;const allTiles=tiles??getTiles(),aliveIds=getAliveCivIds(turn,allTiles);if(!aliveIds.length)return false;if(turn.playerOrder.some(id=>!turn.foundedCapitals?.[id]&&!aliveIds.includes(id)&&!hasEverFoundedCapital(id)))return false;if(aliveIds.length===1){const n=resolveCivName(aliveIds[0])??tr("不明な国家", "Unknown civ");awardVictoryPoints(aliveIds);broadcastLocalized(tr(`§6*** 勝利！ §a【${n}】§6が唯一残った国家となりました！(ソロ勝利、勝利ポイント+1) ***`, `§6*** Victory! §a[${n}]§6 is the last civ standing! (Solo victory, +1 victory point) ***`));resetGameState();return true;}const spaceWinnerId=getSpaceWinner(turn,allTiles);if(spaceWinnerId){const n=resolveCivName(spaceWinnerId)??tr("不明な国家", "Unknown civ");awardVictoryPoints([spaceWinnerId]);broadcastLocalized(tr(`§6*** 勝利！ §b【${n}】§6の火星移住船が到着しました！(科学勝利、勝利ポイント+1) ***`, `§6*** Victory! §b[${n}]§6's Mars Colony Ship has arrived! (Science victory, +1 victory point) ***`));resetGameState();return true;}const religiousWinnerId=updateReligiousHold(aliveIds,allTiles);if(religiousWinnerId){const n=resolveCivName(religiousWinnerId)??tr("不明な国家", "Unknown civ"),h=getCivStorageHandle(religiousWinnerId),r=getReligionName(h)??tr("その宗教", "that religion");awardVictoryPoints([religiousWinnerId]);broadcastLocalized(tr(`§6*** 勝利！ §d【${n}】§6の【${r}】が全世界に広まりました！(宗教勝利、勝利ポイント+1) ***`, `§6*** Victory! §d[${n}]§6's [${r}] has spread across the whole world! (Religious victory, +1 victory point) ***`));resetGameState();return true;}if(turn.playerOrder.length>=4&&areAllMutuallyAllied(aliveIds)){const n=aliveIds.map(id=>resolveCivName(id)??tr("不明な国家", "Unknown civ")).join(tr("、", ", "));awardVictoryPoints(aliveIds);broadcastLocalized(tr(`§6*** 勝利！ §b【${n}】§6の同盟が、他のすべての国家を退けました！(同盟勝利、勝利ポイント+1) ***`, `§6*** Victory! §bThe alliance of [${n}]§6 has defeated all other civs! (Alliance victory, +1 victory point) ***`));resetGameState();return true;}return false;}
+/**
+ * 勝利レースの画面(§18)に出す、国ごとの勝利までの近さ。得点の高い順で、都市を持たない国は最後。
+ * 💡 判定(checkAndAnnounceVictory・checkTimeLimit)と同じ関数で数え、画面と勝敗がずれないようにする。
+ * 試合中でないか、参加国が1つならnull(勝敗が無い)。
+ */
+export function getVictoryRace(tiles = getTiles()) {
+    const turn = getTurnState();
+    if (!turn.started || turn.playerOrder.length < 2) return null;
+    const scores = getCivScores(tiles), aliveIds = scores.map((s) => s.id);
+    const religions = Object.values(getNationalReligions(aliveIds, tiles));
+    const space = {};
+    for (const key in tiles) {
+        const { city, ownerId } = tiles[key];
+        if (!city || !aliveIds.includes(ownerId)) continue;
+        const stage = getSpaceStage(city), working = !!PRODUCTION_DEFS[city.production?.id]?.spaceStage;
+        if ((stage > 0 || working) && stage >= (space[ownerId]?.stage ?? 0)) space[ownerId] = { stage, working, turnsLeft: getSpaceTurnsLeft(city), cityName: city.name, cityKey: key };
+    }
+    const none = { stage: 0, working: false, turnsLeft: null, cityName: null, cityKey: null };
+    const civs = scores.map((s) => {
+        const handle = getCivStorageHandle(s.id), followers = religions.filter((id) => id === s.id).length;
+        return { ...s, alive: true, space: space[s.id] ?? none, followers, founded: followers > 0 || (!!handle && hasFoundedReligion(handle)) };
+    });
+    for (const id of turn.playerOrder) {
+        if (aliveIds.includes(id)) continue;
+        civs.push({ id, name: resolveCivName(id) ?? tr("不明な国家", "Unknown civ"), score: 0, rank: 0, cityPoints: 0, populationPoints: 0, progressPoints: 0, alive: false, space: none, followers: 0, founded: false });
+    }
+    const hold = turn.religiousHold;
+    return {
+        turnNumber: turn.turnNumber, turnLimit: getActiveTurnLimit(), aliveCount: aliveIds.length, civs,
+        hold: hold ? { id: hold.id, turnsLeft: Math.max(0, getReligiousWinTurn(hold.since) - turn.turnNumber) } : null,
+        allianceAllowed: turn.playerOrder.length >= ALLIANCE_VICTORY_MIN_CIVS && aliveIds.length >= 2,
+    };
+}
+
+export function checkAndAnnounceVictory(tiles){const turn=getTurnState();if(!turn.started||!Array.isArray(turn.playerOrder)||turn.playerOrder.length<2)return false;const allTiles=tiles??getTiles(),aliveIds=getAliveCivIds(turn,allTiles);if(!aliveIds.length)return false;if(turn.playerOrder.some(id=>!turn.foundedCapitals?.[id]&&!aliveIds.includes(id)&&!hasEverFoundedCapital(id)))return false;if(aliveIds.length===1){const n=resolveCivName(aliveIds[0])??tr("不明な国家", "Unknown civ");awardVictoryPoints(aliveIds);broadcastLocalized(tr(`§6*** 勝利！ §a【${n}】§6が唯一残った国家となりました！(ソロ勝利、勝利ポイント+1) ***`, `§6*** Victory! §a[${n}]§6 is the last civ standing! (Solo victory, +1 victory point) ***`));resetGameState();return true;}const spaceWinnerId=getSpaceWinner(turn,allTiles);if(spaceWinnerId){const n=resolveCivName(spaceWinnerId)??tr("不明な国家", "Unknown civ");awardVictoryPoints([spaceWinnerId]);broadcastLocalized(tr(`§6*** 勝利！ §b【${n}】§6の火星移住船が到着しました！(科学勝利、勝利ポイント+1) ***`, `§6*** Victory! §b[${n}]§6's Mars Colony Ship has arrived! (Science victory, +1 victory point) ***`));resetGameState();return true;}const religiousWinnerId=updateReligiousHold(aliveIds,allTiles);if(religiousWinnerId){const n=resolveCivName(religiousWinnerId)??tr("不明な国家", "Unknown civ"),h=getCivStorageHandle(religiousWinnerId),r=getReligionName(h)??tr("その宗教", "that religion");awardVictoryPoints([religiousWinnerId]);broadcastLocalized(tr(`§6*** 勝利！ §d【${n}】§6の【${r}】が全世界に広まりました！(宗教勝利、勝利ポイント+1) ***`, `§6*** Victory! §d[${n}]§6's [${r}] has spread across the whole world! (Religious victory, +1 victory point) ***`));resetGameState();return true;}if(turn.playerOrder.length>=ALLIANCE_VICTORY_MIN_CIVS&&areAllMutuallyAllied(aliveIds)){const n=aliveIds.map(id=>resolveCivName(id)??tr("不明な国家", "Unknown civ")).join(tr("、", ", "));awardVictoryPoints(aliveIds);broadcastLocalized(tr(`§6*** 勝利！ §b【${n}】§6の同盟が、他のすべての国家を退けました！(同盟勝利、勝利ポイント+1) ***`, `§6*** Victory! §bThe alliance of [${n}]§6 has defeated all other civs! (Alliance victory, +1 victory point) ***`));resetGameState();return true;}return false;}
 
 // 💡 対空砲(city.antiAir)による迎撃判定: 着弾地点/攻撃先地点(自身を含む)からマス距離1以内に、
 //    攻撃側と戦争状態にある(=敵対空砲)、今ターンまだ迎撃を使っていない対空砲を持つ都市が

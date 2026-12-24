@@ -1,4 +1,4 @@
-// 都市の地図(gen_city_ui.mjs)と戦闘の予測(gen_battle_ui.mjs)が共通で使う、画面の部品。直接は動かさない。
+// 都市の地図(gen_city_ui.mjs)・戦闘の予測(gen_battle_ui.mjs)・勝利レース(gen_race_ui.mjs)が共通で使う、画面の部品。直接は動かさない。
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -23,13 +23,13 @@ export function row(name, template, first, count, [w, h], gap, [x, y], layer) {
 }
 
 /** 窓の枠・閉じるボタン・上の2行・説明欄。 */
-export function windowBase(infoY) {
+export function windowBase(infoY, { x = RIGHT, width = 160 } = {}) {
     return [
         { edge: flat([0.36, 0.42, 0.52], { size: ["100% + 2px", "100% + 2px"], layer: 0 }) },
         { back: flat([0.09, 0.1, 0.13], { size: ["100%", "100%"], layer: 1 }) },
         { "close_button@common.close_button": { $close_button_offset: [2, -2] } },
         { title: { type: "label", text: "#title_text", color: [1, 1, 1], layer: 3, size: [322, "default"], ...at(LEFT, 6), bindings: global("#title_text") } },
-        { info: { type: "label", text: "#form_text", color: [1, 1, 1], layer: 3, size: [160, "default"], ...at(RIGHT, infoY), bindings: global("#form_text") } },
+        { info: { type: "label", text: "#form_text", color: [1, 1, 1], layer: 3, size: [width, "default"], ...at(x, infoY), bindings: global("#form_text") } },
     ];
 }
 

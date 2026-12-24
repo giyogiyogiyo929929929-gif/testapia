@@ -1,0 +1,2788 @@
+// 勝利レースの画面(仕様書 docs/spec/18-ui.md の「勝利レース」)。tools/gen_race_ui.mjs が書き出すので、手で直さないこと。
+{
+    "namespace": "race_ui",
+    "race_panel": {
+        "type": "panel",
+        "size": [
+            "100%",
+            "100%"
+        ],
+        "controls": [
+            {
+                "window@race_ui.window": {}
+            }
+        ]
+    },
+    "window": {
+        "type": "panel",
+        "size": [
+            352,
+            208
+        ],
+        "controls": [
+            {
+                "edge": {
+                    "type": "image",
+                    "texture": "textures/ui/white_background",
+                    "keep_ratio": false,
+                    "fill": true,
+                    "color": [
+                        0.36,
+                        0.42,
+                        0.52
+                    ],
+                    "size": [
+                        "100% + 2px",
+                        "100% + 2px"
+                    ],
+                    "layer": 0
+                }
+            },
+            {
+                "back": {
+                    "type": "image",
+                    "texture": "textures/ui/white_background",
+                    "keep_ratio": false,
+                    "fill": true,
+                    "color": [
+                        0.09,
+                        0.1,
+                        0.13
+                    ],
+                    "size": [
+                        "100%",
+                        "100%"
+                    ],
+                    "layer": 1
+                }
+            },
+            {
+                "close_button@common.close_button": {
+                    "$close_button_offset": [
+                        2,
+                        -2
+                    ]
+                }
+            },
+            {
+                "title": {
+                    "type": "label",
+                    "text": "#title_text",
+                    "color": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "layer": 3,
+                    "size": [
+                        322,
+                        "default"
+                    ],
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        8,
+                        6
+                    ],
+                    "bindings": [
+                        {
+                            "binding_name": "#title_text",
+                            "binding_type": "global"
+                        }
+                    ]
+                }
+            },
+            {
+                "info": {
+                    "type": "label",
+                    "text": "#form_text",
+                    "color": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "layer": 3,
+                    "size": [
+                        292,
+                        "default"
+                    ],
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        8,
+                        158
+                    ],
+                    "bindings": [
+                        {
+                            "binding_name": "#form_text",
+                            "binding_type": "global"
+                        }
+                    ]
+                }
+            },
+            {
+                "head_score": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        150,
+                        10
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        85,
+                        30
+                    ],
+                    "controls": [
+                        {
+                            "b88@race_ui.head_score": {
+                                "collection_index": 88
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "head_space": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        48,
+                        10
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        238,
+                        30
+                    ],
+                    "controls": [
+                        {
+                            "b89@race_ui.head_space": {
+                                "collection_index": 89
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "head_faith": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        54,
+                        10
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        288,
+                        30
+                    ],
+                    "controls": [
+                        {
+                            "b90@race_ui.head_faith": {
+                                "collection_index": 90
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "strip_0": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        336,
+                        14
+                    ],
+                    "layer": 2,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        8,
+                        42
+                    ],
+                    "controls": [
+                        {
+                            "b0@race_ui.strip": {
+                                "collection_index": 0
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "color_0": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        8,
+                        8
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        10,
+                        45
+                    ],
+                    "controls": [
+                        {
+                            "b1@race_ui.swatch": {
+                                "collection_index": 1
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "name_0": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        63,
+                        10
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        20,
+                        44
+                    ],
+                    "controls": [
+                        {
+                            "b2@race_ui.name": {
+                                "collection_index": 2
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "bar0_0": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        120,
+                        6
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        85,
+                        46
+                    ],
+                    "controls": [
+                        {
+                            "b3@race_ui.bar": {
+                                "collection_index": 3
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "bar1_0": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        120,
+                        6
+                    ],
+                    "layer": 8,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        85,
+                        46
+                    ],
+                    "controls": [
+                        {
+                            "b4@race_ui.bar": {
+                                "collection_index": 4
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "bar2_0": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        120,
+                        6
+                    ],
+                    "layer": 12,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        85,
+                        46
+                    ],
+                    "controls": [
+                        {
+                            "b5@race_ui.bar": {
+                                "collection_index": 5
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "bar3_0": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        120,
+                        6
+                    ],
+                    "layer": 16,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        85,
+                        46
+                    ],
+                    "controls": [
+                        {
+                            "b6@race_ui.bar": {
+                                "collection_index": 6
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "score_0": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        26,
+                        10
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        209,
+                        44
+                    ],
+                    "controls": [
+                        {
+                            "b7@race_ui.score": {
+                                "collection_index": 7
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "pips_0": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        34,
+                        8
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        238,
+                        45
+                    ],
+                    "controls": [
+                        {
+                            "b8@race_ui.pips": {
+                                "collection_index": 8
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "space_0": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        48,
+                        10
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        238,
+                        44
+                    ],
+                    "controls": [
+                        {
+                            "b9@race_ui.space": {
+                                "collection_index": 9
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "faith_0": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        54,
+                        10
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        288,
+                        44
+                    ],
+                    "controls": [
+                        {
+                            "b10@race_ui.faith": {
+                                "collection_index": 10
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "strip_1": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        336,
+                        14
+                    ],
+                    "layer": 2,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        8,
+                        56
+                    ],
+                    "controls": [
+                        {
+                            "b11@race_ui.strip": {
+                                "collection_index": 11
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "color_1": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        8,
+                        8
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        10,
+                        59
+                    ],
+                    "controls": [
+                        {
+                            "b12@race_ui.swatch": {
+                                "collection_index": 12
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "name_1": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        63,
+                        10
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        20,
+                        58
+                    ],
+                    "controls": [
+                        {
+                            "b13@race_ui.name": {
+                                "collection_index": 13
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "bar0_1": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        120,
+                        6
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        85,
+                        60
+                    ],
+                    "controls": [
+                        {
+                            "b14@race_ui.bar": {
+                                "collection_index": 14
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "bar1_1": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        120,
+                        6
+                    ],
+                    "layer": 8,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        85,
+                        60
+                    ],
+                    "controls": [
+                        {
+                            "b15@race_ui.bar": {
+                                "collection_index": 15
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "bar2_1": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        120,
+                        6
+                    ],
+                    "layer": 12,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        85,
+                        60
+                    ],
+                    "controls": [
+                        {
+                            "b16@race_ui.bar": {
+                                "collection_index": 16
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "bar3_1": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        120,
+                        6
+                    ],
+                    "layer": 16,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        85,
+                        60
+                    ],
+                    "controls": [
+                        {
+                            "b17@race_ui.bar": {
+                                "collection_index": 17
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "score_1": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        26,
+                        10
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        209,
+                        58
+                    ],
+                    "controls": [
+                        {
+                            "b18@race_ui.score": {
+                                "collection_index": 18
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "pips_1": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        34,
+                        8
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        238,
+                        59
+                    ],
+                    "controls": [
+                        {
+                            "b19@race_ui.pips": {
+                                "collection_index": 19
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "space_1": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        48,
+                        10
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        238,
+                        58
+                    ],
+                    "controls": [
+                        {
+                            "b20@race_ui.space": {
+                                "collection_index": 20
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "faith_1": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        54,
+                        10
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        288,
+                        58
+                    ],
+                    "controls": [
+                        {
+                            "b21@race_ui.faith": {
+                                "collection_index": 21
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "strip_2": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        336,
+                        14
+                    ],
+                    "layer": 2,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        8,
+                        70
+                    ],
+                    "controls": [
+                        {
+                            "b22@race_ui.strip": {
+                                "collection_index": 22
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "color_2": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        8,
+                        8
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        10,
+                        73
+                    ],
+                    "controls": [
+                        {
+                            "b23@race_ui.swatch": {
+                                "collection_index": 23
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "name_2": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        63,
+                        10
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        20,
+                        72
+                    ],
+                    "controls": [
+                        {
+                            "b24@race_ui.name": {
+                                "collection_index": 24
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "bar0_2": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        120,
+                        6
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        85,
+                        74
+                    ],
+                    "controls": [
+                        {
+                            "b25@race_ui.bar": {
+                                "collection_index": 25
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "bar1_2": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        120,
+                        6
+                    ],
+                    "layer": 8,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        85,
+                        74
+                    ],
+                    "controls": [
+                        {
+                            "b26@race_ui.bar": {
+                                "collection_index": 26
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "bar2_2": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        120,
+                        6
+                    ],
+                    "layer": 12,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        85,
+                        74
+                    ],
+                    "controls": [
+                        {
+                            "b27@race_ui.bar": {
+                                "collection_index": 27
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "bar3_2": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        120,
+                        6
+                    ],
+                    "layer": 16,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        85,
+                        74
+                    ],
+                    "controls": [
+                        {
+                            "b28@race_ui.bar": {
+                                "collection_index": 28
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "score_2": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        26,
+                        10
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        209,
+                        72
+                    ],
+                    "controls": [
+                        {
+                            "b29@race_ui.score": {
+                                "collection_index": 29
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "pips_2": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        34,
+                        8
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        238,
+                        73
+                    ],
+                    "controls": [
+                        {
+                            "b30@race_ui.pips": {
+                                "collection_index": 30
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "space_2": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        48,
+                        10
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        238,
+                        72
+                    ],
+                    "controls": [
+                        {
+                            "b31@race_ui.space": {
+                                "collection_index": 31
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "faith_2": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        54,
+                        10
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        288,
+                        72
+                    ],
+                    "controls": [
+                        {
+                            "b32@race_ui.faith": {
+                                "collection_index": 32
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "strip_3": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        336,
+                        14
+                    ],
+                    "layer": 2,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        8,
+                        84
+                    ],
+                    "controls": [
+                        {
+                            "b33@race_ui.strip": {
+                                "collection_index": 33
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "color_3": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        8,
+                        8
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        10,
+                        87
+                    ],
+                    "controls": [
+                        {
+                            "b34@race_ui.swatch": {
+                                "collection_index": 34
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "name_3": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        63,
+                        10
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        20,
+                        86
+                    ],
+                    "controls": [
+                        {
+                            "b35@race_ui.name": {
+                                "collection_index": 35
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "bar0_3": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        120,
+                        6
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        85,
+                        88
+                    ],
+                    "controls": [
+                        {
+                            "b36@race_ui.bar": {
+                                "collection_index": 36
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "bar1_3": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        120,
+                        6
+                    ],
+                    "layer": 8,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        85,
+                        88
+                    ],
+                    "controls": [
+                        {
+                            "b37@race_ui.bar": {
+                                "collection_index": 37
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "bar2_3": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        120,
+                        6
+                    ],
+                    "layer": 12,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        85,
+                        88
+                    ],
+                    "controls": [
+                        {
+                            "b38@race_ui.bar": {
+                                "collection_index": 38
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "bar3_3": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        120,
+                        6
+                    ],
+                    "layer": 16,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        85,
+                        88
+                    ],
+                    "controls": [
+                        {
+                            "b39@race_ui.bar": {
+                                "collection_index": 39
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "score_3": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        26,
+                        10
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        209,
+                        86
+                    ],
+                    "controls": [
+                        {
+                            "b40@race_ui.score": {
+                                "collection_index": 40
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "pips_3": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        34,
+                        8
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        238,
+                        87
+                    ],
+                    "controls": [
+                        {
+                            "b41@race_ui.pips": {
+                                "collection_index": 41
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "space_3": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        48,
+                        10
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        238,
+                        86
+                    ],
+                    "controls": [
+                        {
+                            "b42@race_ui.space": {
+                                "collection_index": 42
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "faith_3": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        54,
+                        10
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        288,
+                        86
+                    ],
+                    "controls": [
+                        {
+                            "b43@race_ui.faith": {
+                                "collection_index": 43
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "strip_4": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        336,
+                        14
+                    ],
+                    "layer": 2,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        8,
+                        98
+                    ],
+                    "controls": [
+                        {
+                            "b44@race_ui.strip": {
+                                "collection_index": 44
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "color_4": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        8,
+                        8
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        10,
+                        101
+                    ],
+                    "controls": [
+                        {
+                            "b45@race_ui.swatch": {
+                                "collection_index": 45
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "name_4": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        63,
+                        10
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        20,
+                        100
+                    ],
+                    "controls": [
+                        {
+                            "b46@race_ui.name": {
+                                "collection_index": 46
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "bar0_4": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        120,
+                        6
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        85,
+                        102
+                    ],
+                    "controls": [
+                        {
+                            "b47@race_ui.bar": {
+                                "collection_index": 47
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "bar1_4": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        120,
+                        6
+                    ],
+                    "layer": 8,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        85,
+                        102
+                    ],
+                    "controls": [
+                        {
+                            "b48@race_ui.bar": {
+                                "collection_index": 48
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "bar2_4": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        120,
+                        6
+                    ],
+                    "layer": 12,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        85,
+                        102
+                    ],
+                    "controls": [
+                        {
+                            "b49@race_ui.bar": {
+                                "collection_index": 49
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "bar3_4": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        120,
+                        6
+                    ],
+                    "layer": 16,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        85,
+                        102
+                    ],
+                    "controls": [
+                        {
+                            "b50@race_ui.bar": {
+                                "collection_index": 50
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "score_4": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        26,
+                        10
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        209,
+                        100
+                    ],
+                    "controls": [
+                        {
+                            "b51@race_ui.score": {
+                                "collection_index": 51
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "pips_4": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        34,
+                        8
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        238,
+                        101
+                    ],
+                    "controls": [
+                        {
+                            "b52@race_ui.pips": {
+                                "collection_index": 52
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "space_4": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        48,
+                        10
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        238,
+                        100
+                    ],
+                    "controls": [
+                        {
+                            "b53@race_ui.space": {
+                                "collection_index": 53
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "faith_4": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        54,
+                        10
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        288,
+                        100
+                    ],
+                    "controls": [
+                        {
+                            "b54@race_ui.faith": {
+                                "collection_index": 54
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "strip_5": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        336,
+                        14
+                    ],
+                    "layer": 2,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        8,
+                        112
+                    ],
+                    "controls": [
+                        {
+                            "b55@race_ui.strip": {
+                                "collection_index": 55
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "color_5": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        8,
+                        8
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        10,
+                        115
+                    ],
+                    "controls": [
+                        {
+                            "b56@race_ui.swatch": {
+                                "collection_index": 56
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "name_5": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        63,
+                        10
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        20,
+                        114
+                    ],
+                    "controls": [
+                        {
+                            "b57@race_ui.name": {
+                                "collection_index": 57
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "bar0_5": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        120,
+                        6
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        85,
+                        116
+                    ],
+                    "controls": [
+                        {
+                            "b58@race_ui.bar": {
+                                "collection_index": 58
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "bar1_5": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        120,
+                        6
+                    ],
+                    "layer": 8,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        85,
+                        116
+                    ],
+                    "controls": [
+                        {
+                            "b59@race_ui.bar": {
+                                "collection_index": 59
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "bar2_5": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        120,
+                        6
+                    ],
+                    "layer": 12,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        85,
+                        116
+                    ],
+                    "controls": [
+                        {
+                            "b60@race_ui.bar": {
+                                "collection_index": 60
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "bar3_5": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        120,
+                        6
+                    ],
+                    "layer": 16,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        85,
+                        116
+                    ],
+                    "controls": [
+                        {
+                            "b61@race_ui.bar": {
+                                "collection_index": 61
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "score_5": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        26,
+                        10
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        209,
+                        114
+                    ],
+                    "controls": [
+                        {
+                            "b62@race_ui.score": {
+                                "collection_index": 62
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "pips_5": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        34,
+                        8
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        238,
+                        115
+                    ],
+                    "controls": [
+                        {
+                            "b63@race_ui.pips": {
+                                "collection_index": 63
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "space_5": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        48,
+                        10
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        238,
+                        114
+                    ],
+                    "controls": [
+                        {
+                            "b64@race_ui.space": {
+                                "collection_index": 64
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "faith_5": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        54,
+                        10
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        288,
+                        114
+                    ],
+                    "controls": [
+                        {
+                            "b65@race_ui.faith": {
+                                "collection_index": 65
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "strip_6": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        336,
+                        14
+                    ],
+                    "layer": 2,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        8,
+                        126
+                    ],
+                    "controls": [
+                        {
+                            "b66@race_ui.strip": {
+                                "collection_index": 66
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "color_6": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        8,
+                        8
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        10,
+                        129
+                    ],
+                    "controls": [
+                        {
+                            "b67@race_ui.swatch": {
+                                "collection_index": 67
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "name_6": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        63,
+                        10
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        20,
+                        128
+                    ],
+                    "controls": [
+                        {
+                            "b68@race_ui.name": {
+                                "collection_index": 68
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "bar0_6": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        120,
+                        6
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        85,
+                        130
+                    ],
+                    "controls": [
+                        {
+                            "b69@race_ui.bar": {
+                                "collection_index": 69
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "bar1_6": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        120,
+                        6
+                    ],
+                    "layer": 8,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        85,
+                        130
+                    ],
+                    "controls": [
+                        {
+                            "b70@race_ui.bar": {
+                                "collection_index": 70
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "bar2_6": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        120,
+                        6
+                    ],
+                    "layer": 12,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        85,
+                        130
+                    ],
+                    "controls": [
+                        {
+                            "b71@race_ui.bar": {
+                                "collection_index": 71
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "bar3_6": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        120,
+                        6
+                    ],
+                    "layer": 16,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        85,
+                        130
+                    ],
+                    "controls": [
+                        {
+                            "b72@race_ui.bar": {
+                                "collection_index": 72
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "score_6": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        26,
+                        10
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        209,
+                        128
+                    ],
+                    "controls": [
+                        {
+                            "b73@race_ui.score": {
+                                "collection_index": 73
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "pips_6": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        34,
+                        8
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        238,
+                        129
+                    ],
+                    "controls": [
+                        {
+                            "b74@race_ui.pips": {
+                                "collection_index": 74
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "space_6": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        48,
+                        10
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        238,
+                        128
+                    ],
+                    "controls": [
+                        {
+                            "b75@race_ui.space": {
+                                "collection_index": 75
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "faith_6": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        54,
+                        10
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        288,
+                        128
+                    ],
+                    "controls": [
+                        {
+                            "b76@race_ui.faith": {
+                                "collection_index": 76
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "strip_7": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        336,
+                        14
+                    ],
+                    "layer": 2,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        8,
+                        140
+                    ],
+                    "controls": [
+                        {
+                            "b77@race_ui.strip": {
+                                "collection_index": 77
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "color_7": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        8,
+                        8
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        10,
+                        143
+                    ],
+                    "controls": [
+                        {
+                            "b78@race_ui.swatch": {
+                                "collection_index": 78
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "name_7": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        63,
+                        10
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        20,
+                        142
+                    ],
+                    "controls": [
+                        {
+                            "b79@race_ui.name": {
+                                "collection_index": 79
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "bar0_7": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        120,
+                        6
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        85,
+                        144
+                    ],
+                    "controls": [
+                        {
+                            "b80@race_ui.bar": {
+                                "collection_index": 80
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "bar1_7": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        120,
+                        6
+                    ],
+                    "layer": 8,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        85,
+                        144
+                    ],
+                    "controls": [
+                        {
+                            "b81@race_ui.bar": {
+                                "collection_index": 81
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "bar2_7": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        120,
+                        6
+                    ],
+                    "layer": 12,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        85,
+                        144
+                    ],
+                    "controls": [
+                        {
+                            "b82@race_ui.bar": {
+                                "collection_index": 82
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "bar3_7": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        120,
+                        6
+                    ],
+                    "layer": 16,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        85,
+                        144
+                    ],
+                    "controls": [
+                        {
+                            "b83@race_ui.bar": {
+                                "collection_index": 83
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "score_7": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        26,
+                        10
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        209,
+                        142
+                    ],
+                    "controls": [
+                        {
+                            "b84@race_ui.score": {
+                                "collection_index": 84
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "pips_7": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        34,
+                        8
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        238,
+                        143
+                    ],
+                    "controls": [
+                        {
+                            "b85@race_ui.pips": {
+                                "collection_index": 85
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "space_7": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        48,
+                        10
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        238,
+                        142
+                    ],
+                    "controls": [
+                        {
+                            "b86@race_ui.space": {
+                                "collection_index": 86
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "faith_7": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        54,
+                        10
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        288,
+                        142
+                    ],
+                    "controls": [
+                        {
+                            "b87@race_ui.faith": {
+                                "collection_index": 87
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "next": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        40,
+                        18
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        304,
+                        162
+                    ],
+                    "controls": [
+                        {
+                            "b91@race_ui.next_button": {
+                                "collection_index": 91
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "leave": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        40,
+                        18
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        304,
+                        182
+                    ],
+                    "controls": [
+                        {
+                            "b92@race_ui.back_button": {
+                                "collection_index": 92
+                            }
+                        }
+                    ]
+                }
+            }
+        ]
+    },
+    "strip": {
+        "type": "panel",
+        "size": [
+            336,
+            14
+        ],
+        "layer": 1,
+        "controls": [
+            {
+                "image@home_ui.icon": {
+                    "keep_ratio": false,
+                    "fill": true,
+                    "$icon_size": [
+                        336,
+                        14
+                    ],
+                    "$icon_anchor": "top_left",
+                    "$icon_offset": [
+                        0,
+                        0
+                    ]
+                }
+            }
+        ]
+    },
+    "swatch": {
+        "type": "panel",
+        "size": [
+            8,
+            8
+        ],
+        "layer": 1,
+        "controls": [
+            {
+                "image@home_ui.icon": {
+                    "keep_ratio": false,
+                    "fill": true,
+                    "$icon_size": [
+                        8,
+                        8
+                    ],
+                    "$icon_anchor": "top_left",
+                    "$icon_offset": [
+                        0,
+                        0
+                    ]
+                }
+            }
+        ]
+    },
+    "name": {
+        "type": "panel",
+        "size": [
+            63,
+            10
+        ],
+        "layer": 1,
+        "controls": [
+            {
+                "text@home_ui.label": {
+                    "$label_size": [
+                        63,
+                        "default"
+                    ],
+                    "$label_anchor": "left_middle",
+                    "$label_offset": [
+                        0,
+                        0
+                    ],
+                    "$label_align": "left"
+                }
+            }
+        ]
+    },
+    "bar": {
+        "type": "panel",
+        "size": [
+            120,
+            6
+        ],
+        "layer": 1,
+        "controls": [
+            {
+                "image@home_ui.icon": {
+                    "keep_ratio": false,
+                    "fill": true,
+                    "$icon_size": [
+                        120,
+                        6
+                    ],
+                    "$icon_anchor": "top_left",
+                    "$icon_offset": [
+                        0,
+                        0
+                    ]
+                }
+            }
+        ]
+    },
+    "score": {
+        "type": "panel",
+        "size": [
+            26,
+            10
+        ],
+        "layer": 1,
+        "controls": [
+            {
+                "text@home_ui.label": {
+                    "$label_size": [
+                        26,
+                        "default"
+                    ],
+                    "$label_anchor": "left_middle",
+                    "$label_offset": [
+                        0,
+                        0
+                    ],
+                    "$label_align": "left"
+                }
+            }
+        ]
+    },
+    "pips": {
+        "type": "panel",
+        "size": [
+            34,
+            8
+        ],
+        "layer": 1,
+        "controls": [
+            {
+                "image@home_ui.icon": {
+                    "keep_ratio": false,
+                    "fill": true,
+                    "$icon_size": [
+                        34,
+                        8
+                    ],
+                    "$icon_anchor": "top_left",
+                    "$icon_offset": [
+                        0,
+                        0
+                    ]
+                }
+            }
+        ]
+    },
+    "space": {
+        "type": "panel",
+        "size": [
+            48,
+            10
+        ],
+        "layer": 1,
+        "controls": [
+            {
+                "text@home_ui.label": {
+                    "$label_size": [
+                        48,
+                        "default"
+                    ],
+                    "$label_anchor": "left_middle",
+                    "$label_offset": [
+                        0,
+                        0
+                    ],
+                    "$label_align": "left"
+                }
+            }
+        ]
+    },
+    "faith": {
+        "type": "panel",
+        "size": [
+            54,
+            10
+        ],
+        "layer": 1,
+        "controls": [
+            {
+                "text@home_ui.label": {
+                    "$label_size": [
+                        54,
+                        "default"
+                    ],
+                    "$label_anchor": "left_middle",
+                    "$label_offset": [
+                        0,
+                        0
+                    ],
+                    "$label_align": "left"
+                }
+            }
+        ]
+    },
+    "head_score": {
+        "type": "panel",
+        "size": [
+            150,
+            10
+        ],
+        "layer": 1,
+        "controls": [
+            {
+                "text@home_ui.label": {
+                    "$label_size": [
+                        150,
+                        "default"
+                    ],
+                    "$label_anchor": "left_middle",
+                    "$label_offset": [
+                        0,
+                        0
+                    ],
+                    "$label_align": "left"
+                }
+            }
+        ]
+    },
+    "head_space": {
+        "type": "panel",
+        "size": [
+            48,
+            10
+        ],
+        "layer": 1,
+        "controls": [
+            {
+                "text@home_ui.label": {
+                    "$label_size": [
+                        48,
+                        "default"
+                    ],
+                    "$label_anchor": "left_middle",
+                    "$label_offset": [
+                        0,
+                        0
+                    ],
+                    "$label_align": "left"
+                }
+            }
+        ]
+    },
+    "head_faith": {
+        "type": "panel",
+        "size": [
+            54,
+            10
+        ],
+        "layer": 1,
+        "controls": [
+            {
+                "text@home_ui.label": {
+                    "$label_size": [
+                        54,
+                        "default"
+                    ],
+                    "$label_anchor": "left_middle",
+                    "$label_offset": [
+                        0,
+                        0
+                    ],
+                    "$label_align": "left"
+                }
+            }
+        ]
+    },
+    "next_button@home_ui.button_base": {
+        "$btn_size": [
+            40,
+            18
+        ],
+        "$btn_color": [
+            0.15,
+            0.18,
+            0.23
+        ],
+        "$btn_hover": [
+            0.3,
+            0.36,
+            0.47
+        ],
+        "$icon_size": [
+            0,
+            0
+        ],
+        "$icon_anchor": "left_middle",
+        "$icon_offset": [
+            0,
+            0
+        ],
+        "$label_size": [
+            "100%",
+            "default"
+        ],
+        "$label_anchor": "center",
+        "$label_offset": [
+            0,
+            0
+        ],
+        "$label_align": "center"
+    },
+    "back_button@home_ui.button_base": {
+        "$btn_size": [
+            40,
+            18
+        ],
+        "$btn_color": [
+            0.15,
+            0.18,
+            0.23
+        ],
+        "$btn_hover": [
+            0.3,
+            0.36,
+            0.47
+        ],
+        "$icon_size": [
+            0,
+            0
+        ],
+        "$icon_anchor": "left_middle",
+        "$icon_offset": [
+            0,
+            0
+        ],
+        "$label_size": [
+            "100%",
+            "default"
+        ],
+        "$label_anchor": "center",
+        "$label_offset": [
+            0,
+            0
+        ],
+        "$label_align": "center"
+    }
+}

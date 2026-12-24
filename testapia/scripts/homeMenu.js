@@ -49,7 +49,7 @@ const PRIMARY_LABEL_WIDTH = 84; // 右下の大きいボタンの1行に入る�
 
 // 💡 ボタンの番号。リソースパックの ui/home_server_form.json にある番号と必ずそろえること。
 const HOME_SLOTS = { primary: 0, secondary: 1, here: 2, nation: 14, sub: 21 };
-const HOME_SLOT_COUNT = 24;
+const HOME_SLOT_COUNT = 25;
 const HOME_HERE_MAX = 12;
 const HOME_NATION_MAX = 7;
 const HOME_INFO_LINES = 11;
@@ -477,7 +477,9 @@ export async function showHomeMenu(player, { body, buttons, tile, tx, tz }) {
     if (secondary) put(HOME_SLOTS.secondary, secondary, 2 * LABEL_WIDTH);
     here.slice(0, HOME_HERE_MAX).forEach((c, i) => put(HOME_SLOTS.here + i, c));
     pickCells(NATION_CELLS, available).slice(0, HOME_NATION_MAX).forEach((c, i) => put(HOME_SLOTS.nation + i, c));
-    const sub = [cell(tr("詳しい情報", "Details"), "", undefined, "homedetail"), cell(tr("設定", "Settings"), "", undefined, "homesettings")];
+    const sub = [cell(tr("詳しい情報", "Details"), "", undefined, "homedetail")];
+    if (available.has("victoryrace")) sub.push(cell(tr("勝利レース", "Race"), "", undefined, "victoryrace"));
+    sub.push(cell(tr("設定", "Settings"), "", undefined, "homesettings"));
     if (buttons.some((b) => b.group === "op")) sub.push(cell(tr("管理者", "Admin"), "", undefined, "homeadmin"));
     sub.forEach((c, i) => put(HOME_SLOTS.sub + i, c));
 

@@ -5,29 +5,11 @@
 //   textures/ui/battle/ bar_* 戦闘の予測のHPの棒。5%きざみで、番号は長さ(1〜20)
 //   f_tool 選んだ施設・区域のボタンの枠。ボタンと同じ縦横の比にする(正方形の絵だと、上下が切れて出る)
 import fs from "node:fs";
-import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
+import { png } from "./png.mjs";
 
 const N = 24;
 const OUT = fileURLToPath(new URL("../textures/ui/city/", import.meta.url));
-
-function png(pixels, W = N, H = N) {
-    const chunk = (type, data) => {
-        const body = Buffer.concat([Buffer.from(type, "ascii"), data]);
-        const out = Buffer.alloc(body.length + 8);
-        out.writeUInt32BE(data.length, 0);
-        body.copy(out, 4);
-        out.writeUInt32BE(zlib.crc32(body), body.length + 4);
-        return out;
-    };
-    const head = Buffer.alloc(13);
-    head.writeUInt32BE(W, 0);
-    head.writeUInt32BE(H, 4);
-    head.set([8, 6, 0, 0, 0], 8);
-    const raw = Buffer.alloc(H * (W * 4 + 1));
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) raw.set(pixels[y * W + x], y * (W * 4 + 1) + 1 + x * 4);
-    return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", head), chunk("IDAT", zlib.deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
-}
 
 /** 描くための紙。色は [r,g,b] か [r,g,b,a]。 */
 function sheet(seed) {
@@ -170,7 +152,7 @@ fs.mkdirSync(OUT, { recursive: true });
 const save = (name, seed, draw) => {
     const s = sheet(seed);
     draw(s);
-    fs.writeFileSync(`${OUT}${name}.png`, png(s.px));
+    fs.writeFileSync(`${OUT}${name}.png`, png(s.px, N, N));
 };
 let seed = 1;
 for (const [name, draw] of Object.entries(TERRAIN)) for (const v of [0, 1]) save(`${name}_${v}`, seed++, (s) => draw(s, v));

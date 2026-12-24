@@ -2191,6 +2191,130 @@ Object.assign(tests, {
     },
 });
 
+// ---- 勝利レース
+Object.assign(tests, {
+    async "Z3 victory race: the countdowns reach 0 exactly when the match is won, scores add up"() {
+        const R = await g.L("religion.js");
+        state.setMatchSettings({ logsEnabled: false });
+        const [a, b, c, d] = ["a", "b", "c", "d"].map(mk);
+        start([a, b, c]);
+        assert.ok(T.getVictoryRace(), "3 civs");
+        settle(a, 1, 1);
+        settle(b, 9, 9);
+        const civ = (id) => T.getVictoryRace().civs.find((x) => x.id === id);
+        assert.deepEqual([civ("c").alive, civ("c").score, T.getVictoryRace().aliveCount], [false, 0, 2], "no city yet");
+        tech(a, "mining");
+        for (const s of T.getCivScores()) {
+            assert.equal(s.cityPoints + s.populationPoints + s.progressPoints, s.score);
+            assert.equal(civ(s.id).score, s.score);
+        }
+        assert.equal(civ("a").progressPoints, 3);
+        settle(c, 1, 9);
+
+        // 宗教: 広まった国の数と、勝つまでの残りターン
+        assert.equal(civ("a").founded, false);
+        R.foundReligion(a);
+        assert.deepEqual([civ("a").founded, civ("a").followers], [true, 0]);
+        const press = (...spots) => {
+            for (const [x, z] of spots) R.applySacredSitePressure(tl(x, z).city, "a");
+            save();
+        };
+        press([1, 1], [9, 9]);
+        assert.equal(civ("a").followers, 2);
+        assert.equal(T.getVictoryRace().hold, null);
+        press([1, 9]);
+        const turn = state.getTurnState();
+        turn.turnNumber = 47;
+        state.setTurnState(turn);
+        const cycle = () => {
+            for (const p of [a, b, c]) {
+                if (!state.getTurnState().started) return;
+                for (const key of ["1,1", "9,9", "1,9"]) tl(...key.split(",")).city.foodStorage = 50;
+                T.endTurn(p);
+            }
+        };
+        const countdown = (read) => {
+            const seen = [];
+            for (let i = 0; i < 20; i++) {
+                cycle();
+                if (!state.getTurnState().started) return seen;
+                seen.push(read());
+            }
+            return seen;
+        };
+        const faith = countdown(() => T.getVictoryRace().hold?.turnsLeft);
+        assert.equal(T.getVictoryRace(), null, "won, so there is no race left");
+        assert.equal(faith.at(-1), 1);
+        faith.slice(1).forEach((n, i) => assert.equal(n, faith[i] - 1));
+
+        // 宇宙: 作りかけ、打ち上げ、到着
+        start([a, b, c]);
+        settle(a, 1, 1);
+        settle(b, 9, 9);
+        settle(c, 1, 9);
+        tl(9, 9).city.spaceStage = 1;
+        tl(9, 9).city.production = { id: "moonLanding", progress: 0, cost: 9999 };
+        assert.deepEqual([civ("b").space.stage, civ("b").space.working, civ("b").space.turnsLeft], [1, true, null]);
+        Object.assign(tl(9, 9).city, { production: null, spaceStage: 3, spaceLaunchTurn: state.getTurnState().turnNumber });
+        save();
+        const ship = countdown(() => civ("b").space.turnsLeft);
+        assert.deepEqual(ship, [5, 4, 3, 2, 1]);
+        start([a, b, c]);
+        assert.equal(T.getVictoryRace().allianceAllowed, false);
+        start([a, b, c, d]);
+        for (const [p, x, z] of [[a, 1, 1], [b, 9, 9]]) settle(p, x, z);
+        assert.equal(T.getVictoryRace().allianceAllowed, true);
+        start([a]);
+        assert.equal(T.getVictoryRace(), null, "alone, there is nothing to race");
+    },
+    async "Z4 victory race: opens from the menu, warns about the nearest loss first, pages past 8 civs"() {
+        const { ActionFormData } = await import("@minecraft/server-ui");
+        const proto = Object.getPrototypeOf(ActionFormData.prototype);
+        const raw = (v) => (typeof v === "string" ? v : (v?.rawtext ?? []).map((x) => x.text).join("")).replace(/\u0001([^\u0002]*)\u0002[^\u0003]*\u0003/g, "$1").replace(/§./g, "");
+        let labels = [];
+        let plan = [];
+        const screens = [];
+        let body = "";
+        proto.title = function () { return this; };
+        proto.body = function (text) { body = raw(text); return this; };
+        proto.button = function (text) { labels.push(raw(text)); return this; };
+        proto.show = () => {
+            screens.push({ labels, body });
+            const want = plan.shift();
+            const selection = want === undefined ? -1 : labels.findIndex((x) => x.split("\n")[0] === want);
+            if (want !== undefined) assert.ok(selection >= 0, `${want} is on the screen`);
+            labels = [];
+            return Promise.resolve(want === undefined ? { canceled: true } : { canceled: false, selection });
+        };
+        const open = async (...steps) => {
+            plan = steps;
+            screens.length = 0;
+            await g.ui.openMainMenu(ps[0]);
+        };
+        const ps = "abcdefghi".split("").map(mk);
+        start(ps);
+        const spots = [[1, 1], [9, 9], [1, 9]];
+        spots.forEach(([x, z], i) => settle(ps[i], x, z));
+        at(ps[0], 1, 1);
+        tl(1, 1).city.population = 2;
+        tl(9, 9).city.population = 6;
+        Object.assign(tl(1, 9).city, { spaceStage: 3, spaceLaunchTurn: state.getTurnState().turnNumber });
+        save();
+        await open("勝利レース", "次へ", "次へ", "戻る");
+        assert.equal(screens.length, 5, "home, page 1, page 2, page 1 again, home");
+        const [, first, second] = screens;
+        assert.equal(first.labels.length, 93);
+        assert.deepEqual([first.labels[2], second.labels[2]], ["B", "I"], "sorted by score, then the civs without a city");
+        assert.match(first.body.split("\n")[0], /Cの宇宙船があと6ターンで到着.*\(1, 9\)の占領/);
+        assert.match(first.body, /1位のBまであと8点/);
+        assert.ok(first.body.split("\n").length <= 4);
+        assert.ok(!first.labels.join("").includes("%"));
+        start([ps[0]]);
+        await open();
+        assert.ok(!screens[0].labels.includes("勝利レース"), "not in a match alone");
+    },
+});
+
 // ---- 1件だけ動かす。名前を渡さなければ、テストの名前の一覧を出す。
 if (!name) {
     console.log(JSON.stringify(Object.keys(tests)));

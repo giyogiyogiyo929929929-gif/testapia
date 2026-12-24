@@ -203,11 +203,11 @@ export function contentTexture(tile) {
 }
 
 /** 行の数が収まる所までつなげる。1行でも、幅を超えれば折り返した行数で数える。 */
-export function fitLines(lines, lang, maxLines = INFO_LINES) {
+export function fitLines(lines, lang, maxLines = INFO_LINES, width = INFO_WIDTH) {
     const shown = [];
     let used = 0;
     for (const line of lines.map((l) => localize(l, lang)).filter(Boolean)) {
-        used += Math.max(1, Math.ceil(textWidth(line) / INFO_WIDTH));
+        used += Math.max(1, Math.ceil(textWidth(line) / width));
         if (used > maxLines) break;
         shown.push(line);
     }

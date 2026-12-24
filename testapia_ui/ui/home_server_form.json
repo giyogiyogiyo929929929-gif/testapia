@@ -392,6 +392,17 @@
                             "b23@home_ui.small_button": {
                                 "collection_index": 23
                             }
+                        },
+                        {
+                            "gap24": {
+                                "type": "panel",
+                                "size": [2, 16]
+                            }
+                        },
+                        {
+                            "b24@home_ui.small_button": {
+                                "collection_index": 24
+                            }
                         }
                     ]
                 }
@@ -1309,7 +1320,7 @@
         "$label_align": "center"
     },
     "small_button@home_ui.button_base": {
-        "$btn_size": [73, 16],
+        "$btn_size": [54, 16],
         "$btn_color": [0.15, 0.18, 0.23],
         "$btn_hover": [0.3, 0.36, 0.47],
         "$icon_size": [0, 0],
