@@ -17,6 +17,7 @@
 | `combat.js` | 戦闘力選択・ダメージ計算・反撃判定・地形進入可否判定 |
 | `diplomacy.js` | 外交関係(不可侵条約・同盟)の管理 |
 | `progression.js` | 技術/社会制度ツリーの進行管理 |
+| `homeMenu.js` | 新しいメニュー(スクロールしないメインメニューと一覧)、短いアクションバー、メニューの見た目の設定(§18) |
 | `progressTree.js` | 研究/社会制度ツリーのツリー状UI(前提条件からの配置計算・接続線の描画・項目の詳細画面)。§18参照 |
 | `treeForm.js` | ツリー画面を描くための `TreeFormData`(`gridFormData.js` の薄いラッパー。要: 補助リソースパック) |
 | `commands.js` | スラッシュコマンド(カスタムコマンド/`scriptevent`)・各種アクションの実処理 |
@@ -37,7 +38,7 @@
 ワールド側で個別に有効化する必要がある)には、`ui/server_form.json`(既存の`long_form`
 フォーム画面に、チェスト風パネル・マップモニター・ツリー画面への分岐を追加するオーバーライド)・
 `ui/chest_server_form.json`(チェスト風パネル本体)・`ui/monitor_server_form.json`
-(マップモニター)・`ui/tree_server_form.json`(研究/社会制度ツリー、§18)などが入っている。
+(マップモニター)・`ui/tree_server_form.json`(研究/社会制度ツリー、§18)・`ui/home_server_form.json`(新しいメニュー、§18)などが入っている。
 接続線テクスチャの生成スクリプトは同パックの `tools/gen_tree_lines.ps1`。詳細は§18、および
 同パック内の`CREDITS.md`(出典・ライセンス表記)を参照。
 

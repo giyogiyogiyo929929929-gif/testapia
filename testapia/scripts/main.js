@@ -13,6 +13,7 @@ import { getDistrictConstructionDef } from "./districts.js";
 import { getEffectiveCombatStrength, getEffectiveRangedStrength, isRangedUnit, getUnitClassLabel, getUnitDomainLabel, CITY_MAX_HP, WALL_MAX_HP } from "./combat.js";
 import { getActingPlayer, getActiveCivId, resolveCivName, getCivStorageHandle, getVirtualCivById } from "./civs.js";
 import { hasDiplomaticAgreement } from "./diplomacy.js";
+import { buildShortHud, getMenuStyle, HOME_MENU_STYLE } from "./homeMenu.js";
 import { syncUnitLabels } from "./unitLabels.js";
 import { syncUnitModels } from "./unitModels.js";
 import { tr, sendLocalized, setActionBarLocalized } from "./i18n.js";
@@ -232,6 +233,11 @@ system.runInterval(() => {
             // 💡 保有ゴールド(§23)。マスの所有者に関係なく、今操作している国家(ソロテストで
             //    仮想国家を操作中ならそちら)の残高を常に表示する。
             const viewerHandle = viewerCivId ? getCivStorageHandle(viewerCivId) : null;
+            // 💡 新しいメニューを使っている人には、短い表示を出す(§18)。
+            if (getMenuStyle(player) === HOME_MENU_STYLE) {
+                setActionBarLocalized(player, buildShortHud({ viewerId: viewerCivId, handle: viewerHandle, tile, tx, tz, tiles, turn }));
+                continue;
+            }
             const gold = viewerHandle ? getCachedCivGold(viewerCivId, viewerHandle) : 0;
             const goldLine = viewerHandle ? tr(`\n§6[Gold]x${gold}${gold < 0 ? " §c(破産中！)" : ""}`, `\n§6[Gold]x${gold}${gold < 0 ? " §c(Bankrupt!)" : ""}`) : "";
 

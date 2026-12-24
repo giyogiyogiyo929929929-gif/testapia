@@ -1803,7 +1803,8 @@ const tests = {
         turn.currentIndex = 0;
         state.setTurnState(turn);
         at(a, 5, 6);
-        // 「ユニットの移動」を押し、次に開いた移動先の一覧を全ページ読む
+        // 「ユニットの移動」を押し、次に開いた移動先の一覧を全ページ読む(元のメニューの表示を調べる)
+        a.setDynamicProperty("civ:menuStyle", "form");
         const seen = [];
         let labels = [];
         const proto = Object.getPrototypeOf(ActionFormData.prototype);
@@ -1841,6 +1842,52 @@ const tests = {
         const ids = [...P.getProductionIds(), ...F.getFacilityIds(), ...dis.getDistrictIds(), ...dis.getDistrictBuildingIds()];
         for (const id of [...ids, "/civ:research", "/civ:civic", "/civ:help"]) assert.ok(text.includes(id), id);
         assert.ok(!text.includes("${"));
+    },
+    async "X1 menu style: new menu by default, and switching both ways"() {
+        const { ActionFormData } = await import("@minecraft/server-ui");
+        const home = await g.L("homeMenu.js");
+        start([a, b]);
+        at(a, 2, 2);
+        const proto = Object.getPrototypeOf(ActionFormData.prototype);
+        const text = (v) => (typeof v === "string" ? v : (v?.rawtext ?? []).map((x) => x.text).join(""));
+        let title = "";
+        let labels = [];
+        let plan = [];
+        let titles = [];
+        proto.title = function (t) {
+            title = text(t);
+            return this;
+        };
+        proto.button = function (t) {
+            labels.push(text(t));
+            return this;
+        };
+        proto.show = function () {
+            const mine = labels;
+            labels = [];
+            titles.push(title);
+            const want = plan.shift();
+            const pick = want ? mine.findIndex((x) => x.includes(want)) : -1;
+            if (want) assert.ok(pick >= 0, `${want} is on the screen`);
+            return Promise.resolve(pick >= 0 ? { canceled: false, selection: pick } : { canceled: true });
+        };
+        const open = async (...steps) => {
+            plan = steps;
+            titles = [];
+            await g.ui.openMainMenu(a);
+            return titles;
+        };
+        const HOME = "§h§o§m§e";
+        assert.equal(home.getMenuStyle(a), "home");
+        assert.ok((await open())[0].startsWith(HOME), "new menu by default");
+        assert.ok(!(await open("設定", "元のメニュー")).at(-1).startsWith("§h"), "back to the plain form");
+        assert.equal(home.getMenuStyle(a), "form");
+        assert.ok(!(await open())[0].startsWith("§"), "stays on the old menu");
+        assert.ok((await open("新しいメニューに切り替える")).at(-1).startsWith(HOME));
+        assert.ok((await open("設定", "チェストUI")).at(-1).startsWith("§c§h§e§s§t"));
+        assert.equal(home.getMenuStyle(a), "chest");
+        a.setDynamicProperty("civ:menuStyle", "trial"); // 試作のころに保存された値
+        assert.equal(home.getMenuStyle(a), "home");
     },
 };
 // ---- 1件だけ動かす。名前を渡さなければ、テストの名前の一覧を出す。

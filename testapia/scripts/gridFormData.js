@@ -14,6 +14,7 @@ export class GridFormData {
     #titleText;
     #cellArray;
     #badgePrefix;
+    #bodyText;
 
     /**
      * @param {string} marker リソースパック側のUI定義が検知するマーカー文字列
@@ -30,6 +31,12 @@ export class GridFormData {
 
     title(text) {
         this.#titleText.rawtext.push({ text });
+        return this;
+    }
+
+    /** 本文。画面の定義(リソースパック側)に #form_text を描く場所があるときだけ表示される。 */
+    body(text) {
+        this.#bodyText = text;
         return this;
     }
 
@@ -52,6 +59,7 @@ export class GridFormData {
 
     show(player) {
         const form = new ActionFormData().title(this.#titleText);
+        if (this.#bodyText !== undefined) form.body(this.#bodyText);
         for (const [text, icon] of this.#cellArray) form.button(text, icon?.toString());
         return form.show(player);
     }

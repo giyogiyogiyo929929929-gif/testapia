@@ -28,34 +28,24 @@ import { refreshUnitLabelAt } from "./unitLabels.js";
 import { openMapMonitorMenu, describeMonitorTile } from "./mapMonitor.js";
 import { MonitorFormData, MONITOR_COLS, MONITOR_ROWS } from "./monitorForm.js";
 import { openProgressTreeMenu } from "./progressTree.js";
+import { getMenuStyle, setMenuStyle, showHomeMenu, showProductionPicker, showUnitsPicker, showDiplomacyPicker, showCivPicker, showListPicker, standInAt, HOME_MENU_STYLE, PICK_CIV_PREFIX, PICK_REQUEST_PREFIX, PRODUCE_AT_PREFIX, PICK_UNIT_PREFIX } from "./homeMenu.js";
 import { tr, sendLocalized, broadcastLocalized, getPlayerLang, setPlayerLang, LANG_EN, LANG_JA } from "./i18n.js";
 
 function isOperator(player) {
     return player.playerPermissionLevel === PlayerPermissionLevel.Operator;
 }
 
-// 💡 メニューの見た目(通常のフォーム / チェストUI)は試合の設定ではなく、プレイヤー個人の
-//    表示上の好みなので、player自身のDynamic Propertyに保存する(試合をまたいでも保持される)。
-//    必ず実プレイヤー(getRealPlayer)に対して読み書きすること。テスト国家/Botの擬似プレイヤーは
-//    実体が無い(Dynamic Propertyを持たない)ため。
-const MENU_STYLE_KEY = "civ:menuStyle";
-
-function getMenuStyle(realPlayer) {
-    return realPlayer.getDynamicProperty(MENU_STYLE_KEY) === "chest" ? "chest" : "form";
-}
-
-function setMenuStyle(realPlayer, style) {
-    realPlayer.setDynamicProperty(MENU_STYLE_KEY, style);
-}
-
 // 💡 ユニットの移動・攻撃UI(候補マスの文字リスト / mapMonitor風のグリッドから選ぶ)も、
-//    MENU_STYLE_KEYと同じくプレイヤー個人の好みなのでDynamic Propertyに保存する。
+//    メニューの見た目(homeMenu.js の getMenuStyle)と同じくプレイヤー個人の好みなのでDynamic Propertyに保存する。
 //    戦闘ユニット・宗教ユニットの「移動」「攻撃」、航空ユニットの「出撃」「略奪」「移設」
 //    すべてをこの1つの設定で切り替える。
 const UNIT_ACTION_UI_STYLE_KEY = "civ:unitActionUiStyle";
 
 function getUnitActionUiStyle(realPlayer) {
-    return realPlayer.getDynamicProperty(UNIT_ACTION_UI_STYLE_KEY) === "monitor" ? "monitor" : "list";
+    const style = realPlayer.getDynamicProperty(UNIT_ACTION_UI_STYLE_KEY);
+    // 💡 新しいメニュー(§18)では、自分で選んでいなければスクロールのないモニター版にする。
+    if (style === undefined && getMenuStyle(realPlayer) === HOME_MENU_STYLE) return "monitor";
+    return style === "monitor" ? "monitor" : "list";
 }
 
 function setUnitActionUiStyle(realPlayer, style) {
@@ -700,6 +690,10 @@ export async function openMainMenu(player) {
         action: "togglemenustyle",
         group: "system",
     });
+    // 💡 新しいメニューと元のメニューは、いつでも行き来できる(§18)。
+    buttons.push(menuStyle === HOME_MENU_STYLE
+        ? { text: tr("§b[UI] 元のメニューに戻す", "§b[UI] Switch back to the old menu"), action: "styleform", group: "system" }
+        : { text: tr("§b[UI] 新しいメニューに切り替える", "§b[UI] Switch to the new menu"), action: "stylehome", group: "system" });
     const unitActionUiStyle = getUnitActionUiStyle(realPlayer);
     buttons.push({
         text: unitActionUiStyle === "monitor" ? tr("§b[UI] ユニット操作をリスト選択に切り替える", "§b[UI] Select unit actions from a list") : tr("§b[UI] ユニット操作をモニター選択に切り替える", "§b[UI] Select unit actions on the monitor"),
@@ -715,7 +709,11 @@ export async function openMainMenu(player) {
     buttons.push({ text: tr("閉じる", "Close"), action: "close", group: "system" });
 
     let selection;
-    if (menuStyle === "chest") {
+    let homeAction;
+    if (menuStyle === HOME_MENU_STYLE) {
+        homeAction = await showHomeMenu(player, { body, buttons, tile: currentTile, tx, tz });
+        if (!homeAction) return;
+    } else if (menuStyle === "chest") {
         selection = await showMainMenuChest(realPlayer, body, buttons);
     } else {
         const form = new ActionFormData().title(tr("Civ Tactics メニュー", "Civ Tactics Menu")).body(body.join("\n"));
@@ -723,10 +721,26 @@ export async function openMainMenu(player) {
         const response = await form.show(realPlayer);
         selection = response.canceled ? undefined : response.selection;
     }
-    if (selection === undefined || selection < 0 || selection >= buttons.length) return;
-    const selectedAction = buttons[selection].action;
+    if (!homeAction && (selection === undefined || selection < 0 || selection >= buttons.length)) return;
+    const selectedAction = homeAction ?? buttons[selection].action;
+    // 💡 新しいメニューでは、生産の画面もスクロールのない形で出す。離れた都市のものも選べる(§18)。
+    if (homeAction && (homeAction === "production" || homeAction.startsWith(PRODUCE_AT_PREFIX))) {
+        const [cityTx, cityTz] = homeAction === "production" ? [tx, tz] : homeAction.slice(PRODUCE_AT_PREFIX.length).split(",").map(Number);
+        const atCity = standInAt(player, config, cityTx, cityTz);
+        const result = await showProductionPicker(atCity, cityTx, cityTz);
+        if (result === "list") await openProductionMenu(atCity, cityTx, cityTz);
+        // 選び終わったら、残りのやり残しを続けて片付けられるようにメニューへ戻る。
+        else if (result) await openMainMenu(player);
+        return;
+    }
 
     switch (selectedAction) {
+        case "stylehome":
+        case "styleform":
+            setMenuStyle(realPlayer, selectedAction === "stylehome" ? HOME_MENU_STYLE : "form");
+            await openMainMenu(player);
+            break;
+        case "homeback": await openMainMenu(player); break;
         case "togglemenustyle":
             setMenuStyle(realPlayer, menuStyle === "chest" ? "form" : "chest");
             await openMainMenu(player);
@@ -1340,7 +1354,7 @@ async function openDebugAllCivsMenu(realPlayer) {
         return { text: `${resolveCivName(civId) ?? civId} ${typeTag}`, action: civId };
     });
 
-    await showPaginatedMenu(
+    await showPaginatedForm(
         realPlayer,
         tr("[Intel] 全国家の情報閲覧", "[Intel] All Civs' Info"),
         tr("§7情報を見る国家を選択してください。(OP専用のデバッグ機能です)", "§7Choose a civ to view. (OP-only debug feature)"),
@@ -1522,7 +1536,7 @@ async function openDebugResourceCivMenu(realPlayer) {
         return { text: `${resolveCivName(civId) ?? civId} ${typeTag} §6[Gold]${gold}`, action: civId };
     });
 
-    await showPaginatedMenu(
+    await showPaginatedForm(
         realPlayer,
         tr("[Debug] 資源・ゴールドを編集", "[Debug] Edit Resources/Gold"),
         tr("§7在庫を編集する国家を選択してください。(OP専用のデバッグ機能です)", "§7Choose a civ whose stock to edit. (OP-only debug feature)"),
@@ -1675,7 +1689,7 @@ async function openDebugProgressMenu(realPlayer, tx, tz, ownerId, kind) {
         return { text: `${tag} ${defs[id].label}`, action: id };
     });
 
-    await showPaginatedMenu(
+    await showPaginatedForm(
         realPlayer, tr(`[Debug] ${getKindLabel(kind)}ツリーを直接編集`, `[Debug] Edit ${getKindLabel(kind)} Tree Directly`),
         tr(`§7対象国家: §f${resolveCivName(ownerId) ?? ownerId}\n§7タップで取得済み⇔未取得を切り替えます(前提条件は無視されます)。`, `§7Target civ: §f${resolveCivName(ownerId) ?? ownerId}\n§7Tap to toggle acquired/not acquired (prerequisites are ignored).`),
         items,
@@ -2338,6 +2352,11 @@ async function openGreatPersonMenu(player) {
             : tr(`${GREAT_PERSON_LABELS.civic}(社会制度ポイント+${GREAT_PERSON_EFFECTS.civic.points})`, `${GREAT_PERSON_LABELS.civic} (Civic points +${GREAT_PERSON_EFFECTS.civic.points})`),
         faith: tr(`${GREAT_PERSON_LABELS.faith}(自国の全都市の信仰力備蓄+${GREAT_PERSON_EFFECTS.faith.faithBonus})`, `${GREAT_PERSON_LABELS.faith} (Faith stored in all your cities +${GREAT_PERSON_EFFECTS.faith.faithBonus})`),
     };
+    const greatPersonGain = {
+        science: tr(`技術ポイント+${GREAT_PERSON_EFFECTS.science.points}`, `Tech pts +${GREAT_PERSON_EFFECTS.science.points}`),
+        civic: hasCompletedAll(player, "civic") ? tr(`技術ポイント+${civicAsScience}`, `Tech pts +${civicAsScience}`) : tr(`制度ポイント+${GREAT_PERSON_EFFECTS.civic.points}`, `Civic pts +${GREAT_PERSON_EFFECTS.civic.points}`),
+        faith: tr(`全都市の信仰+${GREAT_PERSON_EFFECTS.faith.faithBonus}`, `City faith +${GREAT_PERSON_EFFECTS.faith.faithBonus}`),
+    };
     const body = [
         tr(`§a科学: ${Math.floor(points.science)}/${GREAT_PERSON_THRESHOLD}`, `§aScience: ${Math.floor(points.science)}/${GREAT_PERSON_THRESHOLD}`),
         tr(`§d文化: ${Math.floor(points.civic)}/${GREAT_PERSON_THRESHOLD}`, `§dCulture: ${Math.floor(points.civic)}/${GREAT_PERSON_THRESHOLD}`),
@@ -2345,7 +2364,7 @@ async function openGreatPersonMenu(player) {
     ].join("\n");
     const items = Object.keys(labels)
         .filter((type) => (points[type] ?? 0) >= GREAT_PERSON_THRESHOLD)
-        .map((type) => ({ text: tr(`§b[Great] ${labels[type]}を招聘する`, `§b[Great] Recruit a ${labels[type]}`), action: type }));
+        .map((type) => ({ text: tr(`§b[Great] ${labels[type]}を招聘する`, `§b[Great] Recruit a ${labels[type]}`), action: type, cell: { name: GREAT_PERSON_LABELS[type], sub: greatPersonGain[type] } }));
 
     await showPaginatedMenu(
         getRealPlayer(player),
@@ -2442,6 +2461,7 @@ function getJoinedCivHandles(excludeId) {
  */
 export function openDiplomacyMenu(player, allCivs) {
     const realPlayer = getRealPlayer(player);
+    if (getMenuStyle(realPlayer) === HOME_MENU_STYLE) return openDiplomacyPicker(player);
     const myCiv = player;
     const requests = getRequestsFor(myCiv);
 
@@ -2486,6 +2506,28 @@ export function openDiplomacyMenu(player, allCivs) {
     });
 }
 
+/** 新しいメニュー(§18)の外交。提案と国を1画面に並べ、何かしたあとは結果を添えて同じ画面に戻る。 */
+async function openDiplomacyPicker(player) {
+    let note = "";
+    while (true) {
+        const civs = getJoinedCivHandles(player.id);
+        const picked = await showDiplomacyPicker(player, civs, note);
+        note = "";
+        if (!picked) return;
+        if (picked === "homeback") return openMainMenu(player);
+        if (picked.startsWith(PICK_REQUEST_PREFIX)) {
+            const request = getRequestsFor(player).find((r) => `${r.id}` === picked.slice(PICK_REQUEST_PREFIX.length));
+            if (request) note = await answerRequest(player, request, civs) ?? "";
+            continue;
+        }
+        const target = civs.find((c) => c.id === picked.slice(PICK_CIV_PREFIX.length));
+        if (!target) continue;
+        const action = await showCivPicker(player, target, describeCivDiplomacy(player, target));
+        if (!action) return;
+        if (action !== "homeback") note = await runCivDiplomacyAction(player, target, action) ?? "";
+    }
+}
+
 /**
  * 📩 届いた提案の確認・承認・拒否UI
  */
@@ -2510,10 +2552,16 @@ function openIncomingRequestsMenu(player, allCivs) {
 
     form.show(realPlayer).then(res => {
         if (res.canceled) return;
-        const selectedReq = requests[res.selection];
+        answerRequest(player, requests[res.selection], allCivs);
+    });
+}
 
-        const typeLabel = getRelationTypeLabel(selectedReq.type);
-        new MessageFormData()
+/** 届いた提案1件を承認するか拒否するか選んでもらう。結果の文章を返す(選ばずに閉じたら undefined)。 */
+function answerRequest(player, selectedReq, allCivs) {
+    const realPlayer = getRealPlayer(player);
+    const myCiv = player;
+    const typeLabel = getRelationTypeLabel(selectedReq.type);
+    return new MessageFormData()
             .title(tr(`提案の確認: ${selectedReq.fromName}`, `Review Proposal: ${selectedReq.fromName}`))
             .body(tr(`【${selectedReq.fromName}】から【${typeLabel}】の提案が届いています。\n承認しますか？`, `[${selectedReq.fromName}] has proposed a [${typeLabel}].\nAccept?`))
             .button1(tr("拒否する", "Decline"))
@@ -2524,22 +2572,16 @@ function openIncomingRequestsMenu(player, allCivs) {
 
                 const fromCiv = allCivs.find(c => c.id === selectedReq.fromId) ?? getCivStorageHandle(selectedReq.fromId) ?? { id: selectedReq.fromId };
 
-                if (actionRes.selection === 1) { // 承認
-                    const result = acceptRequest(myCiv, fromCiv, selectedReq.id);
-                    sendLocalized(player, result.message);
-                } else { // 拒否
-                    const result = rejectRequest(myCiv, selectedReq.id);
-                    sendLocalized(player, result.message);
-                }
+                const result = actionRes.selection === 1
+                    ? acceptRequest(myCiv, fromCiv, selectedReq.id)
+                    : rejectRequest(myCiv, selectedReq.id);
+                sendLocalized(player, result.message);
+                return result.message;
             });
-    });
 }
 
-/**
- * 🏳️ 個別国家との外交詳細UI（提案・解消）
- */
-function openCivDiplomacyDetail(player, targetCiv, allCivs) {
-    const realPlayer = getRealPlayer(player);
+/** 相手国との関係の説明と、今できることを組み立てる(元の画面と新しい画面の両方で使う)。 */
+function describeCivDiplomacy(player, targetCiv) {
     const myCiv = player;
     const currentRel = getRelation(myCiv, targetCiv.id);
 
@@ -2556,7 +2598,7 @@ function openCivDiplomacyDetail(player, targetCiv, allCivs) {
     if (currentRel === "alliance") relText = tr("同盟 締結中", "Alliance in effect");
     if (currentRel === "war") relText = tr("§4戦争中§r", "§4At war§r");
 
-    const body = [tr(`対象国: ${targetCiv.name}`, `Target civ: ${targetCiv.name}`), tr(`現在の関係: ${relText}`, `Current relationship: ${relText}`)];
+    const body = [];
     const truceRemaining = getTruceRemaining(myCiv, targetCiv.id);
     if (truceRemaining > 0) {
         body.push(tr(`§e停戦中: あと${truceRemaining}ターンは宣戦布告できません`, `§eTruce: war cannot be declared for ${truceRemaining} more turn(s)`));
@@ -2565,7 +2607,7 @@ function openCivDiplomacyDetail(player, targetCiv, allCivs) {
         body.push(tr(`§7同盟している国: ${getActiveAllianceCount(myCiv)}/${getAllianceLimit()}`, `§7Alliances: ${getActiveAllianceCount(myCiv)}/${getAllianceLimit()}`));
     }
     if (currentRel === "none") {
-        body.push(tr("§7※「関係なし」の相手の領土にはユニットが進入できません。攻撃・都市の占領にも宣戦布告が必要です。", "§7* Units cannot enter the territory of a civ you have no relationship with. Attacking and capturing cities also require a declaration of war."));
+        body.push(tr("§7※「関係なし」の相手の領土にはユニットが入れません。攻撃や占領にも宣戦布告が必要です。", "§7* Units cannot enter the territory of a civ you have no relationship with. Attacking and capturing cities also require a declaration of war."));
     }
     if (!diplomacyEnabled) {
         body.push(tr("§7※この試合では不可侵条約・同盟が無効に設定されています(新規提案不可)", "§7* Non-aggression pacts and alliances are disabled in this match (no new proposals)"));
@@ -2594,7 +2636,16 @@ function openCivDiplomacyDetail(player, targetCiv, allCivs) {
     }
     // 💡 §23参照。関係の種類を問わず(戦争中でも)一方的に贈与できる、相手の承諾を要さない取引。
     buttons.push({ text: tr("§6[Gold] ゴールドを贈る", "§6[Gold] Send gold"), action: "giftgold" });
-    if (buttons.length === 0) buttons.push({ text: tr("閉じる", "Close"), action: "close" });
+    return { relText, notes: body, buttons };
+}
+
+/**
+ * 🏳️ 個別国家との外交詳細UI（提案・解消）
+ */
+function openCivDiplomacyDetail(player, targetCiv, allCivs) {
+    const realPlayer = getRealPlayer(player);
+    const { relText, notes, buttons } = describeCivDiplomacy(player, targetCiv);
+    const body = [tr(`対象国: ${targetCiv.name}`, `Target civ: ${targetCiv.name}`), tr(`現在の関係: ${relText}`, `Current relationship: ${relText}`), ...notes];
 
     const form = new ActionFormData()
         .title(tr(`外交: ${targetCiv.name}`, `Diplomacy: ${targetCiv.name}`))
@@ -2603,15 +2654,20 @@ function openCivDiplomacyDetail(player, targetCiv, allCivs) {
 
     form.show(realPlayer).then(res => {
         if (res.canceled) return;
-        const selected = buttons[res.selection]?.action;
-
-        if (selected === "proposePact") sendDiplomaticProposal(player, targetCiv, "pact");
-        if (selected === "proposeAlliance") sendDiplomaticProposal(player, targetCiv, "alliance");
-        if (selected === "proposePeace") sendDiplomaticProposal(player, targetCiv, "peace");
-        if (selected === "break") confirmBreakRelation(player, targetCiv);
-        if (selected === "declareWar") confirmDeclareWar(player, targetCiv);
-        if (selected === "giftgold") promptGiftGold(player, targetCiv);
+        runCivDiplomacyAction(player, targetCiv, buttons[res.selection]?.action);
     });
+}
+
+/** 相手国の画面で選ばれたことを行う。結果の文章があれば返す。 */
+async function runCivDiplomacyAction(player, targetCiv, action) {
+    switch (action) {
+        case "proposePact": return sendDiplomaticProposal(player, targetCiv, "pact");
+        case "proposeAlliance": return sendDiplomaticProposal(player, targetCiv, "alliance");
+        case "proposePeace": return sendDiplomaticProposal(player, targetCiv, "peace");
+        case "break": return confirmBreakRelation(player, targetCiv);
+        case "declareWar": return confirmDeclareWar(player, targetCiv);
+        case "giftgold": return promptGiftGold(player, targetCiv);
+    }
 }
 
 /** 提案の送信処理。不可侵条約は「使節団」、同盟は「外交」civicの取得を条件とする。 */
@@ -2626,6 +2682,7 @@ function sendDiplomaticProposal(player, targetCiv, type) {
     }
     const res = sendRequest(player, targetCiv, type);
     sendLocalized(player, res.message);
+    return res.message;
 }
 
 /** 不可侵条約・同盟の解消・破棄の確認ダイアログ(相手の承諾は不要、即座に反映される)。 */
@@ -2634,7 +2691,7 @@ function confirmBreakRelation(player, targetCiv) {
     const currentRel = getRelation(player, targetCiv.id);
     const typeLabel = getRelationTypeLabel(currentRel);
 
-    new MessageFormData()
+    return new MessageFormData()
         .title(tr(`確認: ${typeLabel}の解消`, `Confirm: End ${typeLabel}`))
         .body(tr(`本当に【${targetCiv.name}】との【${typeLabel}】を解消・破棄しますか？\nこの操作は即座に反映されます。`, `Really end the [${typeLabel}] with [${targetCiv.name}]?\nThis takes effect immediately.`))
         .button1(tr("キャンセル", "Cancel"))
@@ -2644,6 +2701,7 @@ function confirmBreakRelation(player, targetCiv) {
             if (res.selection === 1) {
                 const result = breakRelation(player, targetCiv);
                 sendLocalized(player, result.message);
+                return result.message;
             }
         });
 }
@@ -2652,7 +2710,7 @@ function confirmBreakRelation(player, targetCiv) {
 function confirmDeclareWar(player, targetCiv) {
     const realPlayer = getRealPlayer(player);
 
-    new MessageFormData()
+    return new MessageFormData()
         .title(tr(`確認: 宣戦布告`, `Confirm: Declare War`))
         .body(tr(`本当に【${targetCiv.name}】に宣戦布告しますか？\n結んでいる不可侵条約・同盟があれば同時に破棄されます。\nこの操作は相手の承諾を必要とせず、即座に成立します。`, `Really declare war on [${targetCiv.name}]?\nAny non-aggression pact or alliance with them will be broken at the same time.\nThis does not need their consent and takes effect immediately.`))
         .button1(tr("キャンセル", "Cancel"))
@@ -2663,6 +2721,7 @@ function confirmDeclareWar(player, targetCiv) {
                 const result = declareWar(player, targetCiv);
                 if (result.ok) broadcast(result.message);
                 else sendLocalized(player, result.message);
+                return result.message;
             }
         });
 }
@@ -2687,7 +2746,33 @@ async function promptGiftGold(player, targetCiv) {
 const MENU_PAGE_SIZE = 10;
 
 /**
- * 選択肢の数が多くなりうるメニューを、ページ分割して表示する汎用ヘルパー。
+ * 選択肢の数が多くなりうるメニューを表示する汎用ヘルパー。新しいメニュー(§18)を使っている人には専用の画面で、
+ * それ以外の人には showPaginatedForm で出す。引数は同じで、items に cell: {name, sub} や icon を付けると専用の画面で使われる。
+ */
+async function showPaginatedMenu(realPlayer, title, bodyText, items, onSelect, onBack) {
+    if (getMenuStyle(realPlayer) !== HOME_MENU_STYLE) return showPaginatedForm(realPlayer, title, bodyText, items, onSelect, onBack);
+    const picked = await showListPicker(realPlayer, title, bodyText, items);
+    if (picked === "homeback") await onBack();
+    else if (picked) await onSelect(picked.item.action);
+}
+
+/**
+ * 小さなメニューを出し、選ばれたボタンのactionを返す(「戻る」は null、閉じたら undefined)。
+ */
+async function chooseAction(player, title, bodyText, buttons) {
+    const realPlayer = getRealPlayer(player);
+    if (getMenuStyle(realPlayer) === HOME_MENU_STYLE) {
+        const picked = await showListPicker(realPlayer, title, bodyText, buttons.filter((b) => b.action !== null));
+        return picked === "homeback" ? null : picked?.item.action;
+    }
+    const form = new ActionFormData().title(title).body(bodyText);
+    for (const btn of buttons) form.button(btn.text);
+    const result = await form.show(realPlayer);
+    return result.canceled || result.selection === undefined ? undefined : buttons[result.selection]?.action;
+}
+
+/**
+ * 選択肢を普通のフォームで、ページに分けて表示する。
  * 1画面あたりのボタン数を MENU_PAGE_SIZE 件までに抑えることで、フォームを開く際の
  * 重さ・数秒間の固まりを軽減する。
  * @param {any} realPlayer .show() に渡す実プレイヤー本体
@@ -2698,7 +2783,7 @@ const MENU_PAGE_SIZE = 10;
  * @param {() => (void|Promise<void>)} onBack 「戻る」が選ばれた時の処理
  * @param {number} [page] 表示するページ番号(0始まり)
  */
-async function showPaginatedMenu(realPlayer, title, bodyText, items, onSelect, onBack, page = 0) {
+async function showPaginatedForm(realPlayer, title, bodyText, items, onSelect, onBack, page = 0) {
     const totalPages = Math.max(1, Math.ceil(items.length / MENU_PAGE_SIZE));
     const currentPage = Math.max(0, Math.min(page, totalPages - 1));
     const start = currentPage * MENU_PAGE_SIZE;
@@ -2720,9 +2805,9 @@ async function showPaginatedMenu(realPlayer, title, bodyText, items, onSelect, o
     if (selected.kind === "item") {
         await onSelect(selected.action);
     } else if (selected.kind === "next") {
-        await showPaginatedMenu(realPlayer, title, bodyText, items, onSelect, onBack, currentPage + 1);
+        await showPaginatedForm(realPlayer, title, bodyText, items, onSelect, onBack, currentPage + 1);
     } else if (selected.kind === "prev") {
-        await showPaginatedMenu(realPlayer, title, bodyText, items, onSelect, onBack, currentPage - 1);
+        await showPaginatedForm(realPlayer, title, bodyText, items, onSelect, onBack, currentPage - 1);
     } else {
         await onBack();
     }
@@ -3122,6 +3207,15 @@ async function openCityRangedAttackMenu(player, cityTx, cityTz) {
  * (移動・攻撃コマンド自体が座標指定式で、その場にいる必要が無いため)。
  */
 async function openMyUnitsMenu(player) {
+    // 💡 新しいメニュー(§18)では、スクロールのない一覧にする。
+    if (getMenuStyle(getRealPlayer(player)) === HOME_MENU_STYLE) {
+        const picked = await showUnitsPicker(player);
+        if (picked?.startsWith(PICK_UNIT_PREFIX)) {
+            const [unitTx, unitTz] = picked.slice(PICK_UNIT_PREFIX.length).split(",").map(Number);
+            await openUnitActionMenu(player, unitTx, unitTz);
+        } else if (picked) await openMainMenu(player);
+        return;
+    }
     const config = getMapConfig();
     const tiles = config ? getTiles() : {};
 
@@ -3185,11 +3279,8 @@ async function openUnitActionMenu(player, tx, tz) {
         { text: tr("戻る", "Back"), action: null },
     ];
 
-    const form = new ActionFormData().title(unit.label ?? tr("戦闘ユニット", "Combat unit")).body(body.join("\n"));
-    for (const btn of buttons) form.button(btn.text);
-    const result = await form.show(getRealPlayer(player));
-    if (result.canceled || result.selection === undefined) return;
-    const action = buttons[result.selection]?.action;
+    const action = await chooseAction(player, unit.label ?? tr("戦闘ユニット", "Combat unit"), body.join("\n"), buttons);
+    if (action === undefined) return;
 
     if (action === "move") await openCombatUnitMoveMenu(player, tx, tz);
     else if (action === "attack") await openCombatUnitAttackMenu(player, tx, tz);
@@ -3238,6 +3329,11 @@ async function openAirbaseUnitsMenu(player) {
         items.push({
             text: tr(`${unit.label ?? roleLabel} (拠点:${entry.tx},${entry.tz}【${entry.city.name}】) HP:${Math.max(0, Math.round(unit.hp ?? 0))}/${unit.maxHp ?? 100}${patrolText}${actedText}`, `${unit.label ?? roleLabel} (Base: ${entry.tx},${entry.tz} [${entry.city.name}]) HP:${Math.max(0, Math.round(unit.hp ?? 0))}/${unit.maxHp ?? 100}${patrolText}${actedText}`),
             action: { tx: entry.tx, tz: entry.tz, index: entry.index },
+            icon: "textures/items/feather",
+            cell: {
+                name: `${unit.actedThisTurn ? "§7" : "§e"}${unit.label ?? roleLabel}`,
+                sub: `${entry.tx},${entry.tz} HP${Math.max(0, Math.round(unit.hp ?? 0))}${unit.patrol ? tr(" §b哨戒", " §bPatrol") : ""}`,
+            },
         });
     }
     if (myUnits.length === 0) body.push(tr("§7現在、航空基地に配置している航空ユニットはいません。都心には常に1枠あります(飛行場・滑走路でさらに拡張可能)。", "§7No air units are stationed at your airbases right now. Every city center always has 1 slot (expand further with an Airfield or Airstrip)."));
@@ -3270,15 +3366,12 @@ async function openAirUnitActionMenu(player, baseTx, baseTz, unitIndex) {
     const buttons = [];
     if (!unit.actedThisTurn) buttons.push({ text: tr("§c[Airstrike] 出撃(攻撃)", "§c[Airstrike] Sortie (attack)"), action: "strike" });
     if (unit.airRole === "bomber" && !unit.actedThisTurn) buttons.push({ text: tr("§c[Pillage] 略奪", "§c[Pillage] Pillage"), action: "pillage" });
-    if (canPatrol) buttons.push({ text: unit.patrol ? tr("§b[Patrol] 哨戒を解除する", "§b[Patrol] Stop patrolling") : tr("§b[Patrol] 哨戒を開始する", "§b[Patrol] Start patrolling"), action: "patrol" });
-    if (!unit.actedThisTurn) buttons.push({ text: tr("§e[Rebase] 別の航空基地へ移設する", "§e[Rebase] Rebase to another airbase"), action: "rebase" });
+    if (canPatrol) buttons.push({ text: unit.patrol ? tr("§b[Patrol] 哨戒を解除する", "§b[Patrol] Stop patrolling") : tr("§b[Patrol] 哨戒を開始する", "§b[Patrol] Start patrolling"), action: "patrol", cell: { name: unit.patrol ? tr("哨戒をやめる", "Stop patrol") : tr("哨戒を始める", "Start patrol") } });
+    if (!unit.actedThisTurn) buttons.push({ text: tr("§e[Rebase] 別の航空基地へ移設する", "§e[Rebase] Rebase to another airbase"), action: "rebase", cell: { name: tr("別の基地へ移す", "Rebase") } });
     buttons.push({ text: tr("戻る", "Back"), action: null });
 
-    const form = new ActionFormData().title(unit.label ?? roleLabel).body(body.join("\n"));
-    for (const btn of buttons) form.button(btn.text);
-    const result = await form.show(getRealPlayer(player));
-    if (result.canceled || result.selection === undefined) return;
-    const action = buttons[result.selection]?.action;
+    const action = await chooseAction(player, unit.label ?? roleLabel, body.join("\n"), buttons);
+    if (action === undefined) return;
 
     if (action === "strike") await openAirStrikeMenu(player, baseTx, baseTz, unitIndex);
     else if (action === "pillage") await openAirPillageMenu(player, baseTx, baseTz, unitIndex);
@@ -3589,11 +3682,8 @@ async function openReligionMenu(player) {
         if (check.ok) buttons.push({ text: tr("[Religion] 宗教を創始する", "[Religion] Found a religion"), action: "found" });
         buttons.push({ text: tr("戻る", "Back"), action: null });
 
-        const form = new ActionFormData().title(tr("[Religion] 宗教", "[Religion] Religion")).body(body.join("\n"));
-        for (const btn of buttons) form.button(btn.text);
-        const result = await form.show(realPlayer);
-        if (result.canceled || result.selection === undefined) return;
-        const action = buttons[result.selection]?.action;
+        const action = await chooseAction(player, tr("[Religion] 宗教", "[Religion] Religion"), body.join("\n"), buttons);
+        if (action === undefined) return;
 
         if (action === "found") (await import("./commands.js")).cmdFoundReligion(player);
         else await openMainMenu(player);
@@ -3617,11 +3707,8 @@ async function openReligionMenu(player) {
         { text: tr("戻る", "Back"), action: null },
     ];
 
-    const form = new ActionFormData().title(`[Religion] ${religionName}`).body(body.join("\n"));
-    for (const btn of buttons) form.button(btn.text);
-    const result = await form.show(realPlayer);
-    if (result.canceled || result.selection === undefined) return;
-    const action = buttons[result.selection]?.action;
+    const action = await chooseAction(player, `[Religion] ${religionName}`, body.join("\n"), buttons);
+    if (action === undefined) return;
 
     if (action === "rename") {
         const renameForm = new ModalFormData().title(tr("宗教の名前を変更", "Rename Religion")).textField(tr("新しい名前", "New name"), religionName, { defaultValue: religionName });
@@ -3673,7 +3760,7 @@ async function openDistrictBuildingMenu(player, tx, tz) {
         const replaceNote = def.exclusiveGroup && getDistrictBuildingIds().some(
             (otherId) => otherId !== id && getDistrictBuildingDef(otherId).exclusiveGroup === def.exclusiveGroup && city?.[otherId]
         ) ? tr(" §c(既存の発電所と置き換え)", " §c(replaces the existing power plant)") : "";
-        items.push({ text: tr(`${def.icon} ${def.label} (コスト:${def.cost})${replaceNote}`, `${def.icon} ${def.label} (Cost: ${def.cost})${replaceNote}`), action: id });
+        items.push({ text: tr(`${def.icon} ${def.label} (コスト:${def.cost})${replaceNote}`, `${def.icon} ${def.label} (Cost: ${def.cost})${replaceNote}`), action: id, cell: { name: def.label, sub: replaceNote ? tr(`コスト${def.cost} §c置き換え`, `Cost ${def.cost} §cswap`) : tr(`コスト${def.cost}`, `Cost ${def.cost}`) } });
     }
     if (items.length === 0) body.push(tr("§7現在建設できる建造物がありません。", "§7No buildings can be constructed right now."));
 
