@@ -210,7 +210,7 @@
 
 import { world, system } from "@minecraft/server";
 import { getMapConfig, getTiles, getMatchSettings, broadcast, setTile } from "./state.js";
-import { getTurnState, joinGame, startGame, endTurn, forceEndTurn, resumeWaitingTurn, getMeltdownRisk, findInterceptingAntiAirCity, getProjectedNetGold, getProductionGoldUpkeep, getDistrictGoldUpkeep } from "./turns.js";
+import { canUseCityProject, getCityProject, getTurnState, joinGame, startGame, endTurn, forceEndTurn, resumeWaitingTurn, getMeltdownRisk, findInterceptingAntiAirCity, getProjectedNetGold, getProductionGoldUpkeep, getDistrictGoldUpkeep } from "./turns.js";
 import { isFarEnoughFromCities, listCityPositions } from "./citySpacing.js";
 import { getVirtualCivById, addVirtualCiv, getCivStorageHandle } from "./civs.js";
 import { getAdjacentTiles, getAdjacentTileEntries, resolveOwningCityKey, getAdjacencyBonus } from "./adjacency.js";
@@ -229,7 +229,7 @@ import {
     cmdMoveCombatUnit, cmdAttackCombatUnit, cmdAttackCity, cmdCaptureCity, cmdHealCombatUnit, cmdUpgradeCombatUnit, cmdPurgeHeretic,
     cmdLaunchMissile,
     cmdAirStrike, cmdAirPillage, cmdSetAirPatrol, cmdRebaseAirUnit,
-    cmdCancelProduction, cmdRushBuyProduction, cmdRecruitGreatPerson, GREAT_PERSON_EFFECTS,
+    cmdCancelProduction, cmdRushBuyProduction, cmdSetCityProject, cmdRecruitGreatPerson, GREAT_PERSON_EFFECTS,
     cmdCityRangedAttack, cmdRepairWall, cmdChop,
     cmdFoundReligion, cmdBuyReligiousUnit, cmdMoveReligiousUnit, cmdProselytize,
     cmdAttackReligiousUnit, cmdStartInquisition, cmdInquisitorSuppress,
@@ -295,6 +295,9 @@ const AFFORD_TURNS_THREATENED = 5;
 // 💡 節約(§3-1)。都市が全部忙しいときの収支で、このターン数だけ先の残高がAFFORD_MIN_GOLDを下回るなら、都市を空けて稼ぐ。
 const SAVING_MIN_TURN = 21;
 const SAVING_TURNS = 3;
+// 💡 都市プロジェクト(§8)。残高に余裕があるときだけ、空いた都市の生産力をゴールド以外に変える。
+const PROJECT_MIN_GOLD = 150;
+const PROJECT_STOP_GOLD = 80;
 const MIN_DEFENDERS_PER_CITY = 2;       // 脅威があるとき、この数まではゆるい条件で部隊を作る
 // 💡 沿岸都市1つにつき保有してよい帆船の隻数の目安。内陸都市は帆船を配置できないため、
 //    上限は「沿岸都市の数×この値」で計算する(unitCounts.coastalCityCount参照)。
@@ -720,6 +723,28 @@ function isBotSaving(botIdentity, tiles) {
     if (getTurnState().turnNumber < SAVING_MIN_TURN) return false;
     const gold = botIdentity.getDynamicProperty("strategic_gold") ?? 0;
     return gold + getProjectedNetGold(botIdentity.id, tiles, 0) * SAVING_TURNS < AFFORD_MIN_GOLD;
+}
+
+/** 空いた都市の使い道(§8の都市プロジェクト)を選ぶ。残高が150以上なら研究か祈り、80を下回るか節約中ならゴールド。 */
+function runBotProjects(civId, tiles, config) {
+    const handle = getCivStorageHandle(civId);
+    if (!handle) return;
+    const gold = handle.getDynamicProperty("strategic_gold") ?? 0;
+    for (const key in tiles) {
+        const t = tiles[key];
+        if (t.ownerId !== civId || !t.city) continue;
+        const [tx, tz] = key.split(",").map(Number);
+        const bot = makeBotIdentity(civId, tx, tz, config);
+        if (!bot) continue;
+        const current = getCityProject(key, tiles);
+        let next = current;
+        if (gold < PROJECT_STOP_GOLD || isBotSaving(bot, tiles)) next = "gold";
+        else if (gold >= PROJECT_MIN_GOLD) {
+            if (canUseCityProject("research", key, tiles)) next = "research";
+            else next = hasFoundedReligion(handle) && canUseCityProject("prayer", key, tiles) ? "prayer" : "gold";
+        }
+        if (next !== current) cmdSetCityProject(bot, next);
+    }
 }
 
 // 💡 ゴールド経済(§23)の考慮。ユニット・建造物・区域・区域専用建造物はいずれも毎ターンの
@@ -2576,6 +2601,9 @@ export function runBotTurn(civId) {
         //    即時完成させる。以前のBotはゴールドを使う手段を1つも持っていなかった。
         tryBotRushBuy(bot, t.city, threatened, unitCounts, tiles);
     }
+
+    // 7-2. 空いている都市の生産力の使い道を選ぶ。
+    runBotProjects(civId, getTiles(), config);
 
     // 8. 研究・社会制度(マス座標に依存しないので位置は原点でよい)。脅威がある間は
     //    弓術(弓兵解禁)を優先し、無ければ経済・成長寄りの技術を優先する。

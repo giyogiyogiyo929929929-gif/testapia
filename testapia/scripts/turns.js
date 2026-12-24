@@ -70,12 +70,36 @@ export function getMeltdownRisk(age) {
 }
 // 💡 生産も区域の建設もしていない都市の生産力のうち、ゴールドになる割合(§23)。
 const IDLE_PRODUCTION_GOLD_SHARE = 0.25;
+// 💡 都市プロジェクト(§8)。空いた都市の生産力の使い道。districtは、その都市に要る区域。
+export const CITY_PROJECTS = {
+    gold: { label: tr("ゴールド", "Gold"), output: tr("ゴールド", "Gold"), share: IDLE_PRODUCTION_GOLD_SHARE },
+    research: { label: tr("研究", "Research"), output: tr("科学力", "Science"), share: 0.15, district: "campus", districtLabel: tr("キャンパス", "Campus") },
+    prayer: { label: tr("祈り", "Prayer"), output: tr("信仰力", "Faith"), share: 0.15, district: "sacredSite", districtLabel: tr("聖地", "Sacred Site") },
+};
+/** この都市で、今その使い道を選べるかどうか。 */
+export function canUseCityProject(id, cityKey, tiles) {
+    const def = CITY_PROJECTS[id];
+    return !!def && (!def.district || hasCityDistrict(cityKey, def.district, tiles));
+}
+/** この都市の、空いたときの使い道。条件の区域を失っている間はゴールドになる。 */
+export function getCityProject(cityKey, tiles) {
+    const id = tiles[cityKey]?.city?.project;
+    return id && canUseCityProject(id, cityKey, tiles) ? id : "gold";
+}
+/** その使い道にしたとき、生産力productionから毎ターン入る量。 */
+export function getProjectAmount(id, production) {
+    return Math.floor(production * CITY_PROJECTS[id].share);
+}
 // 💡 Botの収支の見積もりに、上のゴールドを数える割合。都市がずっと空いているとは限らないので控えめにする。
 const IDLE_GOLD_FORECAST_SHARE = 0.3;
-/** 何も作っていない都市が、1ターンに生産力から得るゴールド(§23)。生産中・建設中なら0。 */
-function getIdleProductionGold(city, production) {
-    if (city.production || city.districtConstruction) return 0;
-    return Math.floor(production * IDLE_PRODUCTION_GOLD_SHARE);
+/** 何も作っていない都市が、1ターンに生産力から得る物(§8、§23)。生産中・建設中なら、どれも0。 */
+function getIdleOutput(cityKey, tiles, production) {
+    const output = { gold: 0, research: 0, prayer: 0 };
+    const city = tiles[cityKey].city;
+    if (city.production || city.districtConstruction) return output;
+    const id = getCityProject(cityKey, tiles);
+    output[id] = getProjectAmount(id, production);
+    return output;
 }
 // 💡 工場・発電所(§24)の効果が届くマス数。都市は4マス以上離れているため、1では2つの都市に届かない。
 const INDUSTRIAL_RANGE = 2;
@@ -592,7 +616,7 @@ export function getCityGoldBreakdown(cityKey, tiles) {
     //    載せて(_facilityGold)いるので、ここでassignedTilesを再走査しない。
     const facilityGold = yields._facilityGold ?? 0;
     const other = yields.gold - base - luxuryGold - facilityGold;
-    const idle = getIdleProductionGold(cityTile.city, yields.production);
+    const idle = getIdleOutput(cityKey, tiles, yields.production).gold;
     return { base, luxuryCount, luxuryGold, facilityGold, other, idle, total: yields.gold + idle };
 }
 
@@ -903,9 +927,16 @@ function processPlayerTurnStart(playerId){const config=getMapConfig();if(!config
     for(const key in tiles){const t=tiles[key];if(t.city?.tradingPost?.status==="active"&&t.city.tradingPost.routes){for(const route of t.city.tradingPost.routes){if(t.ownerId===playerId)totalTradeScience+=route.scienceBonus??0;if(tiles[route.targetKey]?.ownerId===playerId)totalTradeScience+=route.scienceBonus??0;}
         if(t.ownerId===playerId){for(const route of t.city.tradingPost.routes)route.remainingTurns--;if(!t.city.tradingPost.routes.length||t.city.tradingPost.routes.some(r=>r.remainingTurns<=0))connectTradeRoutes(key,t.city,tiles);}
     }}
-    // 💡 余った生産力のゴールド(§23)。この手番で完成する都市は含めないよう、生産を進める前に数える。
-    let idleGold=0;
-    for(const c of playerCities)idleGold+=getIdleProductionGold(c.tile.city,cityProductionIncomes[c.key]??0);
+    // 💡 余った生産力の使い道(§8、§23)。この手番で完成する都市は含めないよう、生産を進める前に数える。
+    let idleGold=0,idleScience=0,idleFaith=0;
+    for(const c of playerCities){
+        const idle=getIdleOutput(c.key,tiles,cityProductionIncomes[c.key]??0);
+        idleGold+=idle.gold;idleScience+=idle.research;idleFaith+=idle.prayer;
+        cityFaithIncomes[c.key]=(cityFaithIncomes[c.key]??0)+idle.prayer;
+    }
+    totalDistrictScience+=idleScience;
+    if(idleScience>0)summaryReport.push(tr(`§b[Science] 空いた都市の「研究」で科学力+${idleScience}`, `§b[Science] Research in idle cities: Science +${idleScience}`));
+    if(idleFaith>0)summaryReport.push(tr(`§d[Faith] 空いた都市の「祈り」で信仰力+${idleFaith}(下の都市ごとの信仰力に含む)`, `§d[Faith] Prayer in idle cities: Faith +${idleFaith} (included in each city's faith below)`));
     if(idleGold>0){strategicIncomes.gold+=idleGold;summaryReport.push(tr(`§6[Gold] 何も作っていない都市の生産力がゴールドになりました: +${idleGold}`, `§6[Gold] Unused city production was turned into gold: +${idleGold}`));}
     for(const c of playerCities){const city=c.tile.city;if(!city.production)continue;const r=tickProduction(city,cityProductionIncomes[c.key]??0,{cityKey:c.key,tiles,connectTradeRoutes,isAllied:isAlliedOrSameCiv,player});if(r)summaryReport.push(r.message);}
     for(const c of playerCities){const city=c.tile.city;if(!city.districtConstruction)continue;const r=tickDistrictConstruction(city,cityProductionIncomes[c.key]??0,tiles,c.tile.ownerId);if(r)summaryReport.push(r.message);}

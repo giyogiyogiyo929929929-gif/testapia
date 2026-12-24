@@ -10,7 +10,7 @@
 import { ActionFormData, MessageFormData, getPlayerLang, localize, tr } from "./i18n.js";
 import { GridFormData } from "./gridFormData.js";
 import { getTile, getTiles } from "./state.js";
-import { getTurnState, getActiveTurnLimit, getCityCurrentYields, getCivScores, isPlayersTurn, STRATEGIC_RESOURCES } from "./turns.js";
+import { CITY_PROJECTS, canUseCityProject, getCityProject, getProjectAmount, getTurnState, getActiveTurnLimit, getCityCurrentYields, getCivScores, isPlayersTurn, STRATEGIC_RESOURCES } from "./turns.js";
 import { TERRAIN_TYPES, RESOURCE_TYPES } from "./mapGen.js";
 import { PRODUCTION_DEFS, RUSH_BUY_GOLD_PER_PRODUCTION, canStartProduction } from "./production.js";
 import { getDistrictConstructionDef } from "./districts.js";
@@ -263,7 +263,7 @@ async function showPicker(realPlayer, title, sections, { extra = [], note = "", 
     }
 }
 
-/** やり残しを、先に片付けてほしい順に並べる。先頭が右下の大きいボタンになる。 */
+/** やり残しを、先に片付けてほしい順に並べる。先頭が右下の大きいボタンになる。使い道(§8)を選んである都市は、空いていても促さない。 */
 function collectTodos(player, hereKey) {
     const tiles = getTiles();
     const idle = [];
@@ -272,7 +272,7 @@ function collectTodos(player, hereKey) {
         const tile = tiles[key];
         const unit = tile.combatUnit;
         if (unit?.ownerId === player.id && isUnmoved(unit)) ready++;
-        if (tile.city && tile.ownerId === player.id && !tile.city.production && !tile.city.districtConstruction) idle.push({ key, name: tile.city.name });
+        if (tile.city && tile.ownerId === player.id && !tile.city.production && !tile.city.districtConstruction && getCityProject(key, tiles) === "gold") idle.push({ key, name: tile.city.name });
     }
     const todos = [];
     for (const [kind, name] of [["technology", tr("研究を選ぶ", "Choose tech")], ["civic", tr("制度を選ぶ", "Choose civic")]]) {
@@ -303,13 +303,13 @@ function cityHpText(city) {
 }
 
 /** 作っている物の短い説明。何も作っていなければ、そう書く。 */
-function workText(city) {
+function workText(city, project) {
     const parts = [];
     const def = city.production ? PRODUCTION_DEFS[city.production.id] : null;
     if (def) parts.push(`${def.label} ${Math.floor(city.production.progress)}/${city.production.cost}`);
     const construction = city.districtConstruction;
     if (construction) parts.push(`${getDistrictConstructionDef(construction)?.label ?? construction.id} ${Math.floor(construction.progress)}/${construction.cost}`);
-    return parts.length > 0 ? tr(`生産中: ${parts.join("、")}`, `Producing: ${parts.join(", ")}`) : tr("§e何も作っていない", "§eNothing in production");
+    return parts.length > 0 ? tr(`生産中: ${parts.join("、")}`, `Producing: ${parts.join(", ")}`) : project !== "gold" ? tr(`空いているので「${CITY_PROJECTS[project].label}」中`, `Idle: ${CITY_PROJECTS[project].label}`) : tr("§e何も作っていない", "§eNothing in production");
 }
 
 /** 都市の詳細を見てよいか(§18の「他国の都市の詳細情報は非表示」と同じ決まり)。 */
@@ -338,10 +338,11 @@ function unitLine(unit, viewerId) {
     return tr(`${owner}${name} §f${hp} 戦闘力${strengthText(unit)} 移動${move}`, `${owner}${name} §f${hp} Strength ${strengthText(unit)} Move ${move}`);
 }
 
-function cityLines(city, ownerId, viewerId) {
+function cityLines(cityKey, tiles, viewerId) {
+    const { city, ownerId } = tiles[cityKey];
     if (!canSeeCity(viewerId, ownerId)) return [`§6${city.name} §f${cityHpText(city)}`];
     const people = tr(`人口 ${city.population}/${city.housing}`, `Pop ${city.population}/${city.housing}`);
-    return [`§6${city.name} §f${people}  ${cityHpText(city)}`, `§f${workText(city)}`];
+    return [`§6${city.name} §f${people}  ${cityHpText(city)}`, `§f${workText(city, getCityProject(cityKey, tiles))}`];
 }
 
 /** 上の帯の2行目。持っていない資源は出さない。ゴールドは、0や赤字でも大事なので必ず先頭に出す。 */
@@ -356,7 +357,7 @@ function resourceText(player) {
 }
 
 /** 左の説明欄。今いるマスと、そこにある都市・ユニットを短く書く。 */
-function placeText(tile, player, showHint) {
+function placeText(tile, tx, tz, player, showHint) {
     if (!tile) return tr("§7マップの外です", "§7Outside the map");
     const lines = [`§b${TERRAIN_TYPES[tile.type]?.label ?? tile.type}`];
     if (tile.resource) lines.push(`§e${withoutNote(RESOURCE_TYPES[tile.resource]?.label ?? tile.resource)}`);
@@ -371,7 +372,10 @@ function placeText(tile, player, showHint) {
         lines.push(city.wall ? tr(`§fHP${hp} 防壁${wall}`, `§fHP${hp} Wall${wall}`) : `§fHP ${hp}`);
         const work = visible ? currentWork(city) : null;
         if (work) lines.push(`§a${work.label}`, `§a ${work.progress}/${work.cost}`);
-        else if (visible) lines.push(tr("§e生産していない", "§eIdle"));
+        else if (visible) {
+            const project = getCityProject(`${tx},${tz}`, getTiles());
+            lines.push(project === "gold" ? tr("§e生産していない", "§eIdle") : tr(`§a${CITY_PROJECTS[project].label}(空き)`, `§a${CITY_PROJECTS[project].label} (idle)`));
+        }
     } else {
         lines.push(tr(`§f食料${tile.foodYield ?? 0} 生産力${tile.productionYield ?? 0}`, `§fFood ${tile.foodYield ?? 0} Prod ${tile.productionYield ?? 0}`));
     }
@@ -468,7 +472,7 @@ export async function showHomeMenu(player, { body, buttons, tile, tx, tz, submen
         primary = here.find((c) => c.action === (turn.playerOrder?.length > 0 && available.has("start") ? "start" : "join"));
     }
 
-    const form = new HomeFormData().title(`${turnText(player)}${playing ? `\n${resourceText(player)}` : ""}`).body(placeText(tile, player, turn.started && here.every((c) => c.action === "cityview")));
+    const form = new HomeFormData().title(`${turnText(player)}${playing ? `\n${resourceText(player)}` : ""}`).body(placeText(tile, tx, tz, player, turn.started && here.every((c) => c.action === "cityview")));
     const actions = new Map();
     const put = (slot, c, width) => {
         form.setSlot(slot, fit(c.name, width), c.sub ? [fit(c.sub, width)] : null, c.icon);
@@ -515,6 +519,8 @@ export async function showHomeMenu(player, { body, buttons, tile, tx, tz, submen
     return action;
 }
 
+const PROJECT_ICONS = { gold: "textures/items/gold_ingot", research: NATION_CELLS.technology[1], prayer: NATION_CELLS.religion[1] };
+
 function rushBuyCost(production) {
     return Math.ceil(Math.max(0, production.cost - production.progress) * RUSH_BUY_GOLD_PER_PRODUCTION);
 }
@@ -532,6 +538,7 @@ export async function showProductionPicker(player, tx, tz) {
     const { production } = getCityCurrentYields(key, tiles);
     const units = [];
     const buildings = [];
+    const projects = [];
     const current = [];
     const def = city.production ? PRODUCTION_DEFS[city.production.id] : null;
     if (def) {
@@ -548,17 +555,28 @@ export async function showProductionPicker(player, tx, tz) {
             (isUnit ? units : buildings).push(cell(d.label, tr(`§7約${turns}ターン`, `§7${turns} turns`), icon, `start:${id}`));
         }
     }
+    // 💡 空いたときの使い道(§8)。ゴールドしか選べない都市では出さない。
+    const projectIds = Object.keys(CITY_PROJECTS).filter((id) => canUseCityProject(id, key, tiles));
+    if (projectIds.length > 1) {
+        const active = getCityProject(key, tiles);
+        for (const id of projectIds) {
+            const { label, output } = CITY_PROJECTS[id];
+            projects.push(cell(`${id === active ? "§a" : ""}${label}`, tr(`§7+${getProjectAmount(id, production)} ${output}`, `§7+${getProjectAmount(id, production)} ${output}`), PROJECT_ICONS[id], `project:${id}`));
+        }
+    }
+    const note = projects.length > 0 ? tr("§7最後の行は、何も作っていない間の生産力の使い道です。§a緑§7が今の設定で、変えるまで続きます。", "§7The last row is what production turns into while idle. §aGreen§7 is the current choice; it stays until you change it.") : "";
     // 💡 押せない物を箱の形で出さないため、作っている途中の物は上の帯に文字で書く。
     const status = def
         ? tr(`§a${def.label} を生産中  ${Math.floor(city.production.progress)}/${city.production.cost}`, `§aProducing ${def.label}  ${Math.floor(city.production.progress)}/${city.production.cost}`)
         : tr("§e何を作るか選んでください", "§eChoose what to produce");
     const title = tr(`§f生産: §6${city.name}  §f生産力 ${production}`, `§fProduce: §6${city.name}  §fProduction ${production}`);
-    const action = await showPicker(getRealPlayer(player), `${title}\n${status}`, [current, units, buildings], { extra: [cell(tr("作れない物", "Locked"), "", undefined, "list")] });
+    const action = await showPicker(getRealPlayer(player), `${title}\n${status}`, [current, units, buildings, projects], { extra: [cell(tr("作れない物", "Locked"), "", undefined, "list")], note });
     if (action === undefined || action === "list") return action;
     if (action === "homeback") return "back";
     const commands = await import("./commands.js");
     if (action === "cancel") commands.cmdCancelProduction(player);
     else if (action === "rushbuy") commands.cmdRushBuyProduction(player);
+    else if (action.startsWith("project:")) commands.cmdSetCityProject(player, action.slice("project:".length));
     else commands.cmdStartProduction(player, action.slice("start:".length));
     return "done";
 }
@@ -693,7 +711,7 @@ export function buildShortHud({ viewerId, handle, tile, tx, tz, tiles, turn }) {
     const cityTile = tile.city ? tile : tiles[tile.belongsToCityKey];
     if (cityTile?.city) {
         // 💡 都市の外のマスでは、どの都市の土地かが分かれば足りるので1行にする。
-        if (tile.city) lines.push(...cityLines(cityTile.city, cityTile.ownerId, viewerId));
+        if (tile.city) lines.push(...cityLines(`${tx},${tz}`, tiles, viewerId));
         else lines.push(`§6${cityTile.city.name}`);
     }
     if (tile.combatUnit) lines.push(unitLine(tile.combatUnit, viewerId));

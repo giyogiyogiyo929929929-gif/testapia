@@ -2,7 +2,7 @@
 import { world, system, BlockPermutation, PlayerPermissionLevel, CustomCommandStatus, CustomCommandParamType, CommandPermissionLevel } from "@minecraft/server";
 import { generateMap, TERRAIN_TYPES, worldToTile, TILE_SIZE, RESOURCE_TYPES, ASSUMED_SIMULATION_RANGE_BLOCKS, isImpassableTerrain, isWaterTerrain } from "./mapGen.js";
 import { getMapConfig, setMapConfig, getTile, setTile, resetAll, setTiles, getTiles, broadcast, getMatchSettings, getMapGenSettings, claimWonder, releaseWonder } from "./state.js";
-import { forgetTileBlocks, joinGame, turnInfoText, isPlayersTurn, endGame, getTurnState, setTurnState, getCityCurrentYields, resolveMissileImpact, getPlayerColor, checkAndAnnounceVictory, connectTradeRoutes, isAlliedOrSameCiv, findInterceptingAntiAirCity } from "./turns.js";
+import { CITY_PROJECTS, canUseCityProject, getCityProject, forgetTileBlocks, joinGame, turnInfoText, isPlayersTurn, endGame, getTurnState, setTurnState, getCityCurrentYields, resolveMissileImpact, getPlayerColor, checkAndAnnounceVictory, connectTradeRoutes, isAlliedOrSameCiv, findInterceptingAntiAirCity } from "./turns.js";
 import { PRODUCTION_DEFS, canStartProduction, startProduction, cancelProduction, tickProduction, addWorkers, consumeWorkerAction, hasAvailableWorkerAction, getProductionIds, RUSH_BUY_GOLD_PER_PRODUCTION, getUnitUpgrade, announceSpaceStart, loseSpaceProgram } from "./production.js";
 import { getDefinition, getKindLabel, startProgress, getDefinitions, getGreatPersonPoints, recruitGreatPerson, grantProgressPoints, GREAT_PERSON_THRESHOLD } from "./progression.js";
 import { hasDiplomaticAgreement, signAgreement, isAtWar } from "./diplomacy.js";
@@ -572,6 +572,31 @@ export function cmdCancelProduction(player) {
     if (def?.isWonder) releaseWonder(cancelled.id, player.id);
     const label = def?.label ?? cancelled.id;
     broadcast(tr(`§7[Stop] ${player.name} が都市【${tile.city.name}】の【${label}】の生産を中止しました。(蓄積生産力 ${cancelled.progress} は次の生産へ引き継がれます)`, `§7[Stop] ${player.name} cancelled production of [${label}] in the city [${tile.city.name}]. (Accumulated production ${cancelled.progress} carries over to the next item)`));
+    return { ok: true };
+}
+
+/** 足元の自都市の、空いたときの使い道(§8の都市プロジェクト)を変える。メニューとBotから使う。 */
+export function cmdSetCityProject(player, id) {
+    const config = getMapConfig();
+    if (!config) { reply(player, tr("§cマップ未生成です。", "§cThe map has not been generated.")); return { ok: false }; }
+    if (!isPlayersTurn(player)) { reply(player, tr("§cあなたのターンではありません。", "§cIt's not your turn.")); return { ok: false }; }
+
+    const { tx, tz } = worldToTile(config, Math.floor(player.location.x), Math.floor(player.location.z));
+    const tile = getTile(tx, tz);
+    if (!tile?.city) { reply(player, tr("§cここにあなたの都市はありません。", "§cYou have no city here.")); return { ok: false }; }
+    if (tile.ownerId !== player.id) { reply(player, tr("§cこの都市の所有権がありません。", "§cYou don't own this city.")); return { ok: false }; }
+
+    const def = CITY_PROJECTS[id];
+    if (!def) return { ok: false };
+    const cityKey = `${tx},${tz}`;
+    if (!canUseCityProject(id, cityKey, getTiles())) {
+        reply(player, tr(`§c「${def.label}」にするには、この都市に【${def.districtLabel}】が必要です。`, `§c"${def.label}" requires a [${def.districtLabel}] in this city.`));
+        return { ok: false };
+    }
+    if (id === "gold") delete tile.city.project;
+    else tile.city.project = id;
+    setTile(tx, tz, tile);
+    reply(player, tr(`§a都市【${tile.city.name}】は、何も作っていない間、生産力を${def.output}に変えます。`, `§aWhile idle, [${tile.city.name}] now turns production into ${def.output}.`));
     return { ok: true };
 }
 
@@ -2212,6 +2237,7 @@ export function cmdCaptureCity(player, tx, tz) {
     // 💡 占領した都市の都心HP・防壁シールドは満タンに戻す(占領直後にすぐ奪い返されるのを防ぐ、
     //    新しい統治下での再出発という位置づけ)。防壁そのものは破壊せず引き継ぐ(他の建造物と同じ)。
     loseSpaceProgram(tile.city, previousOwnerName);
+    delete tile.city.project; // 前の持ち主が選んだ使い道(§8)は引き継がない
     tile.city.hp = CITY_MAX_HP;
     if (tile.city.wall) tile.city.wallHp = WALL_MAX_HP;
     tile.city.attackedRecently = false;

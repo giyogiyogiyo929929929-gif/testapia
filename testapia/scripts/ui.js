@@ -4,7 +4,7 @@ import { ActionFormData, ModalFormData, MessageFormData } from "./i18n.js";
 import { ChestFormData } from "./chestForms.js";
 import { getMapConfig, getTile, getTiles, setTiles, getMatchSettings, setMatchSettings, getMapGenSettings, setMapGenSettings, resetMapGenSettings, broadcast } from "./state.js";
 import { worldToTile, TERRAIN_TYPES, RESOURCE_TYPES } from "./mapGen.js"
-import { turnInfoText, isPlayersTurn, joinGame, endGame, getTurnState, setTurnState, calculateCityFoodIncomes, getCityCurrentYields, getCityGoldBreakdown, formatGoldBreakdownText, debugForceVictory, connectTradeRoutes, getPlayerColor, isLuxuryResource, GOLD_PER_LUXURY_RESOURCE, STRATEGIC_RESOURCES, getCivScores, getActiveTurnLimit, getMeltdownRisk } from "./turns.js";
+import { CITY_PROJECTS, canUseCityProject, getCityProject, getProjectAmount, turnInfoText, isPlayersTurn, joinGame, endGame, getTurnState, setTurnState, calculateCityFoodIncomes, getCityCurrentYields, getCityGoldBreakdown, formatGoldBreakdownText, debugForceVictory, connectTradeRoutes, getPlayerColor, isLuxuryResource, GOLD_PER_LUXURY_RESOURCE, STRATEGIC_RESOURCES, getCivScores, getActiveTurnLimit, getMeltdownRisk } from "./turns.js";
 import { PRODUCTION_DEFS, canStartProduction, getTotalWorkerActionsRemaining, WORKER_ACTIONS_PER_UNIT, getWorkerCount, RUSH_BUY_GOLD_PER_PRODUCTION, getUnitUpgrade, getSpaceStage, getSpaceTurnsLeft } from "./production.js";
 import { getFacilityIds, getFacilityDef, canInstallFacility } from "./facilities.js";
 import { getDistrictIds, getDistrictDef, getDistrictConstructionDef, canStartDistrict, getDistrictBuildingIds, getDistrictBuildingDef, canStartDistrictBuilding, isSacredSiteTile, hasCityDistrict, findPillageTarget } from "./districts.js";
@@ -485,6 +485,8 @@ export async function openMainMenu(player, submenu = undefined) {
                 } else {
                     body.push(tr(`§f  - §7現在生産中の物はありません`, `§f  - §7Nothing is being produced`));
                 }
+                const projectLabel = CITY_PROJECTS[getCityProject(`${tx},${tz}`, allTiles)].label;
+                body.push(tr(`§f  - 空いたときの使い道: §a${projectLabel}`, `§f  - While idle: §a${projectLabel}`));
 
                 // 💡 進行中の区域建設(city.production とは別枠)も表示する。
                 if (city.districtConstruction) {
@@ -919,7 +921,7 @@ const HELP_TOPICS = [
             tr("・食料が十分に貯まると、一定量ごとに人口が1増えます(住宅上限まで)。", "- When enough food is stored, population grows by 1 at each threshold (up to the housing limit)."),
             tr("・住宅上限は、穀物庫・水道橋・下水道と、森の伐採で増やせます。水道橋は、川・池・湖が隣にない都市ほどよく効きます。", "- Raise the housing limit with a Granary, Aqueduct, Sewer, or by chopping forests. The Aqueduct helps more in cities with no river, pond, or lake next to them."),
             tr("・「施設」はマスを消費して即座に設置できる建造物、「区域」は別のマスを使って複数ターンかけて建てる大型施設です。", "- \"Facilities\" are built instantly on a tile; \"districts\" are large structures built over several turns on a separate tile."),
-            tr("・何も作っていない都市は、生産力の25%が毎ターンゴールドになります。", "- Cities that are not building anything turn 25% of their production into gold each turn."),
+            tr("・何も作っていない都市は、生産力の25%が毎ターンゴールドになります。キャンパスか聖地のある都市では、生産メニューで、代わりに科学力か信仰力(どちらも15%)に変えられます。", "- Cities that are not building anything turn 25% of their production into gold each turn. In a city with a Campus or Sacred Site, you can switch this to science or faith (15% each) in the production menu."),
             tr("・施設の産出は、人口が働いているマスの分だけ入ります。人口を増やすほど、多くの施設が役に立ちます。", "- Facilities only produce on tiles worked by your population. More population means more working facilities."),
         ],
     },
@@ -2121,11 +2123,13 @@ async function openDebugPressureMenu(realPlayer, tx, tz) {
  *    新しい生産物を増やしてもこのファイルは変更不要。
  */
 async function openProductionMenu(player, tx, tz, onBack = () => openMainMenu(player)) {
+    const project = getCityProject(`${tx},${tz}`, getTiles());
     const form = new ActionFormData()
         .title(tr("[Production] 生産メニュー", "[Production] Production Menu"))
         .body(tr("生産する種類のカテゴリを選択してください。", "Choose a production category."))
         .button(tr("§b[Worker] ユニット生産", "§b[Worker] Units"))
         .button(tr("§e[Trade] 建造物生産", "§e[Trade] Buildings"))
+        .button(tr(`§a[Project] 空いたときの使い道: ${CITY_PROJECTS[project].label}`, `§a[Project] While idle: ${CITY_PROJECTS[project].label}`))
         .button(tr("戻る", "Back"));
 
     const res = await form.show(getRealPlayer(player));
@@ -2133,7 +2137,36 @@ async function openProductionMenu(player, tx, tz, onBack = () => openMainMenu(pl
 
     if (res.selection === 0) await openProductionCategoryMenu(player, tx, tz, "unit", onBack);
     else if (res.selection === 1) await openProductionCategoryMenu(player, tx, tz, "building", onBack);
+    else if (res.selection === 2) await openCityProjectMenu(player, tx, tz, onBack);
     else await onBack();
+}
+
+/** 都市プロジェクト(§8)。何も作っていない間の、生産力の使い道を選ぶ。選べないものは、理由を文字で出す。 */
+async function openCityProjectMenu(player, tx, tz, onBack) {
+    const key = `${tx},${tz}`;
+    const tiles = getTiles();
+    if (!tiles[key]?.city) return;
+    const { production } = getCityCurrentYields(key, tiles);
+    const active = getCityProject(key, tiles);
+    const body = [tr("§f何も作っていない間、生産力を何に変えるかを選びます。変えるまで続きます。", "§fChoose what production turns into while the city is idle. It stays until you change it.")];
+    const ids = [];
+    const form = new ActionFormData().title(tr("[Project] 空いたときの使い道", "[Project] While Idle"));
+    for (const [id, def] of Object.entries(CITY_PROJECTS)) {
+        if (!canUseCityProject(id, key, tiles)) {
+            body.push(tr(`§7[Locked] ${def.label}(${def.output}): この都市に【${def.districtLabel}】が必要`, `§7[Locked] ${def.label} (${def.output}): Requires a [${def.districtLabel}] in this city`));
+            continue;
+        }
+        ids.push(id);
+        const now = id === active ? tr(" §a(今の設定)", " §a(current)") : "";
+        const amount = getProjectAmount(id, production);
+        form.button(tr(`${def.label}: 毎ターン${def.output}+${amount}${now}`, `${def.label}: ${def.output} +${amount} per turn${now}`));
+    }
+    form.body(body.join("\n")).button(tr("戻る", "Back"));
+    const res = await form.show(getRealPlayer(player));
+    if (res.canceled || res.selection === undefined) return;
+    const id = ids[res.selection];
+    if (id) (await import("./commands.js")).cmdSetCityProject(player, id);
+    await openProductionMenu(player, tx, tz, onBack);
 }
 
 /**

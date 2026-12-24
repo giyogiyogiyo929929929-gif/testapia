@@ -1776,6 +1776,137 @@ const tests = {
         }
     },
 
+    "V6 city project: idle production becomes science or faith instead of gold, only with the district"() {
+        start([a, b]);
+        settle(a, 2, 2);
+        settle(b, 9, 9);
+        tech(a, "mining");
+        tl(2, 2).productionYield = 30;
+        const turnOf = (index) => state.setTurnState({ ...state.getTurnState(), currentIndex: index });
+        const give = (x, z, id) => Object.assign(tl(x, z), { ownerId: "aa", ownerName: "AA", belongsToCityKey: "2,2", district: { id, label: id, ownerId: "aa" } });
+        const science = () => { const s = pg.getProgressState(a, "technology"); return s.completed.length * 1e6 + s.progress + s.carry; };
+        // 使い道だけを変えて同じ1ターンを進め、増えた量を返す
+        const run = (project, change = {}) => {
+            const city = tl(2, 2).city;
+            Object.assign(city, { production: null, districtConstruction: null, population: 1, foodStorage: 0, faithStorage: 0, project, ...change });
+            const progress = pg.getProgressState(a, "technology");
+            Object.assign(progress, { completed: ["mining"], activeId: null, progress: 0, carry: 0 });
+            a.setDynamicProperty("strategic_gold", 500);
+            save();
+            turnOf(0);
+            const before = science();
+            T.endTurn(a);
+            T.endTurn(b);
+            return { gold: a.getDynamicProperty("strategic_gold"), science: science() - before, faith: tl(2, 2).city.faithStorage, production: tl(2, 2).city.currentTurnProduction };
+        };
+        turnOf(0);
+        at(a, 2, 2);
+        assert.ok(!C.cmdSetCityProject(a, "research").ok, "no campus yet");
+        assert.ok(!C.cmdSetCityProject(a, "nothing").ok);
+        const none = run("research"); // 区域がなければ、設定があってもゴールド
+        assert.equal(none.gold, run(undefined).gold);
+        give(3, 2, "campus");
+        give(2, 3, "sacredSite");
+        save();
+        const gold = run(undefined);
+        const { production } = gold;
+        assert.ok(production >= 20, "production " + production);
+        const amount = Math.floor(production * 0.15);
+        const research = run("research");
+        const prayer = run("prayer");
+        assert.deepEqual([research.gold, research.science, research.faith], [gold.gold - Math.floor(production * 0.25), gold.science + amount, gold.faith]);
+        assert.deepEqual([prayer.gold, prayer.science, prayer.faith], [research.gold, gold.science, gold.faith + amount]);
+        const busy = run("research", { production: { id: "tradingPost", progress: 0, cost: 99999 } });
+        assert.equal(busy.science, gold.science, "busy cities do not run a project");
+        // 表示の内訳も合う
+        run("research");
+        assert.equal(T.getCityGoldBreakdown("2,2", state.getTiles()).idle, 0);
+        // 選ぶ・戻す・手番
+        turnOf(0);
+        assert.ok(C.cmdSetCityProject(a, "prayer").ok);
+        assert.equal(tl(2, 2).city.project, "prayer");
+        assert.ok(C.cmdSetCityProject(a, "gold").ok);
+        assert.equal(tl(2, 2).city.project, undefined);
+        assert.ok(C.cmdSetCityProject(a, "research").ok);
+        turnOf(1);
+        assert.ok(!C.cmdSetCityProject(a, "gold").ok, "not on another civ's turn");
+        // 占領されると設定は消える(国が滅びて試合が終わらないよう、もう1つ都市を持たせる)
+        settle(a, 2, 9);
+        D.declareWar(b, a);
+        tl(2, 2).city.hp = 0;
+        tl(2, 2).combatUnit = unit(b);
+        save();
+        at(b, 2, 2);
+        assert.ok(C.cmdCaptureCity(b, 2, 2).ok);
+        assert.equal(tl(2, 2).city.project, undefined);
+        assert.equal(T.getCityProject("2,2", state.getTiles()), "gold");
+    },
+    async "V7 city project: chosen from both menus, and the city is no longer listed as something to do"() {
+        const { ActionFormData } = await import("@minecraft/server-ui");
+        const proto = Object.getPrototypeOf(ActionFormData.prototype);
+        const raw = (v) => (typeof v === "string" ? v : (v?.rawtext ?? []).map((x) => x.text).join("")).replace(/\u0001([^\u0002]*)\u0002[^\u0003]*\u0003/g, "$1").replace(/§./g, "");
+        let labels = [];
+        let body = "";
+        let plan = [];
+        let screens = [];
+        proto.title = function () { return this; };
+        proto.body = function (t) { body = raw(t); return this; };
+        proto.button = function (t) { labels.push(raw(t)); return this; };
+        proto.show = () => {
+            screens.push({ labels, body });
+            const want = plan.shift();
+            const selection = want === undefined ? -1 : labels.findIndex((x) => x.includes(want));
+            if (want !== undefined) assert.ok(selection >= 0, `${want} is on the screen: ${labels.filter(Boolean).join("|")}`);
+            labels = [];
+            return Promise.resolve(want === undefined ? { canceled: true } : { canceled: false, selection });
+        };
+        const open = async (...steps) => {
+            plan = steps;
+            screens = [];
+            await g.ui.openMainMenu(a);
+            return screens;
+        };
+        start([a, b]);
+        settle(a, 2, 2);
+        settle(b, 9, 9);
+        at(a, 2, 2);
+        const has = (screen, text) => screen.labels.some((x) => x.includes(text));
+        for (const kind of ["technology", "civic"]) pg.getProgressState(a, kind).activeId = Object.keys(pg.getDefinitions(kind))[0];
+        assert.ok(!has((await open("生産を選ぶ"))[1], "研究"), "gold only: the row is not shown");
+        Object.assign(tl(3, 2), { ownerId: "aa", ownerName: "AA", belongsToCityKey: "2,2", district: { id: "campus", label: "campus", ownerId: "aa" } });
+        save();
+        let seen = await open("生産を選ぶ", "科学力");
+        assert.equal(tl(2, 2).city.project, "research");
+        assert.ok(!has(seen.at(-1), "生産を選ぶ"), "no longer asked every turn");
+        assert.ok(seen.at(-1).body.includes("研究(空き)"), seen.at(-1).body);
+        // 元のメニュー: 選べない理由が出て、選ぶと生産メニューに戻る
+        a.setDynamicProperty("civ:menuStyle", "form");
+        seen = await open("生産メニュー", "空いたときの使い道: 研究", "ゴールド:");
+        assert.ok(seen[2].body.includes("祈り") && seen[2].body.includes("聖地"), seen[2].body);
+        assert.ok(has(seen[2], "(今の設定)"));
+        assert.ok(has(seen[3], "空いたときの使い道: ゴールド"));
+        assert.equal(tl(2, 2).city.project, undefined);
+    },
+    "V8 city project: a bot uses it only while it has gold to spare"() {
+        map();
+        online(a);
+        const y = civs.addVirtualCiv(a, "B1", { isBot: true }).id;
+        state.setTurnState({ turnNumber: 20, playerOrder: [a.id, y], currentIndex: 0, started: false });
+        T.startGame();
+        settle(a, 2, 2);
+        const h = civs.getCivStorageHandle(y);
+        const s = state.getTiles();
+        const city = JSON.parse(JSON.stringify(s["2,2"].city));
+        Object.assign(s["9,9"], { ownerId: y, ownerName: "B1", city: { ...city, name: "BC", population: 3, housing: 10, production: { id: "granary", progress: 0, cost: 9999 } } });
+        Object.assign(s["9,8"], { ownerId: y, ownerName: "B1", belongsToCityKey: "9,9", district: { id: "campus", label: "campus", ownerId: y } });
+        state.setTiles(s);
+        for (const [gold, want] of [[100, undefined], [200, "research"], [100, "research"], [50, undefined]]) {
+            h.setDynamicProperty("strategic_gold", gold);
+            state.setTurnState({ ...state.getTurnState(), currentIndex: 1, turnNumber: 30 });
+            B.runBotTurn(y);
+            assert.equal(tl(9, 9).city.project, want, "gold " + gold);
+        }
+    },
     async "W1 everyone leaves, then a later player returns: the game resumes with income"() {
         await g.L("main.js");
         start([a, b]);

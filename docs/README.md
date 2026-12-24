@@ -19,7 +19,7 @@
 | [plans/unit-upgrade.md](plans/unit-upgrade.md) | 計画: 古いユニットを新しくし、余った生産力を使えるようにする(実装済み、Minecraft未確認) |
 | [plans/science-victory.md](plans/science-victory.md) | 計画: 科学勝利(宇宙開発)を足す(実装済み、Minecraft未確認) |
 | [plans/housing-amenities.md](plans/housing-amenities.md) | 計画: 住宅と快適性を足す(住宅は実装済み、Minecraft未確認。快適性は相談中) |
-| [plans/city-projects.md](plans/city-projects.md) | 計画: Botの破産を防ぎ、空いた都市の使い道を選べるようにする(破産のほうは実装済み、Minecraft未確認。使い道は相談中) |
+| [plans/city-projects.md](plans/city-projects.md) | 計画: Botの破産を防ぎ、空いた都市の使い道を選べるようにする(実装済み、Minecraft未確認) |
 
 ## 仕様書
 
