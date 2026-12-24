@@ -24,7 +24,7 @@
 						},
 						{
 							"binding_type": "view",
-							"source_property_name": "((((((((#title_text - '§c§h§e§s§t') = #title_text) and ((#title_text - '§f§u§r§n§a§c§e') = #title_text)) and ((#title_text - '§m§o§n§i§t§o§r') = #title_text)) and ((#title_text - '§t§r§e§e') = #title_text)) and ((#title_text - '§h§o§m§e') = #title_text)) and ((#title_text - '§p§i§c§k') = #title_text)) and ((#title_text - '§w§i§d§e') = #title_text))",
+							"source_property_name": "(((((((((#title_text - '§c§h§e§s§t') = #title_text) and ((#title_text - '§f§u§r§n§a§c§e') = #title_text)) and ((#title_text - '§m§o§n§i§t§o§r') = #title_text)) and ((#title_text - '§t§r§e§e') = #title_text)) and ((#title_text - '§h§o§m§e') = #title_text)) and ((#title_text - '§p§i§c§k') = #title_text)) and ((#title_text - '§w§i§d§e') = #title_text)) and ((#title_text - '§c§i§t§y') = #title_text))",
 							"target_property_name": "#visible"
 						}
 					]
@@ -109,6 +109,20 @@
 						{
 							"binding_type": "view",
 							"source_property_name": "(not ((#title_text - '§w§i§d§e') = #title_text))",
+							"target_property_name": "#visible"
+						}
+					]
+				}
+			},
+			{
+				"city_ui@city_ui.city_panel": {
+					"bindings": [
+						{
+							"binding_name": "#title_text"
+						},
+						{
+							"binding_type": "view",
+							"source_property_name": "(not ((#title_text - '§c§i§t§y') = #title_text))",
 							"target_property_name": "#visible"
 						}
 					]

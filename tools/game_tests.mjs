@@ -1889,6 +1889,181 @@ const tests = {
         a.setDynamicProperty("civ:menuStyle", "trial"); // 試作のころに保存された値
         assert.equal(home.getMenuStyle(a), "home");
     },
+    async "Y1 city map: predicted gains match what placing really gives"() {
+        const view = await g.L("cityView.js");
+        const districts = await g.L("districts.js");
+        const { standInAt } = await g.L("homeMenu.js");
+        const pg = await g.L("progression.js");
+        const a = mk("a");
+        const b = mk("b");
+        start([a, b]);
+        settle(a, 3, 3);
+        settle(a, 7, 3);
+        settle(b, 10, 10);
+        for (const kind of ["technology", "civic"]) {
+            const progress = pg.getProgressState(a, kind);
+            progress.completed = Object.keys(pg.getDefinitions(kind));
+            pg.saveProgressState(a, kind, progress);
+        }
+        // 価値が同じマスと違うマス、いろいろな地形と資源を混ぜる。人口は、全部のマスでは働けない数にする。
+        const types = ["grassland", "mountain", "forest", "sea", "grassland", "desert", "mountainRange"];
+        const resources = [null, "iron", null, "fish", "horse", "meteor", null];
+        const tiles = state.getTiles();
+        let n = 0;
+        for (let x = 1; x <= 9; x++) for (let z = 1; z <= 5; z++) {
+            const tile = tiles[`${x},${z}`];
+            if (tile.city) continue;
+            const i = (x * 3 + z * 5) % 7;
+            Object.assign(tile, { type: types[i], resource: resources[i], foodYield: i % 3, productionYield: (i + 1) % 2, ownerId: "a", ownerName: "A" });
+            if (n++ % 6 === 0) tile.facility = { id: "quarry", label: "Q" };
+        }
+        for (const key of ["3,3", "7,3"]) Object.assign(tiles[key].city, { population: 5, workerUnits: [3], production: null, districtConstruction: null });
+        state.setTiles(tiles);
+        const before = JSON.stringify(state.getTiles());
+        const reset = () => state.setTiles(JSON.parse(before));
+        const total = () => {
+            const sum = {};
+            for (const key of ["3,3", "7,3"]) for (const [y, v] of Object.entries(T.getCityCurrentYields(key, state.getTiles()))) if (!y.startsWith("_")) sum[y] = (sum[y] ?? 0) + v;
+            return sum;
+        };
+        const tools = view.getPlacementTools(a, "3,3", state.getTiles());
+        let checked = 0;
+        for (const tool of [...tools.facilities, ...tools.districts]) {
+            reset();
+            const options = view.getPlacementOptions(a, "3,3", state.getTiles(), tool);
+            assert.equal(JSON.stringify(state.getTiles()), before, "the preview changes nothing");
+            for (const [key, option] of options) {
+                if (!option.ok) continue;
+                reset();
+                const old = total();
+                const there = standInAt(a, state.getMapConfig(), ...key.split(",").map(Number));
+                assert.ok((tool.kind === "facility" ? C.cmdInstallFacility(there, tool.id) : C.cmdStartDistrict(there, tool.id)).ok, `${tool.id} at ${key}`);
+                if (tool.kind === "district") {
+                    districts.tickDistrictConstruction(tl(3, 3).city, 9999, state.getTiles(), "a");
+                    save();
+                }
+                const now = total();
+                for (const y in now) assert.equal(option.gain[y] ?? 0, now[y] - old[y], `${tool.id} at ${key}: ${y}`);
+                checked++;
+            }
+        }
+        assert.ok(checked > 40, `checked ${checked}`);
+    },
+    async "Y2 city map: choose a facility, choose a lit tile, build it from afar"() {
+        const { ActionFormData } = await import("@minecraft/server-ui");
+        const proto = Object.getPrototypeOf(ActionFormData.prototype);
+        const raw = (v) => (typeof v === "string" ? v : (v?.rawtext ?? []).map((x) => x.text).join("")).replace(/\u0001([^\u0002]*)\u0002[^\u0003]*\u0003/g, "$1").replace(/§./g, "");
+        let labels = [];
+        let plan = [];
+        let last = [];
+        proto.title = proto.body = function () { return this; };
+        proto.button = function (text) { labels.push(raw(text)); return this; };
+        proto.show = () => {
+            last = labels;
+            labels = [];
+            const want = plan.shift();
+            const selection = typeof want === "string" ? last.lastIndexOf(want) : want;
+            if (want !== undefined) assert.ok(selection >= 0, `${want} is on the screen`);
+            return Promise.resolve(want === undefined ? { canceled: true } : { canceled: false, selection });
+        };
+        const { openCityView } = await g.L("cityView.js");
+        const pg = await g.L("progression.js");
+        const a = mk("a");
+        const b = mk("b");
+        start([a, b]);
+        settle(a, 3, 3);
+        settle(b, 10, 10);
+        Object.assign(tl(4, 3), { ownerId: "a", ownerName: "A" });
+        Object.assign(tl(5, 3), { type: "mountain" });
+        Object.assign(tl(3, 3).city, { population: 3, workerUnits: [] });
+        save();
+        const open = async (...steps) => {
+            plan = steps;
+            await openCityView(a, state.getMapConfig(), 3, 3);
+        };
+        // 都市の土地は (2〜4, 2〜4) の中にあるので、地図の左上は (0,0)。マス(4,3)は 3×7+4 番。
+        const slot = 3 * 7 + 4;
+        tl(3, 3).city.workerUnits = [3];
+        save();
+        await open("採石場", slot);
+        assert.equal(last[slot], "+2", "the gain is shown before the research is done");
+        assert.ok(!last.includes("ここに置く"), "not researched, no button");
+        const progress = pg.getProgressState(a, "technology");
+        progress.completed = ["mining"];
+        pg.saveProgressState(a, "technology", progress);
+        tl(3, 3).city.workerUnits = [];
+        save();
+        await open("採石場", slot);
+        assert.equal(last[slot], "+2", "one mountain, doubled by the yield multiplier");
+        assert.ok(!last.includes("ここに置く"), "no worker, no button");
+        tl(3, 3).city.workerUnits = [3];
+        save();
+        at(a, 9, 9);
+        await open("採石場", slot, "ここに置く");
+        assert.equal(tl(4, 3).facility?.id, "quarry");
+        assert.equal(tl(9, 9).facility, undefined, "not where the player stands");
+        assert.deepEqual(tl(3, 3).city.workerUnits, [2]);
+        plan = ["都市の地図", "戻る"]; // 自分の土地でない(9,9)からも開ける
+        await g.ui.openMainMenu(a);
+        assert.equal(plan.length, 0);
+        Object.assign(tl(3, 4), { ownerId: "a", ownerName: "A" });
+        save();
+        T.endTurn(a);
+        await open("採石場", slot + 6);
+        assert.match(last[slot + 6], /^\+?\d/, "the tile fits");
+        assert.ok(!last.includes("ここに置く"), "not on another civ's turn");
+    },
+    async "Y3 city map: claim a tile from afar, with the usual cost and limits"() {
+        const { ActionFormData } = await import("@minecraft/server-ui");
+        const proto = Object.getPrototypeOf(ActionFormData.prototype);
+        const raw = (v) => (typeof v === "string" ? v : (v?.rawtext ?? []).map((x) => x.text).join("")).replace(/\u0001([^\u0002]*)\u0002[^\u0003]*\u0003/g, "$1").replace(/§./g, "");
+        const CLAIM = "領有(人口-1)";
+        let labels = [];
+        let plan = [];
+        let last = [];
+        proto.title = proto.body = function () { return this; };
+        proto.button = function (text) { labels.push(raw(text)); return this; };
+        proto.show = () => {
+            last = labels;
+            labels = [];
+            const want = plan.shift();
+            const selection = typeof want === "string" ? last.lastIndexOf(want) : want;
+            if (want !== undefined) assert.ok(selection >= 0, `${want} is on the screen`);
+            return Promise.resolve(want === undefined ? { canceled: true } : { canceled: false, selection });
+        };
+        const { openCityView } = await g.L("cityView.js");
+        const a = mk("a");
+        const b = mk("b");
+        start([a, b]);
+        settle(a, 3, 3);
+        settle(b, 10, 10);
+        tl(3, 3).city.population = 3;
+        save();
+        at(a, 9, 9);
+        const open = async (...steps) => {
+            plan = steps;
+            await openCityView(a, state.getMapConfig(), 3, 3);
+        };
+        // 土地は都心だけなので、地図の左上は (0,0)。
+        const slot = (x, z) => z * 7 + x;
+        await open(slot(6, 3));
+        assert.ok(!last.includes(CLAIM), "too far from the territory");
+        await open(slot(3, 3));
+        assert.ok(!last.includes(CLAIM), "already owned");
+        await open("牧場", slot(4, 3), CLAIM);
+        assert.equal(tl(4, 3).ownerId, "a");
+        assert.equal(tl(9, 9).ownerId, null, "not where the player stands");
+        assert.equal(tl(3, 3).city.population, 2);
+        assert.match(last[slot(4, 3)], /^\+/, "the claimed tile lights up for the chosen facility");
+        await open(slot(4, 4), CLAIM, slot(5, 3));
+        assert.equal(tl(3, 3).city.population, 1);
+        assert.ok(!last.includes(CLAIM), "population 1 cannot pay");
+        tl(3, 3).city.population = 5;
+        save();
+        T.endTurn(a);
+        await open(slot(5, 3));
+        assert.ok(!last.includes(CLAIM), "not on another civ's turn");
+    },
 };
 // ---- 1件だけ動かす。名前を渡さなければ、テストの名前の一覧を出す。
 if (!name) {

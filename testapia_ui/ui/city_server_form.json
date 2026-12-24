@@ -1,0 +1,2129 @@
+// 都市の地図の画面(仕様書 docs/spec/18-ui.md の「都市の地図」)。tools/gen_city_ui.mjs が書き出すので、手で直さないこと。
+{
+    "namespace": "city_ui",
+    "city_panel": {
+        "type": "panel",
+        "size": [
+            "100%",
+            "100%"
+        ],
+        "controls": [
+            {
+                "window@city_ui.window": {}
+            }
+        ]
+    },
+    "window": {
+        "type": "panel",
+        "size": [
+            352,
+            208
+        ],
+        "controls": [
+            {
+                "edge": {
+                    "type": "image",
+                    "texture": "textures/ui/white_background",
+                    "keep_ratio": false,
+                    "fill": true,
+                    "color": [
+                        0.36,
+                        0.42,
+                        0.52
+                    ],
+                    "size": [
+                        "100% + 2px",
+                        "100% + 2px"
+                    ],
+                    "layer": 0
+                }
+            },
+            {
+                "back": {
+                    "type": "image",
+                    "texture": "textures/ui/white_background",
+                    "keep_ratio": false,
+                    "fill": true,
+                    "color": [
+                        0.09,
+                        0.1,
+                        0.13
+                    ],
+                    "size": [
+                        "100%",
+                        "100%"
+                    ],
+                    "layer": 1
+                }
+            },
+            {
+                "close_button@common.close_button": {
+                    "$close_button_offset": [
+                        2,
+                        -2
+                    ]
+                }
+            },
+            {
+                "title": {
+                    "type": "label",
+                    "text": "#title_text",
+                    "color": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "layer": 3,
+                    "size": [
+                        322,
+                        "default"
+                    ],
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        8,
+                        6
+                    ],
+                    "bindings": [
+                        {
+                            "binding_name": "#title_text",
+                            "binding_type": "global"
+                        }
+                    ]
+                }
+            },
+            {
+                "info": {
+                    "type": "label",
+                    "text": "#form_text",
+                    "color": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "layer": 3,
+                    "size": [
+                        160,
+                        "default"
+                    ],
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        184,
+                        122
+                    ],
+                    "bindings": [
+                        {
+                            "binding_name": "#form_text",
+                            "binding_type": "global"
+                        }
+                    ]
+                }
+            },
+            {
+                "map0": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        168,
+                        24
+                    ],
+                    "layer": 2,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        8,
+                        30
+                    ],
+                    "controls": [
+                        {
+                            "b0@city_ui.tile": {
+                                "collection_index": 0
+                            }
+                        },
+                        {
+                            "b1@city_ui.tile": {
+                                "collection_index": 1
+                            }
+                        },
+                        {
+                            "b2@city_ui.tile": {
+                                "collection_index": 2
+                            }
+                        },
+                        {
+                            "b3@city_ui.tile": {
+                                "collection_index": 3
+                            }
+                        },
+                        {
+                            "b4@city_ui.tile": {
+                                "collection_index": 4
+                            }
+                        },
+                        {
+                            "b5@city_ui.tile": {
+                                "collection_index": 5
+                            }
+                        },
+                        {
+                            "b6@city_ui.tile": {
+                                "collection_index": 6
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "map1": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        168,
+                        24
+                    ],
+                    "layer": 2,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        8,
+                        54
+                    ],
+                    "controls": [
+                        {
+                            "b7@city_ui.tile": {
+                                "collection_index": 7
+                            }
+                        },
+                        {
+                            "b8@city_ui.tile": {
+                                "collection_index": 8
+                            }
+                        },
+                        {
+                            "b9@city_ui.tile": {
+                                "collection_index": 9
+                            }
+                        },
+                        {
+                            "b10@city_ui.tile": {
+                                "collection_index": 10
+                            }
+                        },
+                        {
+                            "b11@city_ui.tile": {
+                                "collection_index": 11
+                            }
+                        },
+                        {
+                            "b12@city_ui.tile": {
+                                "collection_index": 12
+                            }
+                        },
+                        {
+                            "b13@city_ui.tile": {
+                                "collection_index": 13
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "map2": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        168,
+                        24
+                    ],
+                    "layer": 2,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        8,
+                        78
+                    ],
+                    "controls": [
+                        {
+                            "b14@city_ui.tile": {
+                                "collection_index": 14
+                            }
+                        },
+                        {
+                            "b15@city_ui.tile": {
+                                "collection_index": 15
+                            }
+                        },
+                        {
+                            "b16@city_ui.tile": {
+                                "collection_index": 16
+                            }
+                        },
+                        {
+                            "b17@city_ui.tile": {
+                                "collection_index": 17
+                            }
+                        },
+                        {
+                            "b18@city_ui.tile": {
+                                "collection_index": 18
+                            }
+                        },
+                        {
+                            "b19@city_ui.tile": {
+                                "collection_index": 19
+                            }
+                        },
+                        {
+                            "b20@city_ui.tile": {
+                                "collection_index": 20
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "map3": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        168,
+                        24
+                    ],
+                    "layer": 2,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        8,
+                        102
+                    ],
+                    "controls": [
+                        {
+                            "b21@city_ui.tile": {
+                                "collection_index": 21
+                            }
+                        },
+                        {
+                            "b22@city_ui.tile": {
+                                "collection_index": 22
+                            }
+                        },
+                        {
+                            "b23@city_ui.tile": {
+                                "collection_index": 23
+                            }
+                        },
+                        {
+                            "b24@city_ui.tile": {
+                                "collection_index": 24
+                            }
+                        },
+                        {
+                            "b25@city_ui.tile": {
+                                "collection_index": 25
+                            }
+                        },
+                        {
+                            "b26@city_ui.tile": {
+                                "collection_index": 26
+                            }
+                        },
+                        {
+                            "b27@city_ui.tile": {
+                                "collection_index": 27
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "map4": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        168,
+                        24
+                    ],
+                    "layer": 2,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        8,
+                        126
+                    ],
+                    "controls": [
+                        {
+                            "b28@city_ui.tile": {
+                                "collection_index": 28
+                            }
+                        },
+                        {
+                            "b29@city_ui.tile": {
+                                "collection_index": 29
+                            }
+                        },
+                        {
+                            "b30@city_ui.tile": {
+                                "collection_index": 30
+                            }
+                        },
+                        {
+                            "b31@city_ui.tile": {
+                                "collection_index": 31
+                            }
+                        },
+                        {
+                            "b32@city_ui.tile": {
+                                "collection_index": 32
+                            }
+                        },
+                        {
+                            "b33@city_ui.tile": {
+                                "collection_index": 33
+                            }
+                        },
+                        {
+                            "b34@city_ui.tile": {
+                                "collection_index": 34
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "map5": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        168,
+                        24
+                    ],
+                    "layer": 2,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        8,
+                        150
+                    ],
+                    "controls": [
+                        {
+                            "b35@city_ui.tile": {
+                                "collection_index": 35
+                            }
+                        },
+                        {
+                            "b36@city_ui.tile": {
+                                "collection_index": 36
+                            }
+                        },
+                        {
+                            "b37@city_ui.tile": {
+                                "collection_index": 37
+                            }
+                        },
+                        {
+                            "b38@city_ui.tile": {
+                                "collection_index": 38
+                            }
+                        },
+                        {
+                            "b39@city_ui.tile": {
+                                "collection_index": 39
+                            }
+                        },
+                        {
+                            "b40@city_ui.tile": {
+                                "collection_index": 40
+                            }
+                        },
+                        {
+                            "b41@city_ui.tile": {
+                                "collection_index": 41
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "map6": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        168,
+                        24
+                    ],
+                    "layer": 2,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        8,
+                        174
+                    ],
+                    "controls": [
+                        {
+                            "b42@city_ui.tile": {
+                                "collection_index": 42
+                            }
+                        },
+                        {
+                            "b43@city_ui.tile": {
+                                "collection_index": 43
+                            }
+                        },
+                        {
+                            "b44@city_ui.tile": {
+                                "collection_index": 44
+                            }
+                        },
+                        {
+                            "b45@city_ui.tile": {
+                                "collection_index": 45
+                            }
+                        },
+                        {
+                            "b46@city_ui.tile": {
+                                "collection_index": 46
+                            }
+                        },
+                        {
+                            "b47@city_ui.tile": {
+                                "collection_index": 47
+                            }
+                        },
+                        {
+                            "b48@city_ui.tile": {
+                                "collection_index": 48
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "content0": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        168,
+                        24
+                    ],
+                    "layer": 10,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        8,
+                        30
+                    ],
+                    "controls": [
+                        {
+                            "b49@city_ui.tile_content": {
+                                "collection_index": 49
+                            }
+                        },
+                        {
+                            "b50@city_ui.tile_content": {
+                                "collection_index": 50
+                            }
+                        },
+                        {
+                            "b51@city_ui.tile_content": {
+                                "collection_index": 51
+                            }
+                        },
+                        {
+                            "b52@city_ui.tile_content": {
+                                "collection_index": 52
+                            }
+                        },
+                        {
+                            "b53@city_ui.tile_content": {
+                                "collection_index": 53
+                            }
+                        },
+                        {
+                            "b54@city_ui.tile_content": {
+                                "collection_index": 54
+                            }
+                        },
+                        {
+                            "b55@city_ui.tile_content": {
+                                "collection_index": 55
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "content1": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        168,
+                        24
+                    ],
+                    "layer": 10,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        8,
+                        54
+                    ],
+                    "controls": [
+                        {
+                            "b56@city_ui.tile_content": {
+                                "collection_index": 56
+                            }
+                        },
+                        {
+                            "b57@city_ui.tile_content": {
+                                "collection_index": 57
+                            }
+                        },
+                        {
+                            "b58@city_ui.tile_content": {
+                                "collection_index": 58
+                            }
+                        },
+                        {
+                            "b59@city_ui.tile_content": {
+                                "collection_index": 59
+                            }
+                        },
+                        {
+                            "b60@city_ui.tile_content": {
+                                "collection_index": 60
+                            }
+                        },
+                        {
+                            "b61@city_ui.tile_content": {
+                                "collection_index": 61
+                            }
+                        },
+                        {
+                            "b62@city_ui.tile_content": {
+                                "collection_index": 62
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "content2": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        168,
+                        24
+                    ],
+                    "layer": 10,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        8,
+                        78
+                    ],
+                    "controls": [
+                        {
+                            "b63@city_ui.tile_content": {
+                                "collection_index": 63
+                            }
+                        },
+                        {
+                            "b64@city_ui.tile_content": {
+                                "collection_index": 64
+                            }
+                        },
+                        {
+                            "b65@city_ui.tile_content": {
+                                "collection_index": 65
+                            }
+                        },
+                        {
+                            "b66@city_ui.tile_content": {
+                                "collection_index": 66
+                            }
+                        },
+                        {
+                            "b67@city_ui.tile_content": {
+                                "collection_index": 67
+                            }
+                        },
+                        {
+                            "b68@city_ui.tile_content": {
+                                "collection_index": 68
+                            }
+                        },
+                        {
+                            "b69@city_ui.tile_content": {
+                                "collection_index": 69
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "content3": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        168,
+                        24
+                    ],
+                    "layer": 10,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        8,
+                        102
+                    ],
+                    "controls": [
+                        {
+                            "b70@city_ui.tile_content": {
+                                "collection_index": 70
+                            }
+                        },
+                        {
+                            "b71@city_ui.tile_content": {
+                                "collection_index": 71
+                            }
+                        },
+                        {
+                            "b72@city_ui.tile_content": {
+                                "collection_index": 72
+                            }
+                        },
+                        {
+                            "b73@city_ui.tile_content": {
+                                "collection_index": 73
+                            }
+                        },
+                        {
+                            "b74@city_ui.tile_content": {
+                                "collection_index": 74
+                            }
+                        },
+                        {
+                            "b75@city_ui.tile_content": {
+                                "collection_index": 75
+                            }
+                        },
+                        {
+                            "b76@city_ui.tile_content": {
+                                "collection_index": 76
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "content4": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        168,
+                        24
+                    ],
+                    "layer": 10,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        8,
+                        126
+                    ],
+                    "controls": [
+                        {
+                            "b77@city_ui.tile_content": {
+                                "collection_index": 77
+                            }
+                        },
+                        {
+                            "b78@city_ui.tile_content": {
+                                "collection_index": 78
+                            }
+                        },
+                        {
+                            "b79@city_ui.tile_content": {
+                                "collection_index": 79
+                            }
+                        },
+                        {
+                            "b80@city_ui.tile_content": {
+                                "collection_index": 80
+                            }
+                        },
+                        {
+                            "b81@city_ui.tile_content": {
+                                "collection_index": 81
+                            }
+                        },
+                        {
+                            "b82@city_ui.tile_content": {
+                                "collection_index": 82
+                            }
+                        },
+                        {
+                            "b83@city_ui.tile_content": {
+                                "collection_index": 83
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "content5": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        168,
+                        24
+                    ],
+                    "layer": 10,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        8,
+                        150
+                    ],
+                    "controls": [
+                        {
+                            "b84@city_ui.tile_content": {
+                                "collection_index": 84
+                            }
+                        },
+                        {
+                            "b85@city_ui.tile_content": {
+                                "collection_index": 85
+                            }
+                        },
+                        {
+                            "b86@city_ui.tile_content": {
+                                "collection_index": 86
+                            }
+                        },
+                        {
+                            "b87@city_ui.tile_content": {
+                                "collection_index": 87
+                            }
+                        },
+                        {
+                            "b88@city_ui.tile_content": {
+                                "collection_index": 88
+                            }
+                        },
+                        {
+                            "b89@city_ui.tile_content": {
+                                "collection_index": 89
+                            }
+                        },
+                        {
+                            "b90@city_ui.tile_content": {
+                                "collection_index": 90
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "content6": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        168,
+                        24
+                    ],
+                    "layer": 10,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        8,
+                        174
+                    ],
+                    "controls": [
+                        {
+                            "b91@city_ui.tile_content": {
+                                "collection_index": 91
+                            }
+                        },
+                        {
+                            "b92@city_ui.tile_content": {
+                                "collection_index": 92
+                            }
+                        },
+                        {
+                            "b93@city_ui.tile_content": {
+                                "collection_index": 93
+                            }
+                        },
+                        {
+                            "b94@city_ui.tile_content": {
+                                "collection_index": 94
+                            }
+                        },
+                        {
+                            "b95@city_ui.tile_content": {
+                                "collection_index": 95
+                            }
+                        },
+                        {
+                            "b96@city_ui.tile_content": {
+                                "collection_index": 96
+                            }
+                        },
+                        {
+                            "b97@city_ui.tile_content": {
+                                "collection_index": 97
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "frame0": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        168,
+                        24
+                    ],
+                    "layer": 16,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        8,
+                        30
+                    ],
+                    "controls": [
+                        {
+                            "b98@city_ui.tile_frame": {
+                                "collection_index": 98
+                            }
+                        },
+                        {
+                            "b99@city_ui.tile_frame": {
+                                "collection_index": 99
+                            }
+                        },
+                        {
+                            "b100@city_ui.tile_frame": {
+                                "collection_index": 100
+                            }
+                        },
+                        {
+                            "b101@city_ui.tile_frame": {
+                                "collection_index": 101
+                            }
+                        },
+                        {
+                            "b102@city_ui.tile_frame": {
+                                "collection_index": 102
+                            }
+                        },
+                        {
+                            "b103@city_ui.tile_frame": {
+                                "collection_index": 103
+                            }
+                        },
+                        {
+                            "b104@city_ui.tile_frame": {
+                                "collection_index": 104
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "frame1": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        168,
+                        24
+                    ],
+                    "layer": 16,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        8,
+                        54
+                    ],
+                    "controls": [
+                        {
+                            "b105@city_ui.tile_frame": {
+                                "collection_index": 105
+                            }
+                        },
+                        {
+                            "b106@city_ui.tile_frame": {
+                                "collection_index": 106
+                            }
+                        },
+                        {
+                            "b107@city_ui.tile_frame": {
+                                "collection_index": 107
+                            }
+                        },
+                        {
+                            "b108@city_ui.tile_frame": {
+                                "collection_index": 108
+                            }
+                        },
+                        {
+                            "b109@city_ui.tile_frame": {
+                                "collection_index": 109
+                            }
+                        },
+                        {
+                            "b110@city_ui.tile_frame": {
+                                "collection_index": 110
+                            }
+                        },
+                        {
+                            "b111@city_ui.tile_frame": {
+                                "collection_index": 111
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "frame2": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        168,
+                        24
+                    ],
+                    "layer": 16,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        8,
+                        78
+                    ],
+                    "controls": [
+                        {
+                            "b112@city_ui.tile_frame": {
+                                "collection_index": 112
+                            }
+                        },
+                        {
+                            "b113@city_ui.tile_frame": {
+                                "collection_index": 113
+                            }
+                        },
+                        {
+                            "b114@city_ui.tile_frame": {
+                                "collection_index": 114
+                            }
+                        },
+                        {
+                            "b115@city_ui.tile_frame": {
+                                "collection_index": 115
+                            }
+                        },
+                        {
+                            "b116@city_ui.tile_frame": {
+                                "collection_index": 116
+                            }
+                        },
+                        {
+                            "b117@city_ui.tile_frame": {
+                                "collection_index": 117
+                            }
+                        },
+                        {
+                            "b118@city_ui.tile_frame": {
+                                "collection_index": 118
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "frame3": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        168,
+                        24
+                    ],
+                    "layer": 16,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        8,
+                        102
+                    ],
+                    "controls": [
+                        {
+                            "b119@city_ui.tile_frame": {
+                                "collection_index": 119
+                            }
+                        },
+                        {
+                            "b120@city_ui.tile_frame": {
+                                "collection_index": 120
+                            }
+                        },
+                        {
+                            "b121@city_ui.tile_frame": {
+                                "collection_index": 121
+                            }
+                        },
+                        {
+                            "b122@city_ui.tile_frame": {
+                                "collection_index": 122
+                            }
+                        },
+                        {
+                            "b123@city_ui.tile_frame": {
+                                "collection_index": 123
+                            }
+                        },
+                        {
+                            "b124@city_ui.tile_frame": {
+                                "collection_index": 124
+                            }
+                        },
+                        {
+                            "b125@city_ui.tile_frame": {
+                                "collection_index": 125
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "frame4": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        168,
+                        24
+                    ],
+                    "layer": 16,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        8,
+                        126
+                    ],
+                    "controls": [
+                        {
+                            "b126@city_ui.tile_frame": {
+                                "collection_index": 126
+                            }
+                        },
+                        {
+                            "b127@city_ui.tile_frame": {
+                                "collection_index": 127
+                            }
+                        },
+                        {
+                            "b128@city_ui.tile_frame": {
+                                "collection_index": 128
+                            }
+                        },
+                        {
+                            "b129@city_ui.tile_frame": {
+                                "collection_index": 129
+                            }
+                        },
+                        {
+                            "b130@city_ui.tile_frame": {
+                                "collection_index": 130
+                            }
+                        },
+                        {
+                            "b131@city_ui.tile_frame": {
+                                "collection_index": 131
+                            }
+                        },
+                        {
+                            "b132@city_ui.tile_frame": {
+                                "collection_index": 132
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "frame5": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        168,
+                        24
+                    ],
+                    "layer": 16,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        8,
+                        150
+                    ],
+                    "controls": [
+                        {
+                            "b133@city_ui.tile_frame": {
+                                "collection_index": 133
+                            }
+                        },
+                        {
+                            "b134@city_ui.tile_frame": {
+                                "collection_index": 134
+                            }
+                        },
+                        {
+                            "b135@city_ui.tile_frame": {
+                                "collection_index": 135
+                            }
+                        },
+                        {
+                            "b136@city_ui.tile_frame": {
+                                "collection_index": 136
+                            }
+                        },
+                        {
+                            "b137@city_ui.tile_frame": {
+                                "collection_index": 137
+                            }
+                        },
+                        {
+                            "b138@city_ui.tile_frame": {
+                                "collection_index": 138
+                            }
+                        },
+                        {
+                            "b139@city_ui.tile_frame": {
+                                "collection_index": 139
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "frame6": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        168,
+                        24
+                    ],
+                    "layer": 16,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        8,
+                        174
+                    ],
+                    "controls": [
+                        {
+                            "b140@city_ui.tile_frame": {
+                                "collection_index": 140
+                            }
+                        },
+                        {
+                            "b141@city_ui.tile_frame": {
+                                "collection_index": 141
+                            }
+                        },
+                        {
+                            "b142@city_ui.tile_frame": {
+                                "collection_index": 142
+                            }
+                        },
+                        {
+                            "b143@city_ui.tile_frame": {
+                                "collection_index": 143
+                            }
+                        },
+                        {
+                            "b144@city_ui.tile_frame": {
+                                "collection_index": 144
+                            }
+                        },
+                        {
+                            "b145@city_ui.tile_frame": {
+                                "collection_index": 145
+                            }
+                        },
+                        {
+                            "b146@city_ui.tile_frame": {
+                                "collection_index": 146
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "tools0": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        158,
+                        28
+                    ],
+                    "layer": 2,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        184,
+                        30
+                    ],
+                    "controls": [
+                        {
+                            "b147@city_ui.tool": {
+                                "collection_index": 147
+                            }
+                        },
+                        {
+                            "gap1": {
+                                "type": "panel",
+                                "size": [
+                                    2,
+                                    28
+                                ]
+                            }
+                        },
+                        {
+                            "b148@city_ui.tool": {
+                                "collection_index": 148
+                            }
+                        },
+                        {
+                            "gap2": {
+                                "type": "panel",
+                                "size": [
+                                    2,
+                                    28
+                                ]
+                            }
+                        },
+                        {
+                            "b149@city_ui.tool": {
+                                "collection_index": 149
+                            }
+                        },
+                        {
+                            "gap3": {
+                                "type": "panel",
+                                "size": [
+                                    2,
+                                    28
+                                ]
+                            }
+                        },
+                        {
+                            "b150@city_ui.tool": {
+                                "collection_index": 150
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "tool_frames0": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        158,
+                        28
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        184,
+                        30
+                    ],
+                    "controls": [
+                        {
+                            "b159@city_ui.tool_frame": {
+                                "collection_index": 159
+                            }
+                        },
+                        {
+                            "gap1": {
+                                "type": "panel",
+                                "size": [
+                                    2,
+                                    28
+                                ]
+                            }
+                        },
+                        {
+                            "b160@city_ui.tool_frame": {
+                                "collection_index": 160
+                            }
+                        },
+                        {
+                            "gap2": {
+                                "type": "panel",
+                                "size": [
+                                    2,
+                                    28
+                                ]
+                            }
+                        },
+                        {
+                            "b161@city_ui.tool_frame": {
+                                "collection_index": 161
+                            }
+                        },
+                        {
+                            "gap3": {
+                                "type": "panel",
+                                "size": [
+                                    2,
+                                    28
+                                ]
+                            }
+                        },
+                        {
+                            "b162@city_ui.tool_frame": {
+                                "collection_index": 162
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "tools1": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        158,
+                        28
+                    ],
+                    "layer": 2,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        184,
+                        60
+                    ],
+                    "controls": [
+                        {
+                            "b151@city_ui.tool": {
+                                "collection_index": 151
+                            }
+                        },
+                        {
+                            "gap1": {
+                                "type": "panel",
+                                "size": [
+                                    2,
+                                    28
+                                ]
+                            }
+                        },
+                        {
+                            "b152@city_ui.tool": {
+                                "collection_index": 152
+                            }
+                        },
+                        {
+                            "gap2": {
+                                "type": "panel",
+                                "size": [
+                                    2,
+                                    28
+                                ]
+                            }
+                        },
+                        {
+                            "b153@city_ui.tool": {
+                                "collection_index": 153
+                            }
+                        },
+                        {
+                            "gap3": {
+                                "type": "panel",
+                                "size": [
+                                    2,
+                                    28
+                                ]
+                            }
+                        },
+                        {
+                            "b154@city_ui.tool": {
+                                "collection_index": 154
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "tool_frames1": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        158,
+                        28
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        184,
+                        60
+                    ],
+                    "controls": [
+                        {
+                            "b163@city_ui.tool_frame": {
+                                "collection_index": 163
+                            }
+                        },
+                        {
+                            "gap1": {
+                                "type": "panel",
+                                "size": [
+                                    2,
+                                    28
+                                ]
+                            }
+                        },
+                        {
+                            "b164@city_ui.tool_frame": {
+                                "collection_index": 164
+                            }
+                        },
+                        {
+                            "gap2": {
+                                "type": "panel",
+                                "size": [
+                                    2,
+                                    28
+                                ]
+                            }
+                        },
+                        {
+                            "b165@city_ui.tool_frame": {
+                                "collection_index": 165
+                            }
+                        },
+                        {
+                            "gap3": {
+                                "type": "panel",
+                                "size": [
+                                    2,
+                                    28
+                                ]
+                            }
+                        },
+                        {
+                            "b166@city_ui.tool_frame": {
+                                "collection_index": 166
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "tools2": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        158,
+                        28
+                    ],
+                    "layer": 2,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        184,
+                        90
+                    ],
+                    "controls": [
+                        {
+                            "b155@city_ui.tool": {
+                                "collection_index": 155
+                            }
+                        },
+                        {
+                            "gap1": {
+                                "type": "panel",
+                                "size": [
+                                    2,
+                                    28
+                                ]
+                            }
+                        },
+                        {
+                            "b156@city_ui.tool": {
+                                "collection_index": 156
+                            }
+                        },
+                        {
+                            "gap2": {
+                                "type": "panel",
+                                "size": [
+                                    2,
+                                    28
+                                ]
+                            }
+                        },
+                        {
+                            "b157@city_ui.tool": {
+                                "collection_index": 157
+                            }
+                        },
+                        {
+                            "gap3": {
+                                "type": "panel",
+                                "size": [
+                                    2,
+                                    28
+                                ]
+                            }
+                        },
+                        {
+                            "b158@city_ui.tool": {
+                                "collection_index": 158
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "tool_frames2": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        158,
+                        28
+                    ],
+                    "layer": 4,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        184,
+                        90
+                    ],
+                    "controls": [
+                        {
+                            "b167@city_ui.tool_frame": {
+                                "collection_index": 167
+                            }
+                        },
+                        {
+                            "gap1": {
+                                "type": "panel",
+                                "size": [
+                                    2,
+                                    28
+                                ]
+                            }
+                        },
+                        {
+                            "b168@city_ui.tool_frame": {
+                                "collection_index": 168
+                            }
+                        },
+                        {
+                            "gap2": {
+                                "type": "panel",
+                                "size": [
+                                    2,
+                                    28
+                                ]
+                            }
+                        },
+                        {
+                            "b169@city_ui.tool_frame": {
+                                "collection_index": 169
+                            }
+                        },
+                        {
+                            "gap3": {
+                                "type": "panel",
+                                "size": [
+                                    2,
+                                    28
+                                ]
+                            }
+                        },
+                        {
+                            "b170@city_ui.tool_frame": {
+                                "collection_index": 170
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "place": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        74,
+                        18
+                    ],
+                    "layer": 2,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        184,
+                        180
+                    ],
+                    "controls": [
+                        {
+                            "b171@city_ui.place_button": {
+                                "collection_index": 171
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "next": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        46,
+                        18
+                    ],
+                    "layer": 2,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        260,
+                        180
+                    ],
+                    "controls": [
+                        {
+                            "b172@city_ui.next_button": {
+                                "collection_index": 172
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "leave": {
+                    "type": "stack_panel",
+                    "orientation": "horizontal",
+                    "collection_name": "form_buttons",
+                    "size": [
+                        34,
+                        18
+                    ],
+                    "layer": 2,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [
+                        308,
+                        180
+                    ],
+                    "controls": [
+                        {
+                            "b173@city_ui.back_button": {
+                                "collection_index": 173
+                            }
+                        }
+                    ]
+                }
+            }
+        ]
+    },
+    "tile": {
+        "type": "panel",
+        "size": [
+            24,
+            24
+        ],
+        "layer": 1,
+        "$icon_size": [
+            24,
+            24
+        ],
+        "$icon_anchor": "top_right",
+        "$icon_offset": [
+            0,
+            0
+        ],
+        "controls": [
+            {
+                "terrain@home_ui.icon": {
+                    "layer": 1,
+                    "keep_ratio": false,
+                    "fill": true
+                }
+            },
+            {
+                "button@home_ui.click_area": {
+                    "layer": 3,
+                    "$btn_color": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "$btn_hover": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "controls": [
+                        {
+                            "default": {
+                                "type": "image",
+                                "texture": "textures/ui/white_background",
+                                "keep_ratio": false,
+                                "fill": true,
+                                "color": [
+                                    1,
+                                    1,
+                                    1
+                                ],
+                                "size": [
+                                    "100%",
+                                    "100%"
+                                ],
+                                "alpha": 0,
+                                "layer": 0
+                            }
+                        },
+                        {
+                            "hover": {
+                                "type": "image",
+                                "texture": "textures/ui/white_background",
+                                "keep_ratio": false,
+                                "fill": true,
+                                "color": [
+                                    1,
+                                    1,
+                                    1
+                                ],
+                                "size": [
+                                    "100%",
+                                    "100%"
+                                ],
+                                "alpha": 0.3,
+                                "layer": 0
+                            }
+                        },
+                        {
+                            "pressed": {
+                                "type": "image",
+                                "texture": "textures/ui/white_background",
+                                "keep_ratio": false,
+                                "fill": true,
+                                "color": [
+                                    1,
+                                    1,
+                                    1
+                                ],
+                                "size": [
+                                    "100%",
+                                    "100%"
+                                ],
+                                "alpha": 0.5,
+                                "layer": 0
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "strip": {
+                    "type": "image",
+                    "texture": "textures/ui/white_background",
+                    "keep_ratio": false,
+                    "fill": true,
+                    "color": [
+                        0,
+                        0,
+                        0
+                    ],
+                    "size": [
+                        24,
+                        9
+                    ],
+                    "alpha": 0.6,
+                    "layer": 22,
+                    "anchor_from": "bottom_middle",
+                    "anchor_to": "bottom_middle",
+                    "bindings": [
+                        {
+                            "binding_name": "#null",
+                            "binding_type": "collection",
+                            "binding_condition": "none",
+                            "binding_collection_name": "form_buttons"
+                        },
+                        {
+                            "binding_name": "#null",
+                            "binding_type": "collection_details",
+                            "binding_collection_name": "form_buttons"
+                        },
+                        {
+                            "binding_name": "#form_button_text",
+                            "binding_type": "collection",
+                            "binding_collection_name": "form_buttons"
+                        },
+                        {
+                            "binding_type": "view",
+                            "source_property_name": "((not (#form_button_text = '')) and (not (#form_button_text = '§r')))",
+                            "target_property_name": "#visible"
+                        }
+                    ]
+                }
+            },
+            {
+                "number@home_ui.label": {
+                    "layer": 24,
+                    "shadow": true,
+                    "$label_size": [
+                        30,
+                        "default"
+                    ],
+                    "$label_anchor": "bottom_middle",
+                    "$label_offset": [
+                        0,
+                        0
+                    ],
+                    "$label_align": "center"
+                }
+            }
+        ]
+    },
+    "tile_content": {
+        "type": "panel",
+        "size": [
+            24,
+            24
+        ],
+        "layer": 1,
+        "$icon_size": [
+            13,
+            13
+        ],
+        "$icon_anchor": "top_right",
+        "$icon_offset": [
+            -1,
+            1
+        ],
+        "controls": [
+            {
+                "icon@home_ui.icon": {}
+            }
+        ]
+    },
+    "tile_frame": {
+        "type": "panel",
+        "size": [
+            24,
+            24
+        ],
+        "layer": 1,
+        "$icon_size": [
+            24,
+            24
+        ],
+        "$icon_anchor": "top_right",
+        "$icon_offset": [
+            0,
+            0
+        ],
+        "controls": [
+            {
+                "icon@home_ui.icon": {
+                    "keep_ratio": false,
+                    "fill": true
+                }
+            }
+        ]
+    },
+    "tool@home_ui.button_base": {
+        "$btn_size": [
+            38,
+            28
+        ],
+        "$btn_color": [
+            0.22,
+            0.26,
+            0.34
+        ],
+        "$btn_hover": [
+            0.33,
+            0.4,
+            0.53
+        ],
+        "$icon_size": [
+            14,
+            14
+        ],
+        "$icon_anchor": "top_middle",
+        "$icon_offset": [
+            0,
+            2
+        ],
+        "$label_size": [
+            46,
+            "default"
+        ],
+        "$label_anchor": "bottom_middle",
+        "$label_offset": [
+            0,
+            -1
+        ],
+        "$label_align": "center"
+    },
+    "tool_frame": {
+        "type": "panel",
+        "size": [
+            38,
+            28
+        ],
+        "layer": 1,
+        "$icon_size": [
+            38,
+            28
+        ],
+        "$icon_anchor": "top_right",
+        "$icon_offset": [
+            0,
+            0
+        ],
+        "controls": [
+            {
+                "icon@home_ui.icon": {
+                    "keep_ratio": false,
+                    "fill": true
+                }
+            }
+        ]
+    },
+    "place_button@home_ui.button_base": {
+        "$btn_size": [
+            74,
+            18
+        ],
+        "$btn_color": [
+            0.13,
+            0.45,
+            0.24
+        ],
+        "$btn_hover": [
+            0.2,
+            0.62,
+            0.34
+        ],
+        "$icon_size": [
+            0,
+            0
+        ],
+        "$icon_anchor": "left_middle",
+        "$icon_offset": [
+            0,
+            0
+        ],
+        "$label_size": [
+            "100%",
+            "default"
+        ],
+        "$label_anchor": "center",
+        "$label_offset": [
+            0,
+            0
+        ],
+        "$label_align": "center"
+    },
+    "next_button@home_ui.button_base": {
+        "$btn_size": [
+            46,
+            18
+        ],
+        "$btn_color": [
+            0.15,
+            0.18,
+            0.23
+        ],
+        "$btn_hover": [
+            0.3,
+            0.36,
+            0.47
+        ],
+        "$icon_size": [
+            0,
+            0
+        ],
+        "$icon_anchor": "left_middle",
+        "$icon_offset": [
+            0,
+            0
+        ],
+        "$label_size": [
+            "100%",
+            "default"
+        ],
+        "$label_anchor": "center",
+        "$label_offset": [
+            0,
+            0
+        ],
+        "$label_align": "center"
+    },
+    "back_button@home_ui.button_base": {
+        "$btn_size": [
+            34,
+            18
+        ],
+        "$btn_color": [
+            0.15,
+            0.18,
+            0.23
+        ],
+        "$btn_hover": [
+            0.3,
+            0.36,
+            0.47
+        ],
+        "$icon_size": [
+            0,
+            0
+        ],
+        "$icon_anchor": "left_middle",
+        "$icon_offset": [
+            0,
+            0
+        ],
+        "$label_size": [
+            "100%",
+            "default"
+        ],
+        "$label_anchor": "center",
+        "$label_offset": [
+            0,
+            0
+        ],
+        "$label_align": "center"
+    }
+}

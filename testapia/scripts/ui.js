@@ -28,6 +28,7 @@ import { refreshUnitLabelAt } from "./unitLabels.js";
 import { openMapMonitorMenu, describeMonitorTile } from "./mapMonitor.js";
 import { MonitorFormData, MONITOR_COLS, MONITOR_ROWS } from "./monitorForm.js";
 import { openProgressTreeMenu } from "./progressTree.js";
+import { openCityView } from "./cityView.js";
 import { getMenuStyle, setMenuStyle, showHomeMenu, showProductionPicker, showUnitsPicker, showDiplomacyPicker, showCivPicker, showListPicker, standInAt, HOME_MENU_STYLE, PICK_CIV_PREFIX, PICK_REQUEST_PREFIX, PRODUCE_AT_PREFIX, PICK_UNIT_PREFIX } from "./homeMenu.js";
 import { tr, sendLocalized, broadcastLocalized, getPlayerLang, setPlayerLang, LANG_EN, LANG_JA } from "./i18n.js";
 
@@ -602,6 +603,11 @@ export async function openMainMenu(player) {
         }
     }
 
+    // 💡 都市の地図(§18)は専用の画面なので、新しいメニューにだけ出す。都市があれば、どこに立っていても開ける。
+    if (hasAnyCity && getMenuStyle(getRealPlayer(player)) === HOME_MENU_STYLE) {
+        buttons.push({ text: tr("都市の地図を見る", "View the city map"), action: "cityview" });
+    }
+
     if (currentTile && currentTile.ownerId === player.id && (currentTile.type === "forest" || currentTile.type === "rainforest") && !currentTile.isChopped) {
         buttons.push({ text: tr("§d[Chop] このマスの森林を伐採する (住宅上限+1)", "§d[Chop] Chop this tile's forest (+1 housing)"), action: "chop" });
     }
@@ -741,6 +747,7 @@ export async function openMainMenu(player) {
             await openMainMenu(player);
             break;
         case "homeback": await openMainMenu(player); break;
+        case "cityview": if (await openCityView(player, config, tx, tz) === "homeback") await openMainMenu(player); break;
         case "togglemenustyle":
             setMenuStyle(realPlayer, menuStyle === "chest" ? "form" : "chest");
             await openMainMenu(player);

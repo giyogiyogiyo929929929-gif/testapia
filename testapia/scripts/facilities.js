@@ -137,10 +137,11 @@ export function getFacilityIds() {
  * @param {any} tile 対象マスのデータ
  * @param {string} id 施設ID
  * @param {string} playerId 設置しようとしているプレイヤー/国家のID
- * @param {any} [player] 技術取得状況の判定に使うプレイヤー/国家ハンドル(省略時は技術チェックを行わない)
+ * @param {any} [player] 技術取得状況の判定に使うプレイヤー/国家ハンドル
+ * @param {{ignoreProgress?: boolean}} [options] ignoreProgress=技術・社会制度は取ったものとして、マスの条件だけを見る(§18「都市の地図」)
  * @returns {{ ok: boolean, message?: string }}
  */
-export function canInstallFacility(tile, id, playerId, player = null) {
+export function canInstallFacility(tile, id, playerId, player = null, { ignoreProgress = false } = {}) {
     const def = FACILITY_DEFS[id];
     if (!def) return { ok: false, message: tr("§c不明な施設です。", "§cUnknown facility.") };
     if (!tile) return { ok: false, message: tr("§c無効なマスです。", "§cInvalid tile.") };
@@ -158,6 +159,7 @@ export function canInstallFacility(tile, id, playerId, player = null) {
         const resourceLabel = RESOURCE_TYPES[def.requiresResource]?.label ?? def.requiresResource;
         return { ok: false, message: tr(`§c【${def.label}】は資源【${resourceLabel}】があるマスにのみ設置できます。`, `§c[${def.label}] can only be built on tiles with the resource [${resourceLabel}].`) };
     }
+    if (ignoreProgress) return { ok: true };
     if (def.requiresTechnology) {
         const hasTech = !!player && hasCompletedProgress(player, "technology", def.requiresTechnology);
         if (!hasTech) {

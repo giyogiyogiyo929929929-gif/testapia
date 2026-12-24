@@ -129,9 +129,10 @@ export function hasCityDistrict(cityKey, districtId, tiles) {
  * @param {any} [player] 技術取得状況の判定に使うプレイヤー/国家ハンドル(省略時は技術チェックを行わない)
  * @param {any} [tiles] 全タイルデータ(同じ都市に同じ区域が既にあるかの判定に使う。省略時は判定しない)
  * @param {string} [cityKey] 帰属先都市のマスキー(tilesとセットで指定する)
+ * @param {{ignoreProgress?: boolean}} [options] ignoreProgress=技術・社会制度は取ったものとして、マスの条件だけを見る(§18「都市の地図」)
  * @returns {{ ok: boolean, message?: string }}
  */
-export function canStartDistrict(tile, id, playerId, city, player = null, tiles = null, cityKey = null) {
+export function canStartDistrict(tile, id, playerId, city, player = null, tiles = null, cityKey = null, { ignoreProgress = false } = {}) {
     const def = DISTRICT_DEFS[id];
     if (!def) return { ok: false, message: tr("§c不明な区域です。", "§cUnknown district.") };
     if (!tile) return { ok: false, message: tr("§c無効なマスです。", "§cInvalid tile.") };
@@ -145,6 +146,7 @@ export function canStartDistrict(tile, id, playerId, city, player = null, tiles 
         return { ok: false, message: tr(`§cこの都市には既に【${def.label}】が存在します(都市1つにつき同じ区域は1つまでです)。`, `§cThis city already has [${def.label}] (each city can have only one of each district).`) };
     }
     if (!def.allowWater && isWaterTerrain(tile.type)) return { ok: false, message: tr(`§c【${def.label}】は水上マスには配置できません。`, `§c[${def.label}] cannot be placed on water tiles.`) };
+    if (ignoreProgress) return { ok: true };
     if (def.requiresTechnology) {
         const hasTech = !!player && hasCompletedProgress(player, "technology", def.requiresTechnology);
         if (!hasTech) {

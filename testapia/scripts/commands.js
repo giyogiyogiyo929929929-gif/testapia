@@ -397,18 +397,17 @@ export function cmdBuyRights(player) {
     reply(player, tr(`§a[Complete] 首都の人口を2消費し、開拓権を獲得しました！(ストック: ${turn.playerRights[player.id]}回)`, `§a[Complete] Spent 2 capital population and acquired a settling right! (Stock: ${turn.playerRights[player.id]})`));
 }
 
-export function cmdClaim(player) {
-    const config = getMapConfig();
-    if (!config) { reply(player, tr("§cマップ未生成です。", "§cThe map has not been generated.")); return; }
-    if (!isPlayersTurn(player)) { reply(player, tr("§c手番ではありません。", "§cIt's not your turn.")); return; }
-    
-    const { tx, tz } = worldToTile(config, Math.floor(player.location.x), Math.floor(player.location.z));
-    if (tx < 0 || tz < 0 || tx >= config.width || tz >= config.height) { reply(player, tr("§c範囲外です。", "§cOut of range.")); return; }
-    
+/**
+ * マス(tx, tz)を領有できるか(§5)。領有できるなら、人口を払う都市のキーも返す。何も書き換えない。
+ * @returns {{ ok: boolean, message?: string, cityKey?: string }}
+ */
+export function checkClaim(player, tx, tz) {
+    const fail = (message) => ({ ok: false, message });
+    if (!isPlayersTurn(player)) return fail(tr("§c手番ではありません。", "§cIt's not your turn."));
     const tile = getTile(tx, tz);
-    if (!tile) { reply(player, tr("§cマス情報がありません。", "§cNo tile data.")); return; }
-    if (tile.ownerId) { reply(player, tr(`§cこのマスは既に ${tile.ownerName} の領地です。`, `§cThis tile is already territory of ${tile.ownerName}.`)); return; }
-    if (tile.combatUnit && tile.combatUnit.ownerId !== player.id) { reply(player, tr("§cこのマスには他国の戦闘ユニットがいるため領有できません。", "§cThis tile cannot be claimed because a foreign combat unit is on it.")); return; }
+    if (!tile) return fail(tr("§cマス情報がありません。", "§cNo tile data."));
+    if (tile.ownerId) return fail(tr(`§cこのマスは既に ${tile.ownerName} の領地です。`, `§cThis tile is already territory of ${tile.ownerName}.`));
+    if (tile.combatUnit && tile.combatUnit.ownerId !== player.id) return fail(tr("§cこのマスには他国の戦闘ユニットがいるため領有できません。", "§cThis tile cannot be claimed because a foreign combat unit is on it."));
 
     const allTiles = getTiles();
     let hasNeighbor = false;
@@ -421,7 +420,7 @@ export function cmdClaim(player) {
         if (hasNeighbor) break;
     }
 
-    if (!hasNeighbor) { reply(player, tr("§c領有エラー: 自分の都市または領地の周囲8マス以内しか領有できません。", "§cClaim error: You can only claim within 8 tiles around your own cities or territory.")); return; }
+    if (!hasNeighbor) return fail(tr("§c領有できるのは、自分の土地の隣(斜めも可)のマスだけです。", "§cYou can only claim tiles next to your land (diagonals count)."));
 
     let minDist = Infinity;
     let nearestCityKeys = [];
@@ -435,7 +434,7 @@ export function cmdClaim(player) {
         }
     }
 
-    if (nearestCityKeys.length === 0) { reply(player, tr("§cコストを支払うための都市が存在しません。", "§cThere is no city to pay the cost.")); return; }
+    if (nearestCityKeys.length === 0) return fail(tr("§cコストを支払うための都市が存在しません。", "§cThere is no city to pay the cost."));
 
     let targetCityKey = nearestCityKeys[0];
     if (nearestCityKeys.length > 1) {
@@ -460,12 +459,23 @@ export function cmdClaim(player) {
         }
     }
 
-    const sourceCityTile = allTiles[targetCityKey];
-    if (sourceCityTile.city.population < 2) {
-        reply(player, tr(`§c領有コスト不足: 最寄り都市 の人口が足りません(人口2以上必要)。`, `§cNot enough to claim: the nearest city's population is too low (2+ required).`));
-        return;
-    }
+    const { city } = allTiles[targetCityKey];
+    if (city.population < 2) return fail(tr(`§c領有には、最寄りの【${city.name}】に人口が2以上必要です。`, `§cThe nearest city [${city.name}] needs 2+ population to claim.`));
+    return { ok: true, cityKey: targetCityKey };
+}
 
+export function cmdClaim(player) {
+    const config = getMapConfig();
+    if (!config) { reply(player, tr("§cマップ未生成です。", "§cThe map has not been generated.")); return { ok: false }; }
+    const { tx, tz } = worldToTile(config, Math.floor(player.location.x), Math.floor(player.location.z));
+    if (tx < 0 || tz < 0 || tx >= config.width || tz >= config.height) { reply(player, tr("§c範囲外です。", "§cOut of range.")); return { ok: false }; }
+
+    const check = checkClaim(player, tx, tz);
+    if (!check.ok) { reply(player, check.message); return { ok: false }; }
+
+    const tile = getTile(tx, tz);
+    const targetCityKey = check.cityKey;
+    const sourceCityTile = getTiles()[targetCityKey];
     sourceCityTile.city.population -= 1;
     const [scx, scz] = targetCityKey.split(",");
     setTile(parseInt(scx, 10), parseInt(scz, 10), sourceCityTile);
@@ -492,6 +502,7 @@ export function cmdClaim(player) {
 
     broadcastEffect(() => player.runCommand(`playsound random.levelup @a ${player.location.x} ${player.location.y} ${player.location.z}`));
     broadcast(tr(`§a${player.name} が (${tx}, ${tz}) を領有！ [最寄り都市(${sourceCityTile.city.name})の人口を1消費]`, `§a${player.name} claimed (${tx}, ${tz})! [Spent 1 population of the nearest city (${sourceCityTile.city.name})]`));
+    return { ok: true };
 }
 
 /**

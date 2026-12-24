@@ -375,7 +375,19 @@ function applyClimateDisasters(playerId, player, playerCities, summaryReport) {
     summaryReport.push(tr(`§6[Drought]【${city.name}】干ばつにより蓄積食料が${lost}失われました。`, `§6[Drought] [${city.name}] lost ${lost} stored food to the drought.`));
 }
 
+// 予測(previewYieldGains)の間だけ使う、マスごとのブロックの集計の控え。置いてもブロックは変わらないので、1回読めば足りる。
+let previewBlockCounts = null;
+
 function countCheatingBlocks(dimension, tiles, tx, tz, config) {
+    const key = `${tx},${tz}`;
+    const known = previewBlockCounts?.get(key);
+    if (known) return known;
+    const counted = readCheatingBlocks(dimension, tiles, tx, tz, config);
+    previewBlockCounts?.set(key, counted);
+    return counted;
+}
+
+function readCheatingBlocks(dimension, tiles, tx, tz, config) {
     const tile = tiles[`${tx},${tz}`]; let extraFood = 0, extraProd = 0;
     if (tile?.resource === "wheat" || tile?.resource === "fish") extraFood++;
     if (["iron", "coal", "diamonds", "gold_ore"].includes(tile?.resource)) extraProd++;
@@ -463,6 +475,60 @@ export function getCityCurrentYields(cityKey, tiles) {
     result.food+=tradeBonus.food;
     result.gold+=tradeBonus.gold;
     cityYieldCache.set(cityKey,result);return result;
+}
+
+/** 表示用: この都市で、人口が働いているマスのキー("x,z")の集まり(§6)。 */
+export function getWorkedTileKeys(cityKey, tiles) {
+    const city = tiles[cityKey]?.city;
+    const assigned = city ? getAssignedTilesForPlayer(tiles[cityKey].ownerId, tiles).get(cityKey) ?? [] : [];
+    return new Set(assigned.slice(0, city?.population ?? 0).map((t) => t.key));
+}
+
+/**
+ * 表示用: マスを差し替えたら、国全体の毎ターンの産出がいくら変わるか(§18「都市の地図」)。
+ * 実際の産出と同じ計算を差し替えの前後で行うので、働くマスの入れ替わりや、隣の区域が受け取る分も入る。tilesは書き換えない。
+ * 維持費と、発電所・工場の分(§24)は入らない。
+ * @param {string} playerId
+ * @param {any} tiles 全タイルデータ
+ * @param {{key: string, tile: any}[]} changes 1つずつ別々に試す差し替え
+ * @returns {{[yieldKey: string]: number}[]} changesと同じ順の増減。変わらない種類は入れない
+ */
+export function previewYieldGains(playerId, tiles, changes) {
+    // 💡 産出に関わるのは自国のマスと、その隣だけ。全マスを候補の数だけ読むと重いので、先に絞る。
+    const nearKeys = new Set();
+    const cityKeys = [];
+    for (const key in tiles) {
+        if (tiles[key].ownerId !== playerId) continue;
+        const [tx, tz] = key.split(",").map(Number);
+        nearKeys.add(key);
+        for (const e of getTileEntriesWithin(tx, tz, tiles, 1)) nearKeys.add(`${e.tx},${e.tz}`);
+        if (tiles[key].city) cityKeys.push(key);
+    }
+    // 💡 並び順は元のtilesのままにする。価値が同じマスのどれで人が働くかは並び順で決まるので、変えると予測がずれる。
+    const near = {};
+    for (const key in tiles) if (nearKeys.has(key)) near[key] = tiles[key];
+    const total = (map) => {
+        invalidateTurnCaches();
+        const sum = {};
+        for (const cityKey of cityKeys) {
+            const yields = getCityCurrentYields(cityKey, map);
+            for (const key of YIELD_KEYS) sum[key] = (sum[key] ?? 0) + (yields[key] ?? 0);
+        }
+        return sum;
+    };
+    previewBlockCounts = new Map();
+    try {
+        const before = total(near);
+        return changes.map(({ key, tile }) => {
+            const after = total({ ...near, [key]: tile });
+            const gain = {};
+            for (const y of YIELD_KEYS) if (after[y] !== before[y]) gain[y] = after[y] - before[y];
+            return gain;
+        });
+    } finally {
+        previewBlockCounts = null;
+        invalidateTurnCaches(); // 試しに置いた値を、本物の産出として残さない
+    }
 }
 
 /**

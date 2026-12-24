@@ -109,6 +109,7 @@ const HERE_CELLS = {
     repairwall: [tr("防壁修理", "Repair"), "textures/blocks/stonebrick"],
     buyreligious: [tr("宗教の購入", "Buy Rel."), "textures/items/nether_star"],
     buyrights: [tr("開拓権", "Right"), "textures/items/emerald"],
+    cityview: [tr("都市の地図", "City map"), "textures/items/map_filled"], // 場所に関係なく出るので、最後に置く
 };
 const NATION_CELLS = {
     technology: [tr("研究", "Tech"), "textures/blocks/enchanting_table_side"],
@@ -141,7 +142,7 @@ const ADMIN_CELLS = {
     endgame: [tr("§cリセット", "§cReset"), "textures/blocks/barrier"],
 };
 // 施設・区域・建造物・宗教ユニットと、選んだ行動のアイコン。キーは、それぞれのidかactionの名前。
-const LIST_ICONS = {
+export const LIST_ICONS = {
     tradingPost: "textures/items/emerald", granary: "textures/items/wheat", aqueduct: "textures/items/bucket_water", sewer: "textures/items/cauldron",
     obelisk: "textures/blocks/quartz_block_side", antiAir: "textures/items/bow_standby", market: "textures/items/gold_ingot", pyramids: "textures/blocks/gold_block",
     greatLighthouse: "textures/blocks/redstone_lamp_on", trainingGround: "textures/items/iron_helmet", wall: "textures/blocks/stonebrick", capital: "textures/items/banner_pattern",
@@ -169,12 +170,12 @@ function withoutNote(text) {
 }
 
 /** 1つの言語に直した文字列の幅(px)。 */
-function textWidth(text) {
+export function textWidth(text) {
     return [...text.replace(/§./g, "")].reduce((sum, ch) => sum + (ch.charCodeAt(0) < 0x100 ? 6 : 9), 0);
 }
 
 /** 空白で区切った語を、幅に収まる所まで並べる。数字が途中で切れて別の値に見えるのを防ぐ。 */
-function fitWords(text, maxWidth) {
+export function fitWords(text, maxWidth) {
     let out = "";
     for (const word of text.split(/\s+/).filter(Boolean)) {
         const next = out ? `${out} ${word}` : word;
@@ -197,7 +198,7 @@ function fitNote(text, maxLines) {
 }
 
 /** 文字列を1行の幅に収まる所で切る。日本語と英語は別々に切る。色コードは幅に数えない。 */
-function fit(text, maxWidth = LABEL_WIDTH) {
+export function fit(text, maxWidth = LABEL_WIDTH) {
     return String(text).replace(/[^\u0001\u0002\u0003]+/g, (part) => {
         let width = 0;
         let out = "";
@@ -446,7 +447,8 @@ export async function showHomeMenu(player, { body, buttons, tile, tx, tz }) {
     const hasCity = Object.values(getTiles()).some((t) => t.city && t.ownerId === player.id);
     if (!hasCity) subs.settle = tr("§7最初の都市", "§7First city");
     if (playing && myTurn && !hasCity && available.has("settle")) todos.unshift(cell(tr("首都を建てる", "Found capital"), "", HERE_CELLS.settle[1], "settle"));
-    const here = pickCells(HERE_CELLS, available, subs);
+    let here = pickCells(HERE_CELLS, available, subs);
+    if (here.length > HOME_HERE_MAX) here = here.filter((c) => c.action !== "cityview"); // ほかのボタンを押し出さない
 
     // 右下の大きいボタン: やり残しがあればそれ、無ければターン終了。
     let primary;
@@ -465,7 +467,7 @@ export async function showHomeMenu(player, { body, buttons, tile, tx, tz }) {
         primary = here.find((c) => c.action === (turn.playerOrder?.length > 0 && available.has("start") ? "start" : "join"));
     }
 
-    const form = new HomeFormData().title(`${turnText(player)}${playing ? `\n${resourceText(player)}` : ""}`).body(placeText(tile, player, turn.started && here.length === 0));
+    const form = new HomeFormData().title(`${turnText(player)}${playing ? `\n${resourceText(player)}` : ""}`).body(placeText(tile, player, turn.started && here.every((c) => c.action === "cityview")));
     const actions = new Map();
     const put = (slot, c, width) => {
         form.setSlot(slot, fit(c.name, width), c.sub ? [fit(c.sub, width)] : null, c.icon);
