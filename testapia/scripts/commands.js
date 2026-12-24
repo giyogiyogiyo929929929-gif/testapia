@@ -2,7 +2,7 @@
 import { world, system, BlockPermutation, PlayerPermissionLevel, CustomCommandStatus, CustomCommandParamType, CommandPermissionLevel } from "@minecraft/server";
 import { generateMap, TERRAIN_TYPES, worldToTile, TILE_SIZE, RESOURCE_TYPES, ASSUMED_SIMULATION_RANGE_BLOCKS, isImpassableTerrain, isWaterTerrain } from "./mapGen.js";
 import { getMapConfig, setMapConfig, getTile, setTile, resetAll, setTiles, getTiles, broadcast, getMatchSettings, getMapGenSettings, claimWonder, releaseWonder } from "./state.js";
-import { joinGame, turnInfoText, isPlayersTurn, endGame, getTurnState, setTurnState, getCityCurrentYields, resolveMissileImpact, getPlayerColor, checkAndAnnounceVictory, connectTradeRoutes, isAlliedOrSameCiv, findInterceptingAntiAirCity } from "./turns.js";
+import { forgetTileBlocks, joinGame, turnInfoText, isPlayersTurn, endGame, getTurnState, setTurnState, getCityCurrentYields, resolveMissileImpact, getPlayerColor, checkAndAnnounceVictory, connectTradeRoutes, isAlliedOrSameCiv, findInterceptingAntiAirCity } from "./turns.js";
 import { PRODUCTION_DEFS, canStartProduction, startProduction, cancelProduction, tickProduction, addWorkers, consumeWorkerAction, hasAvailableWorkerAction, getProductionIds, RUSH_BUY_GOLD_PER_PRODUCTION, getUnitUpgrade, announceSpaceStart, loseSpaceProgram } from "./production.js";
 import { getDefinition, getKindLabel, startProgress, getDefinitions, getGreatPersonPoints, recruitGreatPerson, grantProgressPoints, GREAT_PERSON_THRESHOLD } from "./progression.js";
 import { hasDiplomaticAgreement, signAgreement, isAtWar } from "./diplomacy.js";
@@ -244,6 +244,7 @@ export function cmdRenameCity(player, tx, tz, newName) {
  *                            旗自体も1マス高い位置(y+1)に設置する。
  */
 function placePlayerBannerAtCenter(dimension, tx, tz, config, playerId, isCapital = false) {
+    forgetTileBlocks(tx, tz); // 旗と、直前に呼び出し元が置いたブロックを、産出に数え直させる
     const TILE_SIZE = 5;
     const baseX = config.originX + tx * TILE_SIZE;
     const baseZ = config.originZ + tz * TILE_SIZE;

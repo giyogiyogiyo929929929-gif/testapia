@@ -67,6 +67,23 @@ function getState(handle) {
     return blankState();
 }
 
+// 💡 関係を調べるだけの処理は、Botの1手番に数百回呼ばれる。保存データの文字列が同じ間は、読み解いた結果を使い回す。
+const parsedStates = new Map();
+const MAX_PARSED_STATES = 32;
+
+/** 読むだけのときに使う getState。返した物は使い回すので、中身を書き換えないこと(書き換えるなら getState)。 */
+function readState(handle) {
+    const raw = handle?.getDynamicProperty?.(DIPLOMACY_KEY);
+    if (typeof raw !== "string") return blankState();
+    let state = parsedStates.get(raw);
+    if (!state) {
+        if (parsedStates.size >= MAX_PARSED_STATES) parsedStates.clear();
+        state = getState(handle);
+        parsedStates.set(raw, state);
+    }
+    return state;
+}
+
 /**
  * プレイヤー/文明の外交データを保存 (ReferenceError 回避のため内部定義)
  */
@@ -122,14 +139,14 @@ function getAllianceLimitError(myHandle, otherHandle) {
 
 /** 講和後の停戦の残りターン数(停戦中でなければ0)。0になるまで宣戦布告できない(§15)。 */
 export function getTruceRemaining(handle, targetId) {
-    const since = getState(handle).truces[targetId];
+    const since = readState(handle).truces[targetId];
     if (!Number.isFinite(since)) return 0;
     return Math.max(0, since + TRUCE_TURNS - getTurnState().turnNumber);
 }
 
 /** 今の戦争が始まってからのターン数。記録の無い古い戦争はInfinityを返す。 */
 export function getTurnsSinceWarStart(handle, targetId) {
-    const since = getState(handle).warSince[targetId];
+    const since = readState(handle).warSince[targetId];
     return Number.isFinite(since) ? getTurnState().turnNumber - since : Infinity;
 }
 
@@ -169,7 +186,7 @@ export function signAgreement(handle, target, type) {
  * @returns {"none" | "pact" | "alliance" | "war"}
  */
 export function getRelation(fromHandle, targetCivId) {
-    const state = getState(fromHandle);
+    const state = readState(fromHandle);
     if ((state.wars ?? []).includes(targetCivId)) return "war";
     if ((state.alliances ?? []).includes(targetCivId)) return "alliance";
     if ((state.nonAggression ?? []).includes(targetCivId)) return "pact";
@@ -408,7 +425,7 @@ export function hasDiplomaticAgreement(playerId, otherPlayerId) {
     if (!playerId || !otherPlayerId || playerId === otherPlayerId) return false;
     const handle = getCivStorageHandle(playerId);
     if (!handle) return false;
-    const state = getState(handle);
+    const state = readState(handle);
     return state.nonAggression.includes(otherPlayerId) || state.alliances.includes(otherPlayerId);
 }
 

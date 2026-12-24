@@ -25,7 +25,8 @@ Each player picks a display language (`/civ:lang`, or the language button in the
 Recent history in this repo (see git log) is dominated by perf work around Dynamic Property I/O and per-tick recomputation. When touching hot paths (the 10-tick HUD loop in `main.js`, per-turn city yield calculation in `turns.js`, tile lookups):
 
 - Read state through `state.js`'s cached accessors rather than calling `world.getDynamicProperty` directly.
-- Cache derived/computed results keyed on `getStateVersion()` (see `cityYieldCache` in `main.js`) instead of recomputing every tick, but keep the cache bound to a tick-count TTL as a safety net for out-of-band mutations.
+- Cache derived/computed results keyed on `getStateVersion()` (see `cityYieldCache` in `main.js`) instead of recomputing every tick, but keep the cache bound to a tick-count TTL as a safety net for out-of-band mutations. Some code changes a tile in memory for a moment without saving it (`pickDefenseSwitchChoice` clears `city.production`), so don't cache anything that depends on such a field.
+- Block reads are cached per tile for the current tick (`countCheatingBlocks` in `turns.js`). Code that replaces blocks on a tile must call `forgetTileBlocks(tx, tz)`.
 - When indexing collections that are scanned repeatedly (e.g. civs by ID), build the index once and reuse it rather than `.find()`-ing on every access.
 
 ## Resource packs: always bump `version` after editing

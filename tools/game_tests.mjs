@@ -2649,6 +2649,61 @@ Object.assign(tests, {
             assert.ok((top / 16) * scale < 2, `${n} ${(top / 16) * scale}`); // ラベルの下
         }
     },
+
+    async "O1 speed: a tile's blocks are read once per tick, and again on the next tick"() {
+        start([a]);
+        settle(a, 2, 2);
+        const dim = mc.world.getDimension("overworld");
+        const getBlock = dim.getBlock;
+        let reads = 0;
+        dim.getBlock = (l) => (reads++, getBlock(l));
+        const food = () => {
+            save(); // 状態が変わると、都市の産出は計算し直される
+            tl(2, 2).city.foodStorage++;
+            state.setTile(2, 2, tl(2, 2));
+            reads = 0;
+            return T.getCityCurrentYields("2,2", state.getTiles()).food;
+        };
+        mc.system.currentTick++;
+        const before = food();
+        assert.ok(reads > 0);
+        assert.equal(food(), before);
+        assert.equal(reads, 0, "same tick: no block is read again");
+        getBlock({ x: 14, y: 1, z: 14 }).setType("minecraft:hay_block"); // プレイヤーが領土に置いたブロック
+        mc.system.currentTick++;
+        assert.equal(food(), before + 2); // 干し草の食料+1に、初期設定の産出倍率2が掛かる
+        assert.ok(reads > 0);
+    },
+
+    async "O2 speed: blocks replaced by founding a city are counted again in the same tick"() {
+        start([a]);
+        settle(a, 2, 2);
+        const t = tl(7, 7);
+        Object.assign(t, { ownerId: "aa", ownerName: "AA", belongsToCityKey: "2,2" });
+        state.setTile(7, 7, t);
+        mc.world.getDimension("overworld").getBlock({ x: 36, y: 1, z: 37 }).setType("minecraft:hay_block");
+        mc.system.currentTick++;
+        T.getCityCurrentYields("2,2", state.getTiles()); // ここで(7,7)の干し草が数えられる
+        settle(a, 7, 7); // 都市の周りのブロックが片付けられ、干し草も消える
+        const now = T.getCityCurrentYields("7,7", state.getTiles()).food;
+        mc.system.currentTick += 100;
+        assert.equal(now, T.getCityCurrentYields("7,7", state.getTiles()).food);
+    },
+
+    async "O3 speed: the gold forecast follows production that is only put aside for a moment"() {
+        start([a]);
+        settle(a, 2, 2);
+        const city = tl(2, 2).city;
+        city.production = { id: "warrior", progress: 0, cost: 40 };
+        save();
+        const net = () => T.getProjectedNetGold("aa", state.getTiles());
+        const busy = net();
+        const saved = city.production;
+        city.production = null; // Botが防衛への切り替え先を探す間と同じ。保存はしない
+        assert.equal(net(), busy + T.getProductionGoldUpkeep("warrior"));
+        city.production = saved;
+        assert.equal(net(), busy);
+    },
 });
 
 // ---- 1件だけ動かす。名前を渡さなければ、テストの名前の一覧を出す。

@@ -107,6 +107,9 @@ const cityAssignmentCache = new Map();
 //    合計を作っておき、以後はO(1)で引く。
 const cityTradeBonusCache = new Map();
 let cityTradeBonusCacheBuilt = false;
+// 💡 Botは作れる物の候補1つごとに収支の見積もりを調べる。そのたびに全マスの維持費を数え直さないための、国ごとの控え。
+//    「生産中の物」は入れない: Botは切り替え先を探す間、保存せずに city.production を外す(pickDefenseSwitchChoice)。
+const upkeepCache = new Map();
 export const PLAYER_COLORS = ["red", "blue", "green", "yellow", "purple", "orange", "cyan", "magenta", "light_blue", "lime"];
 
 function invalidateTurnCaches() {
@@ -114,6 +117,7 @@ function invalidateTurnCaches() {
     cityAssignmentCache.clear();
     cityTradeBonusCache.clear();
     cityTradeBonusCacheBuilt = false;
+    upkeepCache.clear();
 }
 
 /** cityKeyが交易路(接続元・接続先いずれか)から受け取るfood/goldボーナスの合計を返す。 */
@@ -215,10 +219,18 @@ export function getDistrictGoldUpkeep(kind, id) {
 
 /** 今生産中・建設中の物がすべて完成したあとの、1ターンのゴールド収支の見積もり(§23)。Botの着工判断に使う(§3-1)。 */
 export function getProjectedNetGold(playerId, tiles) {
-    let net = -calculateGoldUpkeep(playerId, tiles);
-    for (const key in tiles) {
+    syncTurnCaches();
+    let known = upkeepCache.get(playerId);
+    if (!known) {
+        known = {
+            upkeep: calculateGoldUpkeep(playerId, tiles),
+            cityKeys: Object.keys(tiles).filter((key) => tiles[key].ownerId === playerId && tiles[key].city),
+        };
+        upkeepCache.set(playerId, known);
+    }
+    let net = -known.upkeep;
+    for (const key of known.cityKeys) {
         const t = tiles[key];
-        if (t.ownerId !== playerId || !t.city) continue;
         const yields = getCityCurrentYields(key, tiles);
         net += yields.gold + Math.floor(yields.production * IDLE_PRODUCTION_GOLD_SHARE * IDLE_GOLD_FORECAST_SHARE);
         if (t.city.production) net -= getProductionGoldUpkeep(t.city.production.id);
@@ -375,29 +387,49 @@ function applyClimateDisasters(playerId, player, playerCities, summaryReport) {
     summaryReport.push(tr(`§6[Drought]【${city.name}】干ばつにより蓄積食料が${lost}失われました。`, `§6[Drought] [${city.name}] lost ${lost} stored food to the drought.`));
 }
 
-// 予測(previewYieldGains)の間だけ使う、マスごとのブロックの集計の控え。置いてもブロックは変わらないので、1回読めば足りる。
-let previewBlockCounts = null;
+// 💡 マスごとのブロックの集計の控え。ブロックを読むのはMinecraft本体とのやり取りで重い(1マス75個)のに、
+//    Botの1手番や施設の予測では、同じマスを何十回も読み直していた。同じtickの中では1回読めば足りる。
+//    プレイヤーが置いたブロックは、次のtickで読み直すので効く。スクリプトがマスのブロックを置き換えるときは
+//    同じtickのうちに変わるので、forgetTileBlocks を呼ぶこと。
+const blockCounts = new Map();
+let blockCountsTick = -1;
 
-function countCheatingBlocks(dimension, tiles, tx, tz, config) {
-    const key = `${tx},${tz}`;
-    const known = previewBlockCounts?.get(key);
-    if (known) return known;
-    const counted = readCheatingBlocks(dimension, tiles, tx, tz, config);
-    previewBlockCounts?.set(key, counted);
-    return counted;
+/** マスのブロックをスクリプトが置き換えたときに呼ぶ。次に数えるときに読み直す。 */
+export function forgetTileBlocks(tx, tz) {
+    blockCounts.delete(`${tx},${tz}`);
 }
 
-function readCheatingBlocks(dimension, tiles, tx, tz, config) {
-    const tile = tiles[`${tx},${tz}`]; let extraFood = 0, extraProd = 0;
-    if (tile?.resource === "wheat" || tile?.resource === "fish") extraFood++;
-    if (["iron", "coal", "diamonds", "gold_ore"].includes(tile?.resource)) extraProd++;
+/** マスの資源と、置いてあるブロックによる食料・生産力の上乗せ(§6)。 */
+function countCheatingBlocks(dimension, tiles, tx, tz, config) {
+    const key = `${tx},${tz}`;
+    const resource = tiles[key]?.resource;
+    let extraFood = resource === "wheat" || resource === "fish" ? 1 : 0;
+    let extraProd = ["iron", "coal", "diamonds", "gold_ore"].includes(resource) ? 1 : 0;
     if (!config) return { extraFood, extraProd };
+
+    if (blockCountsTick !== system.currentTick) {
+        blockCounts.clear();
+        blockCountsTick = system.currentTick;
+    }
+    let counted = blockCounts.get(key);
+    if (!counted) {
+        counted = readCheatingBlocks(dimension, tx, tz, config);
+        blockCounts.set(key, counted);
+    }
+    extraFood += counted.extraFood;
+    extraProd += counted.extraProd;
+    return { extraFood, extraProd };
+}
+
+function readCheatingBlocks(dimension, tx, tz, config) {
+    let extraFood = 0, extraProd = 0;
     const baseX = config.originX + tx * TILE_SIZE, baseZ = config.originZ + tz * TILE_SIZE;
     for (let x=0;x<TILE_SIZE;x++) for (let z=0;z<TILE_SIZE;z++) for (let yOffset=0;yOffset<=2;yOffset++) {
-        const block=dimension.getBlock({x:baseX+x,y:config.ySurface+yOffset,z:baseZ+z}); if(!block) continue;
-        if(block.typeId.includes("wheat")||block.typeId==="minecraft:hay_block") extraFood++;
-        if(block.typeId==="minecraft:iron_ore"||block.typeId==="minecraft:gold_ore") extraProd++;
-        if(block.typeId==="minecraft:magma") extraProd+=2;
+        // 💡 typeId も本体とのやり取りなので、1回だけ読む。
+        const typeId=dimension.getBlock({x:baseX+x,y:config.ySurface+yOffset,z:baseZ+z})?.typeId; if(!typeId) continue;
+        if(typeId.includes("wheat")||typeId==="minecraft:hay_block") extraFood++;
+        if(typeId==="minecraft:iron_ore"||typeId==="minecraft:gold_ore") extraProd++;
+        if(typeId==="minecraft:magma") extraProd+=2;
     }
     return {extraFood,extraProd};
 }
@@ -516,7 +548,6 @@ export function previewYieldGains(playerId, tiles, changes) {
         }
         return sum;
     };
-    previewBlockCounts = new Map();
     try {
         const before = total(near);
         return changes.map(({ key, tile }) => {
@@ -526,7 +557,6 @@ export function previewYieldGains(playerId, tiles, changes) {
             return gain;
         });
     } finally {
-        previewBlockCounts = null;
         invalidateTurnCaches(); // 試しに置いた値を、本物の産出として残さない
     }
 }
@@ -603,7 +633,7 @@ export function destroyCity(tiles,cityKey,config,dimension){const target=tiles[c
     //    施設・区域・伐採が二度とできなくなる)。建設中だった区域の目印も外す。
     for(const key in tiles)if(tiles[key].belongsToCityKey===cityKey)tiles[key].belongsToCityKey=null;
     if(construction&&construction.kind!=="building"&&tiles[construction.tileKey])delete tiles[construction.tileKey].underDistrictConstruction;
-    if(dimension){const baseX=config.originX+cx*TILE_SIZE+2,baseZ=config.originZ+cz*TILE_SIZE+2;dimension.getBlock({x:baseX,y:config.ySurface+1,z:baseZ})?.setPermutation(BlockPermutation.resolve("minecraft:air"));}
+    if(dimension){const baseX=config.originX+cx*TILE_SIZE+2,baseZ=config.originZ+cz*TILE_SIZE+2;dimension.getBlock({x:baseX,y:config.ySurface+1,z:baseZ})?.setPermutation(BlockPermutation.resolve("minecraft:air"));forgetTileBlocks(cx,cz);}
     target.city=null;target.ownerId=null;target.ownerName=null;
 }
 
