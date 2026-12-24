@@ -22,7 +22,7 @@
     },
     "animation.civ.missile.burn": {
       "loop": true,
-      "animation_length": 0.4,
+      "animation_length": 1,
       "bones": {
         "flame": {
           "scale": [

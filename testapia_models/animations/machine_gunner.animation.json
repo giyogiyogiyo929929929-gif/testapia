@@ -3,7 +3,7 @@
   "animations": {
     "animation.civ.machine_gunner.idle": {
       "loop": true,
-      "animation_length": 10,
+      "animation_length": 360,
       "bones": {
         "head": {
           "rotation": [

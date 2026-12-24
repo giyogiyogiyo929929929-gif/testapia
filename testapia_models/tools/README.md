@@ -51,13 +51,15 @@ node tools/preview_model.js dragon
 
 - テクスチャは per-face UV(面ごとに 1テクセル = 1モデル単位)でアトラスに自動配置している。
   Blockbench で形を編集すると UV が合わなくなるので、**形を変えたら生成スクリプト側を直して再生成する**こと。
-- `preview_model.js` の `faceQuad()` は各ジェネレータの `faceInfo()` と対になっている。
-  片方だけ直すとプレビューだけ嘘になる。
+- `preview_model.js` の `faceQuad()` は、Bedrock が geo を読むときの面の決まりそのもの。
+  ジェネレータの `faceInfo()` は「east = x が大きい側」という別の決まりで、geo を書き出すときに
+  `toBedrockUv()` で直している。プレビューを `faceInfo()` に合わせると、ゲームでだけ絵がずれる。
 - `preview_model.js` はボーンの pivot / rotation を無視してモデル空間のまま描く。
   可動部(プロペラ・砲塔など)は静止状態でしか確認できない。
 - 塗りの関数はモデル空間の座標を受け取る。面をまたいで模様を繋げたいときはこれを使う。
-  ただし面の UV の向き(左右反転など)は Bedrock 側の仕様に依存するため、
-  左右対称・上下方向のみに依存する模様に留めてある。
+  面の向きは `toBedrockUv()` が直すので、模様は左右対称でなくてもよい(今の模様は左右対称にしてある)。
+- アニメーションの `animation_length` は、使っている波の周期の公倍数にする
+  (`sin(anim_time * 速さ)` なら 360÷速さの最大公約数 秒)。合わないと、繰り返すたびに動きが飛ぶ。
 - ボーン名は他のファイルから参照していることがある。改名したら両方直すこと。
   - airship: `prop1`〜`prop4` / `rudder` / `elev_l` / `elev_r` / `flag` / `root`
     → `animations/airship.animation.json`
@@ -130,4 +132,6 @@ node tools/preview_model.js dragon
       `belt`(垂れた給弾ベルトの揺れ)だけ。`gun` は `body` の子で腕とは別系統なので、
       `arm_r` / `arm_l` を回すなら `gun` も同じ量だけ回すこと(warrior の槍と同じ理由)。
       `can`(足元の弾薬箱)は地面に置いてあるだけなので `root` の子。
-- 旧モデル一式は `backup/airship_v1/` `backup/tank_v1/` `backup/warrior_v1/` `backup/fighter_v1/` に置いてある。
+- 旧モデル一式は `backup/airship_v1/` `backup/tank_v1/` `backup/tank_v2/` `backup/warrior_v1/` `backup/fighter_v1/` に置いてある。
+  `tank_v2` は、マスの中心に置いていた頃の大きい戦車(全長4.3ブロック)。戻すときは、中の geo・png・
+  `gen_tank.js` を元の場所へ写し、`testapia/entities/tank.entity.json` に `"minecraft:scale": { "value": 0.5 }` を足す。

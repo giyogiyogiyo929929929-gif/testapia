@@ -30,9 +30,14 @@ import { world, system, TextPrimitive } from "@minecraft/server";
 import { getMapConfig, getTiles, getStateVersion } from "./state.js";
 import { getUnitClassLabel, getUnitDomainLabel } from "./combat.js";
 import { tr, localize, getSharedLang } from "./i18n.js";
+import { isWaterTerrain } from "./mapGen.js";
+import { LAND_UNIT_OFFSET } from "./unitModels.js";
 
 const TILE_SIZE = 5;
 const LABEL_HEIGHT_OFFSET = 2.2;
+// 💡 陸のマスでは、ラベルを3Dモデルの真上に出す(中心は旗の布と重なって読みにくい)。
+//    一番背の高い戦士(約1.8ブロック)より上、木の葉(ySurface+4から)より下の高さ。
+const LAND_LABEL_HEIGHT_OFFSET = 3.2;
 // 💡 毎tick同期すると負荷が大きいため、一定間隔(20tick = 1秒)ごとにのみ同期する。
 const SYNC_INTERVAL_TICKS = 20;
 
@@ -43,11 +48,13 @@ let lastSyncTick = -Infinity;
 let lastSyncedVersion = -1;
 let lastSyncedLang = null;
 
-function tileCenterLocation(config, tx, tz, dimension) {
+function labelLocation(config, tx, tz, dimension, terrainType) {
+    const isWater = isWaterTerrain(terrainType);
+    const offset = isWater ? 2.5 : LAND_UNIT_OFFSET;
     return {
-        x: config.originX + tx * TILE_SIZE + 2.5,
-        y: config.ySurface + LABEL_HEIGHT_OFFSET,
-        z: config.originZ + tz * TILE_SIZE + 2.5,
+        x: config.originX + tx * TILE_SIZE + offset,
+        y: config.ySurface + (isWater ? LABEL_HEIGHT_OFFSET : LAND_LABEL_HEIGHT_OFFSET),
+        z: config.originZ + tz * TILE_SIZE + offset,
         dimension,
     };
 }
@@ -117,7 +124,7 @@ function syncUnitLabelsInner() {
 
         const [txStr, tzStr] = key.split(",");
         const tx = Number(txStr), tz = Number(tzStr);
-        const primitive = new TextPrimitive(tileCenterLocation(config, tx, tz, dimension), signature);
+        const primitive = new TextPrimitive(labelLocation(config, tx, tz, dimension, tile.type), signature);
         manager.addText(primitive, dimension);
         activeLabels.set(key, { primitive, signature });
     }
@@ -204,7 +211,7 @@ export function refreshUnitLabelAt(tx, tz) {
 
     if (activeLabels.size >= (manager.maxShapes ?? Infinity)) return;
     const dimension = world.getDimension("overworld");
-    const primitive = new TextPrimitive(tileCenterLocation(config, tx, tz, dimension), signature);
+    const primitive = new TextPrimitive(labelLocation(config, tx, tz, dimension, tile.type), signature);
     manager.addText(primitive, dimension);
     activeLabels.set(key, { primitive, signature });
 }

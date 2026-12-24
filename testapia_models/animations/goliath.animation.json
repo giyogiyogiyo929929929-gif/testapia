@@ -13,7 +13,7 @@
     },
     "animation.civ.goliath.cruise": {
       "loop": true,
-      "animation_length": 16,
+      "animation_length": 360,
       "bones": {
         "root": {
           "position": [
@@ -41,7 +41,7 @@
     },
     "animation.civ.goliath.watch": {
       "loop": true,
-      "animation_length": 24,
+      "animation_length": 120,
       "bones": {
         "turret_t1": { "rotation": [0, "math.sin(query.anim_time * 15) * 26", 0] },
         "turret_t2": { "rotation": [0, "math.sin(query.anim_time * 15 + 140) * 26", 0] },

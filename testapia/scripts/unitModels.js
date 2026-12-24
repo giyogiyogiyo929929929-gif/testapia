@@ -17,6 +17,7 @@
 
 import { world, system } from "@minecraft/server";
 import { getMapConfig, getTiles, getStateVersion } from "./state.js";
+import { isWaterTerrain } from "./mapGen.js";
 
 const TILE_SIZE = 5;
 // 💡 毎tick同期すると負荷が大きいため、unitLabels.js と同じ間隔でのみ同期する。
@@ -25,13 +26,16 @@ const SYNC_INTERVAL_TICKS = 20;
 //    山脈(mountainRange)はimpassableでユニットが乗ることはないため、山の最大値+余裕分だけ
 //    見れば十分。config.ySurface+1に固定していると、山タイルの中心では地形に埋まってしまう。
 const GROUND_SCAN_HEIGHT_ABOVE_SURFACE = 4;
-// 💡 森林(forest)/熱帯雨林(rainforest)は、mapGen.jsのbuildSimpleTreeがタイル中心
-//    (ローカル座標 dx=2, dz=2)に木を生やす(葉は幹の周囲1マス=dx/dz 1〜3に展開)。
-//    通常のタイル中心(+2.5, +2.5)にそのまま置くと木の真下に埋まるため、この地形のときだけ
-//    葉の範囲外(タイル端寄り)にずらして配置する。
-const TREE_TERRAIN_TYPES = new Set(["forest", "rainforest"]);
-// タイル中心(+2.5)ではなく端寄り(ローカルX=4.25。葉が展開する1〜3の範囲外)に配置する。
-const TREE_AVOIDANCE_X_OFFSET = 4.25;
+// 💡 陸のマスの中心(ローカル座標 dx=2, dz=2)には、旗・都市のブロック・木の幹・山の頂上が来る。
+//    中心に置くと必ず重なるため、陸のユニットは角寄りの空いた所に立たせる(X・Zとも同じ値)。
+//    ここから旗や幹の角までは約1.4ブロックなので、モデルの半分の長さがこれを超えないように、
+//    behavior pack 側の minecraft:scale を決めてある。水のマスと飛行船は中心のまま。
+export const LAND_UNIT_OFFSET = 4;
+const TILE_CENTER_OFFSET = 2.5;
+// 地面と見なさないブロック(木・旗・都市のブロック)。見なすと、その上に登ってしまう。
+const NON_GROUND_BLOCK = /(_log|_leaves|_fence|_wool|iron_block|redstone_block)$/;
+// 足元として調べる範囲(中心からのずれ)。山の段差で、低い側に合わせて埋まるのを防ぐ。
+const FOOTPRINT_OFFSETS = [-0.5, 0.5];
 // 💡 人間プレイヤーが移動を指示したときだけ、瞬間移動ではなく目的地へ直進するアニメーションを
 //    見せる(commands.js の cmdMoveCombatUnit から呼ばれる。Botの移動は体感速度を落とさない
 //    ためアニメーションしない)。2tickごとに0.6ブロック進む(=秒速6ブロック相当)。
@@ -60,6 +64,9 @@ const MODEL_TYPE_IDS = {
 const AIR_MODEL_TYPE_IDS = {
     fighter: "civ:fighter",
 };
+
+// このモジュールが置くモデル用エンティティの種類すべて(残骸の掃除の対象)。
+const ALL_MODEL_TYPE_IDS = new Set([...Object.values(MODEL_TYPE_IDS), ...Object.values(AIR_MODEL_TYPE_IDS)]);
 
 // 1つの拠点で同時に表示する機数の上限。枠は飛行場(+8)・滑走路(+3)で最大12まで増えるが、
 // 全機出すと都市の上が機体で埋まって見づらく、旋回の更新コストもそのぶん増える。
@@ -105,21 +112,27 @@ let airOrbitIntervalId = null;
 //    (ensureOrphanModelsPurged を参照)。
 let purgedOrphanModels = false;
 
-/**
- * (x, z)の真上を config.ySurface + GROUND_SCAN_HEIGHT_ABOVE_SURFACE から下方向へ走査し、
- * 最初に見つかった非空気ブロックの1つ上のYを返す(=実際の地表面。山タイルの隆起分も
- * 自然に反映される)。チャンク未読み込みなどで何も見つからなければ従来通り ySurface + 1 に
- * フォールバックする。
- */
-function findGroundY(dimension, x, config, z) {
+/** (x, z)を含むブロックの列の、地面のすぐ上のY。木・旗・都市のブロックは飛ばして数える。 */
+function columnGroundY(dimension, x, config, z) {
     const bx = Math.floor(x), bz = Math.floor(z);
-    for (let y = config.ySurface + GROUND_SCAN_HEIGHT_ABOVE_SURFACE; y >= config.ySurface; y--) {
+    for (let y = config.ySurface + GROUND_SCAN_HEIGHT_ABOVE_SURFACE; y > config.ySurface; y--) {
         try {
             const block = dimension.getBlock({ x: bx, y, z: bz });
-            if (block && !block.isAir) return y + 1;
+            if (block && !block.isAir && !NON_GROUND_BLOCK.test(block.typeId)) return y + 1;
         } catch (e) {}
     }
     return config.ySurface + 1;
+}
+
+/**
+ * (x, z)に立つモデルの足元のY。足元の4か所のうち一番高い地面に合わせる(山の隆起も反映される)。
+ * チャンク未読み込みなどで何も見つからなければ ySurface + 1 になる。
+ */
+function findGroundY(dimension, x, config, z) {
+    let y = config.ySurface + 1;
+    for (const ox of FOOTPRINT_OFFSETS)
+        for (const oz of FOOTPRINT_OFFSETS) y = Math.max(y, columnGroundY(dimension, x + ox, config, z + oz));
+    return y;
 }
 
 /**
@@ -133,12 +146,10 @@ function yawTowards(dx, dz) {
 }
 
 function tileGroundLocation(config, tx, tz, dimension, terrainType, unitId) {
-    // 💡 巡航高度を持つユニット(飛行船)は樹冠より上を飛ぶため、木を避ける必要がない。
-    //    むしろタイル端に寄せると大きなモデルが隣のマスへはみ出すので、常にマス中心に置く。
     const altitude = cruiseAltitude(unitId);
-    const avoidsTree = altitude === 0 && TREE_TERRAIN_TYPES.has(terrainType);
-    const x = config.originX + tx * TILE_SIZE + (avoidsTree ? TREE_AVOIDANCE_X_OFFSET : 2.5);
-    const z = config.originZ + tz * TILE_SIZE + 2.5;
+    const offset = altitude > 0 || isWaterTerrain(terrainType) ? TILE_CENTER_OFFSET : LAND_UNIT_OFFSET;
+    const x = config.originX + tx * TILE_SIZE + offset;
+    const z = config.originZ + tz * TILE_SIZE + offset;
     const y = altitude > 0 ? config.ySurface + altitude : findGroundY(dimension, x, config, z);
     return { x, y, z };
 }
@@ -161,8 +172,7 @@ function removeAirModel(key) {
  * 前回のセッションが残した見た目モデルのエンティティを全て消す(セッション中に1回だけ)。
  */
 function purgeOrphanModelEntities(dimension) {
-    const typeIds = new Set([...Object.values(MODEL_TYPE_IDS), ...Object.values(AIR_MODEL_TYPE_IDS)]);
-    for (const typeId of typeIds) {
+    for (const typeId of ALL_MODEL_TYPE_IDS) {
         try {
             for (const entity of dimension.getEntities({ type: typeId })) {
                 try { entity.remove(); } catch (e) {}
@@ -191,6 +201,31 @@ function ensureOrphanModelsPurged(dimension, location) {
     purgedOrphanModels = true;
     purgeOrphanModelEntities(dimension);
 }
+
+/**
+ * 読み込まれたモデル用エンティティを管理テーブルと照らし、載っていなければ消して置き直させる。
+ * 💡 読み込み範囲の外に出たエンティティは isValid が false になり、remove() できないまま
+ *    ワールドに残る。その間に同期が走ると管理テーブルからは外れるので、プレイヤーが戻ったときに
+ *    古いモデルと新しいモデルが二重に見えてしまう。上の掃除(1回だけ)が届かなかった
+ *    遠くの残骸も、ここで片付く。
+ */
+function handleModelEntityLoad(entity) {
+    if (!entity?.isValid || !ALL_MODEL_TYPE_IDS.has(entity.typeId)) return;
+    for (const entry of [...activeModels.values(), ...activeAirModels.values()]) {
+        if (entry.entity?.id !== entity.id) continue;
+        entry.entity = entity; // 同じエンティティが戻ってきただけ。使える参照に差し替える
+        return;
+    }
+    try { entity.remove(); } catch (e) {}
+    lastSyncedVersion = -1; // ステートが変わっていなくても、次の定期同期で置き直す
+}
+
+// 💡 spawnEntity の直後(管理テーブルに載せる前)に呼ばれても消してしまわないよう、1tick待つ。
+world.afterEvents.entityLoad.subscribe(({ entity }) => {
+    system.run(() => {
+        try { handleModelEntityLoad(entity); } catch (e) {}
+    });
+});
 
 /** 旋回中の1機の、あるtickにおける位置と向き。 */
 function airOrbitPose(entry, tick) {

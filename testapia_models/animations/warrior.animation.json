@@ -3,7 +3,7 @@
   "animations": {
     "animation.civ.warrior.idle": {
       "loop": true,
-      "animation_length": 9,
+      "animation_length": 180,
       "bones": {
         "head": {
           "rotation": [

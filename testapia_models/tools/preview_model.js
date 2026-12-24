@@ -37,19 +37,26 @@ function readPNG(file) {
 }
 const tex = readPNG(path.join(RP, `textures/entity/${NAME}.png`));
 
-/* --- 面ごとの (原点, u方向ベクトル, v方向ベクトル, 法線)。
-       各ジェネレータの faceInfo() と対で維持すること --- */
+/* --- 面ごとの (原点, u方向ベクトル, v方向ベクトル, 法線)。Bedrock が geo を読むときの決まり。
+       "east" は x が小さい側(Bedrock は x 軸が左右逆)。ジェネレータの都合に合わせて
+       変えないこと。合わせると、ゲームでだけ絵がずれていても気づけない --- */
 function faceQuad(o, s, face) {
     const [x0, y0, z0] = o, w = s[0], h = s[1], d = s[2];
     const x1 = x0 + w, y1 = y0 + h, z1 = z0 + d;
     switch (face) {
-        case "north": return { O: [x1, y1, z0], U: [-w, 0, 0], V: [0, -h, 0], N: [0, 0, -1] };
-        case "south": return { O: [x0, y1, z1], U: [w, 0, 0], V: [0, -h, 0], N: [0, 0, 1] };
-        case "east":  return { O: [x1, y1, z1], U: [0, 0, -d], V: [0, -h, 0], N: [1, 0, 0] };
-        case "west":  return { O: [x0, y1, z0], U: [0, 0, d], V: [0, -h, 0], N: [-1, 0, 0] };
-        case "up":    return { O: [x0, y1, z0], U: [w, 0, 0], V: [0, 0, d], N: [0, 1, 0] };
-        case "down":  return { O: [x0, y0, z1], U: [w, 0, 0], V: [0, 0, -d], N: [0, -1, 0] };
+        case "north": return { O: [x0, y1, z0], U: [w, 0, 0], V: [0, -h, 0], N: [0, 0, -1] };
+        case "south": return { O: [x1, y1, z1], U: [-w, 0, 0], V: [0, -h, 0], N: [0, 0, 1] };
+        case "east":  return { O: [x0, y1, z1], U: [0, 0, -d], V: [0, -h, 0], N: [-1, 0, 0] };
+        case "west":  return { O: [x1, y1, z0], U: [0, 0, d], V: [0, -h, 0], N: [1, 0, 0] };
+        case "up":    return { O: [x0, y1, z1], U: [w, 0, 0], V: [0, 0, -d], N: [0, 1, 0] };
+        case "down":  return { O: [x0, y0, z0], U: [w, 0, 0], V: [0, 0, d], N: [0, -1, 0] };
     }
+}
+
+/** 0..1 の位置 t に当たるテクセル。size が負(裏返し)でも、面の範囲から出ないようにする。 */
+function texel(start, size, t) {
+    const lo = Math.min(start, start + size), hi = Math.max(start, start + size);
+    return Math.max(lo, Math.min(hi - 1, Math.floor(start + size * t)));
 }
 
 /* モデル全体のバウンディングボックス(カメラの中心と倍率に使う) */
@@ -104,8 +111,8 @@ function render(file, yawDeg, pitchDeg, W, H, fit) {
                         const idx = sYy * W + sx;
                         if (rz >= zb[idx]) continue;
                         zb[idx] = rz;
-                        const txx = Math.min(TW - 1, uvr.uv[0] + Math.floor(u * uvr.uv_size[0] / fw));
-                        const tyy = Math.min(TH - 1, uvr.uv[1] + Math.floor(v * uvr.uv_size[1] / fh));
+                        const txx = texel(uvr.uv[0], uvr.uv_size[0], tu);
+                        const tyy = texel(uvr.uv[1], uvr.uv_size[1], tv);
                         const ti = (tyy * TW + txx) * 4;
                         px[idx * 4] = Math.min(255, tex[ti] * shade);
                         px[idx * 4 + 1] = Math.min(255, tex[ti + 1] * shade);

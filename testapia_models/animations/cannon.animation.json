@@ -3,7 +3,7 @@
   "animations": {
     "animation.civ.cannon.aim": {
       "loop": true,
-      "animation_length": 13,
+      "animation_length": 180,
       "bones": {
         "carriage": {
           "rotation": [0, "math.sin(query.anim_time * 18) * 3", 0]

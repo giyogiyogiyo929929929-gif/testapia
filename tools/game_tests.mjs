@@ -2,6 +2,7 @@
 // テストを足すときは、下の tests に「名前と関数」を1つ足す。1件ずつ別のプロセスで動くので、ほかのテストの影響は受けない。
 import { E, load, flush } from "./mock_minecraft.mjs";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 
 const [dir, name] = process.argv.slice(2);
 const g = await load(dir);
@@ -2454,6 +2455,199 @@ Object.assign(tests, {
         await g.ui.openMainMenu(civs.getActingPlayer(a));
         assert.equal(plan.length, 0);
         assert.match(titles.at(-1), /操作中 Second/);
+    },
+});
+
+// ---- ユニットの3Dモデル(testapia_models)
+
+const MODELS = new URL("../testapia_models/", import.meta.url);
+const modelJson = (file) => JSON.parse(fs.readFileSync(new URL(file, MODELS), "utf8"));
+const modelNames = fs.readdirSync(new URL("entity/", MODELS)).map((f) => f.split(".")[0]);
+
+Object.assign(tests, {
+    async "M1 models: every file a model refers to exists and matches"() {
+        assert.ok(modelNames.length >= 12);
+        for (const n of modelNames) {
+            const d = modelJson(`entity/${n}.entity.json`)["minecraft:client_entity"].description;
+            const geo = modelJson(`models/entity/${n}.geo.json`)["minecraft:geometry"][0];
+            const server = JSON.parse(fs.readFileSync(new URL(`../testapia/entities/${n}.entity.json`, MODELS), "utf8"));
+            assert.equal(server["minecraft:entity"].description.identifier, d.identifier, n);
+            assert.equal(geo.description.identifier, d.geometry.default, n);
+            const png = fs.readFileSync(new URL(d.textures.default + ".png", MODELS));
+            assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [geo.description.texture_width, geo.description.texture_height], n);
+            const bones = new Set(geo.bones.map((b) => b.name));
+            const anims = d.animations ? modelJson(`animations/${n}.animation.json`).animations : {};
+            for (const id of Object.values(d.animations ?? {})) {
+                assert.ok(anims[id], id);
+                for (const b of Object.keys(anims[id].bones)) assert.ok(bones.has(b), `${id}: ${b}`);
+            }
+        }
+    },
+
+    async "M2 models: animations repeat without a jump"() {
+        for (const n of modelNames) {
+            if (!fs.existsSync(new URL(`animations/${n}.animation.json`, MODELS))) continue;
+            for (const [id, a] of Object.entries(modelJson(`animations/${n}.animation.json`).animations)) {
+                for (const [, speed] of JSON.stringify(a.bones).matchAll(/query\.anim_time \* (-?[\d.]+)/g)) {
+                    const turns = (Number(speed) * a.animation_length) / 360;
+                    assert.ok(Math.abs(turns - Math.round(turns)) < 1e-6, `${id}: ${speed} x ${a.animation_length}s`);
+                }
+            }
+        }
+    },
+
+    async "M3 models: faces follow the Bedrock convention"() {
+        for (const n of modelNames) {
+            for (const b of modelJson(`models/entity/${n}.geo.json`)["minecraft:geometry"][0].bones)
+                for (const c of b.cubes ?? [])
+                    for (const [face, { uv_size: s }] of Object.entries(c.uv)) {
+                        const vertical = face === "up" || face === "down";
+                        assert.ok(vertical ? s[0] > 0 && s[1] < 0 : s[0] < 0 && s[1] > 0, `${n} ${face} ${s}`);
+                    }
+        }
+        // 戦車の履帯は、外側(xが大きい側 = Bedrockでは west)に転輪の絵、内側に単色が付く。
+        const tank = modelJson("models/entity/tank.geo.json")["minecraft:geometry"][0];
+        const track = tank.bones.find((b) => b.name === "hull").cubes.find((c) => c.origin[0] === 6 && c.size[2] === 26);
+        assert.deepEqual(track.uv.west.uv_size, [-26, 5]);
+        assert.deepEqual(track.uv.east.uv_size, [-4, 4]);
+    },
+
+    async "M4 models: a model that was unloaded is not shown twice"() {
+        const a = mk("a");
+        map();
+        online(a);
+        const models = await g.L("unitModels.js");
+        const dim = mc.world.getDimension("overworld");
+        const alive = [];
+        let far = false;
+        let next = 1;
+        dim.getEntities = ({ type }) => alive.filter((e) => e.isValid && e.typeId === type);
+        dim.spawnEntity = (typeId, location) => {
+            if (far) throw new Error("unloaded");
+            const e = { id: String(next++), typeId, location, isValid: true, teleport() {} };
+            e.remove = () => {
+                if (!e.isValid) throw new Error("invalid");
+                e.isValid = false;
+                alive.splice(alive.indexOf(e), 1);
+            };
+            alive.push(e);
+            return e;
+        };
+        const load1 = (e) => {
+            e.isValid = true;
+            for (const f of E.subs["after.entityLoad"]) f({ entity: e });
+            flush();
+        };
+        const sync = () => {
+            mc.system.currentTick += 100;
+            models.syncUnitModels();
+        };
+        const put = (key, unit) => {
+            const t = state.getTiles();
+            t[key].combatUnit = unit;
+            state.setTiles(t);
+        };
+
+        put("3,3", { id: "tank", hp: 100, ownerId: "a" });
+        sync();
+        assert.equal(alive.length, 1);
+
+        // 離れて戻っただけなら、同じモデルをそのまま使う
+        const first = alive[0];
+        first.isValid = false;
+        load1(first);
+        sync();
+        assert.deepEqual(alive.map((e) => e.id), [first.id]);
+
+        // 離れている間に同期が走っても、戻ったときに1つだけになる
+        first.isValid = false;
+        far = true;
+        put("5,5", { id: "warrior", hp: 100, ownerId: "a" });
+        sync();
+        far = false;
+        load1(first);
+        sync();
+        assert.deepEqual(alive.map((e) => e.typeId).sort(), ["civ:tank", "civ:warrior"]);
+
+        // 離れている間に居なくなったユニットのモデルは、戻ったときに消える
+        const tank = alive.find((e) => e.typeId === "civ:tank");
+        tank.isValid = false;
+        put("3,3", null);
+        sync();
+        load1(tank);
+        sync();
+        assert.deepEqual(alive.map((e) => e.typeId), ["civ:warrior"]);
+
+        // ほかのエンティティには触らない
+        const cow = dim.spawnEntity("minecraft:cow", { x: 0, y: 0, z: 0 });
+        load1(cow);
+        assert.ok(cow.isValid);
+    },
+
+    async "M5 models: land units stand clear of flags, trees and mountain steps"() {
+        const a = mk("a");
+        map();
+        online(a);
+        const models = await g.L("unitModels.js");
+        const dim = mc.world.getDimension("overworld");
+        const spawned = {};
+        const moves = [];
+        dim.spawnEntity = (typeId, location) => {
+            const e = { id: typeId, typeId, location, isValid: true, remove() {}, teleport(l) { e.location = l; moves.push(l.y); } };
+            spawned[typeId] = e;
+            return e;
+        };
+        const set = (x, y, z, id) => dim.getBlock({ x, y, z }).setType(id);
+        const t = state.getTiles();
+        const unit = (id) => ({ id, hp: 100, ownerId: "a" });
+        t["0,0"].combatUnit = unit("tank"); // 旗のあるマス
+        set(2, 1, 2, "minecraft:oak_fence");
+        set(2, 2, 2, "minecraft:white_wool");
+        t["2,2"].type = "forest";
+        t["2,2"].combatUnit = unit("warrior");
+        t["4,4"].type = "mountain"; // 山は中心ほど高い
+        t["4,4"].combatUnit = unit("cannon");
+        for (let dx = 0; dx < 5; dx++)
+            for (let dz = 0; dz < 5; dz++)
+                for (let h = 1; h <= 3 - Math.abs(dx - 2) - Math.abs(dz - 2); h++) set(20 + dx, h, 20 + dz, "minecraft:stone");
+        t["6,6"].type = "sea";
+        t["6,6"].combatUnit = unit("dreadnought");
+        t["7,7"].combatUnit = unit("airship");
+        state.setTiles(t);
+        models.syncUnitModels();
+        assert.deepEqual(spawned["civ:tank"].location, { x: 4, y: 1, z: 4 });
+        assert.deepEqual(spawned["civ:warrior"].location, { x: 14, y: 1, z: 14 });
+        assert.deepEqual(spawned["civ:cannon"].location, { x: 24, y: 2, z: 24 });
+        assert.deepEqual(spawned["civ:dreadnought"].location, { x: 32.5, y: 1, z: 32.5 });
+        assert.deepEqual(spawned["civ:airship"].location, { x: 37.5, y: 8, z: 37.5 });
+
+        // 森を斜めに通っても、幹や葉の上へは登らない
+        for (let h = 1; h <= 4; h++) set(7, h, 7, "minecraft:oak_log");
+        for (let x = 6; x <= 8; x++) for (let z = 6; z <= 8; z++) set(x, 4, z, "minecraft:oak_leaves");
+        const walk = [];
+        mc.system.runInterval = (f) => walk.push(f);
+        const done = models.animateUnitModelMove(0, 0, 1, 1);
+        assert.equal(walk.length, 1);
+        for (let i = 0; i < 50; i++) walk[0]();
+        await done;
+        assert.ok(moves.length > 5 && moves.every((y) => y === 1), String(moves));
+        assert.deepEqual(spawned["civ:tank"].location, { x: 9, y: 1, z: 9 });
+    },
+
+    async "M6 models: army models fit beside the flag"() {
+        for (const n of ["tank", "warrior", "cannon", "artillery", "machine_gunner"]) {
+            const file = new URL(`../testapia/entities/${n}.entity.json`, MODELS);
+            const scale = JSON.parse(fs.readFileSync(file, "utf8"))["minecraft:entity"].components["minecraft:scale"]?.value ?? 1;
+            let reach = 0;
+            let top = 0;
+            for (const b of modelJson(`models/entity/${n}.geo.json`)["minecraft:geometry"][0].bones)
+                for (const { origin: o, size: s } of b.cubes ?? []) {
+                    reach = Math.max(reach, -o[0], o[0] + s[0], -o[2], o[2] + s[2]);
+                    top = Math.max(top, o[1] + s[1]);
+                }
+            assert.ok((reach / 16) * scale < Math.SQRT2, `${n} ${(reach / 16) * scale}`); // 旗の柱の角まで
+            assert.ok((top / 16) * scale < 2, `${n} ${(top / 16) * scale}`); // ラベルの下
+        }
     },
 });
 

@@ -3,7 +3,7 @@
   "animations": {
     "animation.civ.fighter.idle": {
       "loop": true,
-      "animation_length": 8,
+      "animation_length": 24,
       "bones": {
         "root": {
           "position": [0, "math.sin(query.anim_time * 90) * 0.8", 0],
@@ -21,7 +21,7 @@
     },
     "animation.civ.fighter.afterburner": {
       "loop": true,
-      "animation_length": 0.4,
+      "animation_length": 1,
       "bones": {
         "flame": {
           "scale": [

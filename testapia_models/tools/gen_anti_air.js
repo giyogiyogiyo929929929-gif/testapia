@@ -417,6 +417,18 @@ function faceInfo(cb, face) {
     }
 }
 
+/**
+ * 上の面の決め方(east = x が大きい側)を、Bedrock の geo の決まりに直す。
+ * 💡 Bedrock は x 軸が左右逆なので、geo の "east" は x が小さい側の面になる。絵の向きも
+ *    側面は左右、上下面は前後が逆なので、uv_size を負にして裏返す。ここを通さないと、
+ *    外側に描いた絵が内側に付く(戦車の履帯が真っ黒になる)。
+ */
+function toBedrockUv(face, x, y, w, h) {
+    const name = face === "east" ? "west" : face === "west" ? "east" : face;
+    if (face === "up" || face === "down") return [name, { uv: [x, y + h], uv_size: [w, -h] }];
+    return [name, { uv: [x + w, y], uv_size: [-w, h] }];
+}
+
 const rects = [];
 const swatches = new Map();
 for (const cb of cubes) {
@@ -532,9 +544,11 @@ const bones = BONES.map(([name, parent, pivot, rotation]) => {
                 const r = cb.uv[face];
                 if (r.swatchOf) {
                     const s = swatches.get(r.swatchOf);
-                    uv[face] = { uv: [s.x + 2, s.y + 2], uv_size: [4, 4] };
+                    const [name, rect] = toBedrockUv(face, s.x + 2, s.y + 2, 4, 4);
+                    uv[name] = rect;
                 } else {
-                    uv[face] = { uv: [r.x, r.y], uv_size: [r.w, r.h] };
+                    const [name, rect] = toBedrockUv(face, r.x, r.y, r.w, r.h);
+                    uv[name] = rect;
                 }
             }
             return { origin: [cb.x0, cb.y0, cb.z0], size: [cb.x1 - cb.x0, cb.y1 - cb.y0, cb.z1 - cb.z0], uv };
