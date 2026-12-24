@@ -46,13 +46,13 @@ behavior packとは別ディレクトリで、ワールド側で個別に有効�
 各ユニットのエンティティ用モデル(`models/entity/*.geo.json`)・テクスチャ
 (`textures/entity/*.png`)・クライアント側エンティティ定義とレンダーコントローラーが
 入っている。対応するサーバー側エンティティ定義は behavior pack 側の
-`entities/*.entity.json`(`identifier: "civ:tank"` など、スクリプトからの`summonEntity`
+`entities/*.entity.json`(`identifier: "civ:tank"` など、スクリプトからの`spawnEntity`
 専用で自然発生はしない、押せない/攻撃で消えない完全な置物として定義)。詳細は上記の
 「マス上のユニットの3Dモデル表示」および`unitModels.js`を参照。
 
 モデルは**生成スクリプト方式**を採っている(飛行船`airship`・戦車`tank`・戦士`warrior`・
 戦闘機`fighter`・戦艦`dreadnought`・対空砲`anti_air`・ミサイル`missile`・空中戦艦`goliath`・
-大砲`cannon`・近代砲兵`artillery`・機関銃兵`machine_gunner`)。リソースパック側の
+大砲`cannon`・近代砲兵`artillery`・機関銃兵`machine_gunner`・ドラゴン`dragon`)。リソースパック側の
 `tools/gen_<名前>.js` が形状定義から `models/entity/<名前>.geo.json`(per-face UV)と
 `textures/entity/<名前>.png`(面ごとに1テクセル=1モデル単位で自動配置したアトラス)を
 まとめて出力するため、**形を変えたい場合は geo を直接編集せず生成スクリプト側を直して

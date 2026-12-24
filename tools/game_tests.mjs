@@ -1,0 +1,1749 @@
+// ゲームのルールのテスト。直接は動かさず、node tools/run_tests.mjs から使う。
+// テストを足すときは、下の tests に「名前と関数」を1つ足す。1件ずつ別のプロセスで動くので、ほかのテストの影響は受けない。
+import { E, load, flush } from "./mock_minecraft.mjs";
+import assert from "node:assert/strict";
+
+const [dir, name] = process.argv.slice(2);
+const g = await load(dir);
+const { mc, state, commands: C, turns: T, dip: D, civs, bots: B, prod: P, fac: F } = g;
+
+// ---- 準備のための関数
+
+const W = 12;
+const H = 12;
+const mk = (id) => new mc.Player(id, id.toUpperCase());
+
+/** 指定したプレイヤーだけがオンラインの状態にする。 */
+const online = (...ps) => {
+    E.players = ps;
+    mc.system.currentTick += 100;
+};
+
+/** プレイヤーをマス(x, z)の上に立たせる。 */
+const at = (p, x, z) => {
+    p.location = { x: x * 5 + 2, y: 1, z: z * 5 + 2 };
+};
+
+/** 全部のマスが草原(食料3、生産力3)のマップを作る。 */
+function map() {
+    state.setMapConfig({ originX: 0, originZ: 0, ySurface: 0, width: W, height: H, tileSize: 5 });
+    const t = {};
+    for (let x = 0; x < W; x++)
+        for (let z = 0; z < H; z++)
+            t[`${x},${z}`] = {
+                type: "grassland",
+                ownerId: null,
+                ownerName: null,
+                resource: null,
+                foodYield: 3,
+                productionYield: 3,
+                city: null,
+                isChopped: false,
+            };
+    state.setTiles(t);
+}
+
+/** マップを作り、指定したプレイヤーで試合を始める。 */
+function start(ps) {
+    map();
+    online(...ps);
+    state.setTurnState({ turnNumber: 1, playerOrder: ps.map((p) => p.id), currentIndex: 0, started: false });
+    assert.ok(T.startGame().ok);
+}
+
+const tl = (x, z) => state.getTile(x, z);
+const save = () => state.setTiles(state.getTiles());
+
+/** 手番や開拓権に関係なく、マス(x, z)に都市を建てる。近すぎて断られたときは、近くの都市を一時的に隠して建てる。 */
+const settle = (p, x, z) => {
+    const before = state.getTurnState();
+    const index = before.currentIndex;
+    before.currentIndex = before.playerOrder.indexOf(p.id);
+    before.playerRights ??= {};
+    if ((before.playerRights[p.id] ?? 0) < 1) before.playerRights[p.id] = 1;
+    state.setTurnState(before);
+    at(p, x, z);
+    C.cmdSettle(p);
+    if (!tl(x, z).city) {
+        const all = state.getTiles();
+        const hidden = [];
+        for (const k in all) {
+            const [cx, cz] = k.split(",").map(Number);
+            if (!all[k].city || all[k].ownerId == null || Math.max(Math.abs(cx - x), Math.abs(cz - z)) >= 4) continue;
+            hidden.push([k, all[k].city]);
+            all[k].city = null;
+        }
+        C.cmdSettle(p);
+        for (const [k, city] of hidden) state.getTiles()[k].city = city;
+        save();
+    }
+    const after = state.getTurnState();
+    after.currentIndex = index;
+    state.setTurnState(after);
+    assert.ok(tl(x, z).city, "city founded");
+};
+
+/** 戦闘ユニットのデータを作る。oで一部の値を変えられる。 */
+const unit = (p, o = {}) => ({
+    id: "warrior",
+    label: "W",
+    hp: 100,
+    maxHp: 100,
+    combatStrength: 20,
+    movement: 2,
+    movementRemaining: 2,
+    attackRange: 1,
+    domain: "land",
+    unitClass: "melee",
+    ownerId: p.id,
+    ownerName: p.name,
+    ...o,
+});
+const pg = await g.L("progression.js");
+const tech = (p, ...ids) => {
+    pg.getProgressState(p, "technology").completed.push(...ids);
+};
+const a = mk("aa"),
+    b = mk("bb"),
+    c = mk("cc");
+// ---- テスト
+
+const tests = {
+    "01 turn start with a city finishes"() {
+        start([a, b]);
+        settle(a, 2, 2);
+        settle(b, 9, 9);
+        T.endTurn(a);
+        T.endTurn(b);
+        assert.ok((a.getDynamicProperty("strategic_gold") ?? 0) > 0);
+        assert.ok(
+            a.sent.some((s) => s.includes("Turn Report") || s.includes("ターン報告")),
+            "report sent",
+        );
+    },
+    "02 city starving to death does not break the turn"() {
+        start([a, b]);
+        settle(a, 2, 2);
+        settle(a, 6, 2);
+        settle(b, 9, 9);
+        const t = tl(6, 2);
+        Object.assign(t.city, { population: 1, starvationTurns: 2, foodStorage: -500 });
+        save();
+        T.endTurn(a);
+        T.endTurn(b);
+        assert.equal(tl(6, 2).city, null);
+        assert.ok(
+            a.sent.some((s) => s.includes("ターン報告")),
+            "report sent",
+        );
+    },
+    "03 slash command runs world changes outside the restricted callback"() {
+        const reg = {};
+        for (const f of E.subs["sysbefore.startup"] ?? [])
+            f({
+                customCommandRegistry: {
+                    registerEnum() {},
+                    registerCommand: (d, cb) => {
+                        reg[d.name] = cb;
+                    },
+                },
+            });
+        if (!Object.keys(reg).length) {
+            C.registerCustomCommands();
+            for (const f of E.subs["sysbefore.startup"] ?? [])
+                f({
+                    customCommandRegistry: {
+                        registerEnum() {},
+                        registerCommand: (d, cb) => {
+                            reg[d.name] = cb;
+                        },
+                    },
+                });
+        }
+        start([a, b]);
+        at(a, 2, 2);
+        E.queue.length = 0;
+        E.restricted = true;
+        let r;
+        try {
+            r = reg["civ:settle"]({ sourceEntity: a });
+        } finally {
+            E.restricted = false;
+        }
+        assert.equal(r.status, 0);
+        flush();
+        assert.ok(tl(2, 2).city);
+        assert.ok(
+            [...E.chat, ...a.sent].some((s) => s.includes("創設")),
+            "announcement reached",
+        );
+    },
+    "04 claiming keeps units on the tile"() {
+        start([a, b]);
+        settle(a, 2, 2);
+        settle(b, 9, 9);
+        tl(2, 2).city.population = 5;
+        tl(3, 2).combatUnit = unit(a);
+        tl(3, 2).religiousUnit = { id: "missionary", ownerId: a.id };
+        save();
+        at(a, 3, 2);
+        C.cmdClaim(a);
+        assert.equal(tl(3, 2).ownerId, a.id);
+        assert.equal(tl(3, 2).combatUnit?.ownerId, a.id);
+        assert.equal(tl(3, 2).religiousUnit?.id, "missionary");
+        assert.equal(tl(3, 2).belongsToCityKey, "2,2");
+    },
+    "05 capturing a city does not take a neighbouring city"() {
+        start([a, b]);
+        settle(a, 2, 2);
+        settle(b, 9, 9);
+        tl(2, 2).city.population = 9;
+        at(a, 3, 2);
+        C.cmdClaim(a);
+        at(a, 2, 3);
+        C.cmdClaim(a);
+        settle(a, 3, 2);
+        D.declareWar(b, a);
+        tl(2, 2).city.hp = 0;
+        tl(2, 2).combatUnit = unit(b);
+        save();
+        T.endTurn(a);
+        tl(2, 2).city.hp = 0;
+        const r = C.cmdCaptureCity(b, 2, 2);
+        assert.ok(r.ok);
+        assert.equal(tl(2, 2).ownerId, b.id);
+        assert.equal(tl(3, 2).ownerId, a.id);
+        assert.equal(tl(2, 3).ownerId, b.id, "plain territory still moves");
+    },
+    "05b old saves: capture skips cities that still carry a parent key"() {
+        start([a, b]);
+        settle(a, 2, 2);
+        settle(b, 9, 9);
+        settle(a, 3, 2);
+        tl(3, 2).belongsToCityKey = "2,2";
+        D.declareWar(b, a);
+        tl(2, 2).combatUnit = unit(b);
+        save();
+        T.endTurn(a);
+        assert.ok(C.cmdCaptureCity(b, 2, 2).ok);
+        assert.equal(tl(3, 2).ownerId, a.id);
+    },
+    "06 victory while an eliminated player is offline"() {
+        start([a, b, c]);
+        settle(a, 2, 2);
+        settle(b, 9, 9);
+        settle(c, 9, 2);
+        g.turns.destroyCity(state.getTiles(), "9,2", state.getMapConfig(), null);
+        g.turns.destroyCity(state.getTiles(), "9,9", state.getMapConfig(), null);
+        save();
+        online(a, b);
+        for (const f of E.subs["after.playerLeave"] ?? []) f({ playerId: "cc", playerName: "CC" });
+        assert.equal(T.checkAndAnnounceVictory(), true);
+        assert.equal(a.getDynamicProperty("civ:victoryPoints"), 1);
+    },
+    "06b still waits for someone who never founded a capital"() {
+        start([a, b, c]);
+        settle(a, 2, 2);
+        assert.equal(T.checkAndAnnounceVictory(), false);
+        online(a, b);
+        for (const f of E.subs["after.playerLeave"] ?? []) f({ playerId: "cc", playerName: "CC" });
+        assert.equal(T.checkAndAnnounceVictory(), false);
+    },
+    "07 failed rush-buy gives no free production"() {
+        start([a, b]);
+        settle(a, 2, 2);
+        settle(b, 9, 9);
+        for (let x = 1; x <= 3; x++) for (let z = 1; z <= 3; z++) tl(x, z).combatUnit = unit(a);
+        const city = tl(2, 2).city;
+        city.production = { id: "warrior", progress: 3, cost: P.PRODUCTION_DEFS.warrior.cost };
+        city.productionCarry = 2;
+        a.setDynamicProperty("strategic_gold", 9999);
+        save();
+        at(a, 2, 2);
+        const r = C.cmdRushBuyProduction(a);
+        assert.equal(r.ok, false);
+        const n = tl(2, 2).city;
+        assert.equal((n.production?.progress ?? 0) + (n.productionCarry ?? 0), 5);
+        assert.equal(a.getDynamicProperty("strategic_gold"), 9999);
+    },
+    "07b successful rush-buy still works"() {
+        start([a, b]);
+        settle(a, 2, 2);
+        settle(b, 9, 9);
+        const city = tl(2, 2).city;
+        city.production = { id: "warrior", progress: 3, cost: P.PRODUCTION_DEFS.warrior.cost };
+        a.setDynamicProperty("strategic_gold", 9999);
+        save();
+        at(a, 2, 2);
+        assert.ok(C.cmdRushBuyProduction(a).ok);
+        assert.equal(tl(2, 2).combatUnit?.ownerId, a.id);
+        assert.ok(a.getDynamicProperty("strategic_gold") < 9999);
+    },
+    "09 new land unit is not placed on water, mountains or closed territory"() {
+        start([a, b]);
+        settle(a, 2, 2);
+        settle(b, 9, 9);
+        const t = state.getTiles();
+        for (const k of ["1,1", "2,1", "3,1"]) t[k].type = "sea";
+        t["1,2"].type = "mountainRange";
+        t["3,2"].ownerId = b.id;
+        tl(2, 2).combatUnit = unit(a);
+        const city = tl(2, 2).city;
+        city.production = { id: "warrior", progress: 0, cost: 1 };
+        const r = P.tickProduction(city, 5, { cityKey: "2,2", tiles: t, isAllied: () => false, player: a });
+        assert.ok(r.done && !r.cancelled);
+        for (const k of ["1,1", "2,1", "3,1", "1,2", "3,2"]) assert.ok(!t[k].combatUnit, k);
+        assert.ok(["1,3", "2,3", "3,3"].some((k) => t[k].combatUnit));
+    },
+    "10 old pact proposal cannot be accepted after war starts"() {
+        start([a, b]);
+        assert.ok(D.sendRequest(a, b, "pact").ok);
+        const q = D.getRequestsFor(b)[0];
+        D.declareWar(a, b);
+        D.acceptRequest(b, a, q.id);
+        assert.equal(D.isAtWar("aa", "bb"), true);
+        assert.equal(D.hasDiplomaticAgreement("aa", "bb"), false);
+        assert.equal(D.hasDiplomaticAgreement("bb", "aa"), false);
+    },
+    "10b leftover peace proposal cannot end a later war"() {
+        start([a, b]);
+        D.declareWar(a, b);
+        D.sendRequest(a, b, "peace");
+        D.sendRequest(b, a, "peace");
+        D.acceptRequest(b, a, D.getRequestsFor(b)[0].id);
+        assert.equal(D.isAtWar("aa", "bb"), false);
+        assert.equal(D.declareWar(a, b).ok, false, "truce");
+        state.getTurnState().turnNumber += 10;
+        assert.ok(D.declareWar(a, b).ok);
+        for (const r of D.getRequestsFor(a)) D.acceptRequest(a, b, r.id);
+        assert.equal(D.isAtWar("aa", "bb"), true);
+    },
+    "10c normal pact, alliance and peace still work"() {
+        start([a, b]);
+        D.sendRequest(a, b, "pact");
+        assert.ok(D.acceptRequest(b, a, D.getRequestsFor(b)[0].id).ok);
+        assert.equal(D.getRelation(a, "bb"), "pact");
+        D.sendRequest(b, a, "alliance");
+        assert.ok(D.acceptRequest(a, b, D.getRequestsFor(a)[0].id).ok);
+        assert.equal(D.getRelation(b, "aa"), "alliance");
+        D.declareWar(a, b);
+        D.sendRequest(b, a, "peace");
+        assert.ok(D.acceptRequest(a, b, D.getRequestsFor(a)[0].id).ok);
+        assert.equal(D.getRelation(a, "bb"), "none");
+    },
+    "11 accepting while the proposer is offline changes nothing"() {
+        start([a, b]);
+        D.declareWar(a, b);
+        D.sendRequest(a, b, "peace");
+        const q = D.getRequestsFor(b)[0];
+        D.acceptRequest(b, { id: "aa", name: "AA" }, q.id);
+        assert.equal(D.getRelation(b, "aa"), D.getRelation(a, "bb"));
+        assert.equal(D.getRequestsFor(b).length, 1, "proposal kept");
+        assert.ok(D.acceptRequest(b, a, q.id).ok);
+        assert.equal(D.getRelation(a, "bb"), "none");
+    },
+    "12 land of a destroyed city can be used by the next city"() {
+        start([a, b]);
+        settle(a, 2, 2);
+        settle(a, 5, 2);
+        settle(b, 9, 9);
+        const t = state.getTiles();
+        Object.assign(t["4,2"], { ownerId: a.id, ownerName: "AA", belongsToCityKey: "2,2", underDistrictConstruction: true });
+        t["2,2"].city.districtConstruction = { id: "campus", progress: 0, cost: 10, tileKey: "4,2" };
+        T.destroyCity(t, "2,2", state.getMapConfig(), null);
+        state.setTiles(t);
+        assert.equal(tl(4, 2).ownerId, a.id);
+        assert.equal(g.adj.resolveOwningCityKey(4, 2, tl(4, 2), a.id, state.getTiles()), "5,2");
+        tech(a, "mining");
+        tl(5, 2).city.workers = 1;
+        tl(5, 2).city.workerUnits = [{ actionsRemaining: 3 }, 3];
+        at(a, 4, 2);
+        assert.equal(F.canInstallFacility(tl(4, 2), "quarry", a.id, a).ok, true);
+    },
+    "12b old saves: stale city key is ignored"() {
+        start([a, b]);
+        settle(a, 5, 2);
+        const t = state.getTiles();
+        Object.assign(t["4,2"], { ownerId: a.id, belongsToCityKey: "2,2" });
+        assert.equal(g.adj.resolveOwningCityKey(4, 2, t["4,2"], a.id, t), "5,2");
+    },
+    async "13 leaving during a test civ turn skips it"() {
+        await g.L("main.js");
+        map();
+        online(a, b);
+        const v = civs.addVirtualCiv(a, "T");
+        state.setTurnState({ turnNumber: 1, playerOrder: [v.id, b.id], currentIndex: 0, started: false });
+        T.startGame();
+        assert.equal(state.getTurnState().currentIndex, 0);
+        online(b);
+        for (const f of E.subs["after.playerLeave"] ?? []) f({ playerId: "aa", playerName: "AA" });
+        flush();
+        assert.equal(state.getTurnState().playerOrder[state.getTurnState().currentIndex], b.id);
+    },
+    "14 wall cannot be repaired right after an attack, but can later"() {
+        start([a, b]);
+        settle(a, 2, 2);
+        settle(b, 9, 9);
+        const city = tl(2, 2).city;
+        city.wall = true;
+        city.wallHp = 100;
+        T.endTurn(a);
+        g.combat.resolveCityAttack(unit(b, { combatStrength: 40 }), city, 20);
+        assert.ok(city.wallHp < 100);
+        save();
+        T.endTurn(b);
+        tl(2, 2).city.wallHp = 5;
+        P.addWorkers?.(tl(2, 2).city, 2);
+        save();
+        assert.equal(C.cmdRepairWall(a, 2, 2).ok, false, "blocked on the next turn");
+        T.endTurn(a);
+        T.endTurn(b);
+        assert.equal(C.cmdRepairWall(a, 2, 2).ok, true, "allowed one quiet round later");
+    },
+    "15 bot declaring war is announced"() {
+        map();
+        online(a);
+        const v = civs.addVirtualCiv(a, "Botto", { isBot: true });
+        state.setTurnState({ turnNumber: 1, playerOrder: [a.id, v.id], currentIndex: 0, started: false });
+        T.startGame();
+        settle(a, 2, 2);
+        const t = state.getTiles();
+        Object.assign(t["6,6"], { ownerId: v.id, ownerName: "Botto", city: { ...structuredClone(t["2,2"].city), name: "X" } });
+        for (const k of ["6,5", "6,7", "5,6", "7,6"])
+            (Object.assign(t[k], { ownerId: v.id, ownerName: "Botto", belongsToCityKey: "6,6" }),
+                (t[k].combatUnit = unit({ id: v.id, name: "Botto" }, { combatStrength: 90 })));
+        state.setTiles(t);
+        const s = state.getTurnState();
+        s.turnNumber = 50;
+        s.currentIndex = 1;
+        state.setTurnState(s);
+        E.chat.length = 0;
+        if (process.env.DBG) {
+            const tt = state.getTiles();
+            console.log(
+                "own",
+                Object.entries(tt)
+                    .filter(([k, x]) => x.ownerId)
+                    .map(([k, x]) => k + ":" + x.ownerId)
+                    .join(" "),
+                "units",
+                Object.entries(tt)
+                    .filter(([k, x]) => x.combatUnit)
+                    .map(([k, x]) => k + ":" + x.combatUnit.combatStrength)
+                    .join(" "),
+                "rel",
+                D.getRelation(civs.getCivStorageHandle(v.id), "aa"),
+                "turn",
+                state.getTurnState().turnNumber,
+            );
+        }
+        B.runBotTurn(v.id);
+        assert.equal(D.isAtWar(v.id, "aa"), true, "war declared");
+        assert.ok(
+            [...E.chat, ...a.sent].some((m) => m.includes("宣戦布告しました")),
+            "announced",
+        );
+    },
+    "20 bot power counts own units anywhere and never enemy units"() {
+        map();
+        online(a);
+        const v = civs.addVirtualCiv(a, "Botto", { isBot: true });
+        state.setTurnState({ turnNumber: 1, playerOrder: [a.id, v.id], currentIndex: 0, started: false });
+        T.startGame();
+        settle(a, 2, 2);
+        const t = state.getTiles();
+        Object.assign(t["6,6"], { ownerId: v.id, ownerName: "Botto", city: { ...structuredClone(t["2,2"].city), name: "X" } });
+        for (const k of ["8,8", "8,9", "9,8"]) t[k].combatUnit = unit({ id: v.id, name: "Botto" }, { combatStrength: 90 });
+        state.setTiles(t);
+        const s = state.getTurnState();
+        s.turnNumber = 50;
+        s.currentIndex = 1;
+        state.setTurnState(s);
+        B.runBotTurn(v.id);
+        assert.equal(D.isAtWar(v.id, "aa"), true);
+    },
+    "16 trading post connects once another city appears"() {
+        start([a, b]);
+        settle(a, 2, 2);
+        tl(2, 2).city.tradingPost = { status: "active", routes: [] };
+        save();
+        settle(b, 9, 9);
+        T.endTurn(a);
+        T.endTurn(b);
+        assert.equal(tl(2, 2).city.tradingPost.routes[0]?.targetKey, "9,9");
+    },
+    "17 harbor only on water"() {
+        start([a, b]);
+        settle(a, 2, 2);
+        tech(a, "sailing");
+        const t = (type) => ({ type, ownerId: a.id });
+        assert.equal(F.canInstallFacility(t("grassland"), "harbor", a.id, a).ok, false);
+        for (const w of ["sea", "river", "pond", "lake"]) assert.equal(F.canInstallFacility(t(w), "harbor", a.id, a).ok, true, w);
+    },
+    "18 bomber is not risked on an empty district"() {
+        start([a, b]);
+        settle(a, 2, 2);
+        settle(b, 4, 4);
+        D.declareWar(a, b);
+        const t = state.getTiles();
+        t["4,4"].city.antiAir = true;
+        Object.assign(t["4,3"], {
+            ownerId: b.id,
+            ownerName: "BB",
+            belongsToCityKey: "4,4",
+            district: { id: "campus", label: "C" },
+        });
+        t["2,2"].city.airbase = {
+            units: [
+                {
+                    id: "bomber",
+                    label: "B",
+                    airRole: "bomber",
+                    domain: "air",
+                    hp: 100,
+                    maxHp: 100,
+                    attackRange: 3,
+                    ownerId: a.id,
+                    ownerName: "AA",
+                },
+            ],
+        };
+        state.setTiles(t);
+        const r = C.cmdAirPillage(a, 2, 2, 0, 4, 3);
+        assert.equal(r.ok, false);
+        assert.equal(tl(2, 2).city.airbase.units.length, 1);
+        assert.ok(!tl(4, 4).city.antiAirUsedThisTurn);
+    },
+    "18b pillage of a real target works, and interception still applies"() {
+        start([a, b]);
+        settle(a, 2, 2);
+        settle(b, 4, 4);
+        D.declareWar(a, b);
+        const t = state.getTiles();
+        const bm = () => ({
+            id: "bomber",
+            label: "B",
+            airRole: "bomber",
+            domain: "air",
+            hp: 100,
+            maxHp: 100,
+            attackRange: 3,
+            ownerId: a.id,
+            ownerName: "AA",
+        });
+        Object.assign(t["4,3"], {
+            ownerId: b.id,
+            ownerName: "BB",
+            belongsToCityKey: "4,4",
+            district: { id: "campus", label: "C" },
+        });
+        t["4,4"].city.library = true;
+        t["2,2"].city.airbase = { units: [bm(), bm()] };
+        state.setTiles(t);
+        assert.ok(C.cmdAirPillage(a, 2, 2, 0, 4, 3).ok);
+        assert.equal(tl(4, 4).city.library, false);
+        tl(4, 3).facility = { id: "quarry", label: "Q" };
+        tl(4, 4).city.antiAir = true;
+        save();
+        const r = C.cmdAirPillage(a, 2, 2, 1, 4, 3);
+        assert.ok(r.intercepted);
+        assert.ok(tl(4, 3).facility);
+    },
+    async "19 a full bot match runs without errors"() {
+        await g.L("main.js");
+        map();
+        const t = state.getTiles();
+        let i = 0;
+        const ty = ["grassland", "forest", "river", "grassland", "mountain", "desert", "grassland", "sea", "grassland", "cold"];
+        for (const k in t) {
+            t[k].type = ty[(i * 7 + Math.floor(i / 5)) % ty.length];
+            if (i % 17 === 0) t[k].resource = "iron";
+            if (i % 23 === 0) t[k].resource = "horse";
+            i++;
+        }
+        state.setTiles(t);
+        online(a);
+        const ids = [1, 2, 3].map((n) => civs.addVirtualCiv(a, "Bot" + n, { isBot: true }).id);
+        state.setTurnState({ turnNumber: 1, playerOrder: ids, currentIndex: 0, started: false });
+        const w = [];
+        const cw = console.warn;
+        console.warn = (...x) => w.push(x.join(" "));
+        B.startGameAuto();
+        let n = 0;
+        const t0 = Date.now();
+        while (E.timeouts.length && n < 450 && Date.now() - t0 < 20000) {
+            n++;
+            const f = E.timeouts.shift();
+            f();
+            flush();
+        }
+        console.warn = cw;
+        const s = state.getTurnState();
+        console.log(
+            "    bot steps",
+            n,
+            "turn",
+            s.turnNumber,
+            "cities",
+            Object.values(state.getTiles()).filter((x) => x.city).length,
+            "warnings",
+            w.length,
+            w[0] ?? "",
+        );
+        assert.ok(n >= 100 || !s.started, "bots kept playing");
+    },
+    "N20 alliance limit in a 4-civ game, freed when an ally is eliminated"() {
+        const d = mk("dd");
+        start([a, b, c, d]);
+        settle(a, 1, 1);
+        settle(b, 9, 1);
+        settle(c, 1, 9);
+        settle(d, 9, 9);
+        const al = (x, y) => {
+            const r = D.sendRequest(x, y, "alliance");
+            if (!r.ok) return r;
+            const q = D.getRequestsFor(y).find((q) => q.fromId === x.id && q.type === "alliance");
+            return D.acceptRequest(y, x, q.id);
+        };
+        assert.equal(D.getAllianceLimit(), 1);
+        assert.ok(al(a, b).ok);
+        assert.equal(al(a, c).ok, false);
+        assert.equal(al(c, b).ok, false);
+        assert.match(D.sendRequest(c, a, "alliance").message, /上限|これ以上/);
+        T.checkAndAnnounceVictory();
+        assert.ok(state.getTurnState().started, "no all-ally win");
+        tl(9, 1).city = null;
+        tl(9, 1).ownerId = null;
+        save();
+        assert.equal(D.getActiveAllianceCount(a), 0);
+        assert.ok(al(a, c).ok, "slot freed");
+        assert.equal(D.getRelation(a, "cc"), "alliance");
+    },
+    "N21 proposal stays when the limit blocks acceptance"() {
+        const d = mk("dd");
+        start([a, b, c, d]);
+        settle(a, 1, 1);
+        settle(b, 9, 1);
+        settle(c, 1, 9);
+        settle(d, 9, 9);
+        assert.ok(D.sendRequest(a, b, "alliance").ok);
+        assert.ok(D.sendRequest(c, b, "alliance").ok);
+        const q = D.getRequestsFor(b);
+        assert.ok(D.acceptRequest(b, a, q[0].id).ok);
+        assert.equal(D.acceptRequest(b, c, q[1].id).ok, false);
+        assert.equal(D.getRequestsFor(b).length, 1);
+        assert.equal(D.getRelation(b, "cc"), "none");
+    },
+    "N22 an unsettled ally still uses a slot; limits by player count"() {
+        const d = mk("dd");
+        start([a, b, c, d]);
+        settle(a, 1, 1);
+        assert.ok(D.sendRequest(a, b, "alliance").ok);
+        assert.ok(D.acceptRequest(b, a, D.getRequestsFor(b)[0].id).ok);
+        assert.equal(D.getActiveAllianceCount(a), 1);
+        const t = state.getTurnState();
+        const got = [2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => {
+            t.playerOrder = Array.from({ length: n }, (_, i) => "p" + i);
+            return D.getAllianceLimit();
+        });
+        assert.deepEqual(got, [1, 1, 1, 1, 2, 2, 3, 3, 4]);
+    },
+    "N23 truce lasts ten turns for both sides and survives a broken pact"() {
+        start([a, b]);
+        settle(a, 1, 1);
+        settle(b, 9, 9);
+        const t = state.getTurnState();
+        t.turnNumber = 15;
+        assert.ok(D.declareWar(a, b).ok);
+        assert.equal(D.getTurnsSinceWarStart(b, "aa"), 0);
+        t.turnNumber = 20;
+        assert.ok(D.sendRequest(b, a, "peace").ok);
+        assert.ok(D.acceptRequest(a, b, D.getRequestsFor(a)[0].id).ok);
+        assert.equal(D.declareWar(a, b).ok, false);
+        D.sendRequest(a, b, "pact");
+        assert.ok(D.acceptRequest(b, a, D.getRequestsFor(b)[0].id).ok);
+        assert.equal(D.declareWar(b, a).ok, false);
+        assert.equal(D.getRelation(a, "bb"), "pact", "refused war keeps the pact");
+        assert.ok(D.breakRelation(a, b).ok);
+        t.turnNumber = 29;
+        assert.equal(D.declareWar(b, a).ok, false);
+        assert.equal(D.getTruceRemaining(a, "bb"), 1);
+        t.turnNumber = 30;
+        assert.ok(D.declareWar(b, a).ok);
+        assert.equal(D.getTruceRemaining(a, "bb"), 0);
+    },
+    "N24 diplomacy data without the new fields still loads"() {
+        start([a, b]);
+        settle(a, 1, 1);
+        settle(b, 9, 9);
+        for (const [x, y] of [
+            [a, "bb"],
+            [b, "aa"],
+        ])
+            x.setDynamicProperty("civ:diplomacy", JSON.stringify({ nonAggression: [], alliances: [], wars: [y], requests: [] }));
+        assert.equal(D.getTurnsSinceWarStart(a, "bb"), Infinity);
+        assert.equal(D.getTruceRemaining(a, "bb"), 0);
+        assert.ok(D.sendRequest(a, b, "peace").ok);
+        assert.ok(D.acceptRequest(b, a, D.getRequestsFor(b)[0].id).ok);
+        assert.equal(D.getTruceRemaining(b, "aa"), 10);
+    },
+    async "N25 religious victory only from turn 50"() {
+        const R = await g.L("religion.js");
+        start([a, b]);
+        settle(a, 1, 1);
+        settle(b, 9, 9);
+        a.setDynamicProperty("civ:religion", undefined);
+        const src = Object.keys(R);
+        const f = R.foundReligion ?? R.cmdFoundReligion;
+        assert.ok(f, src.join());
+        f(a);
+        assert.ok(R.hasFoundedReligion(a), "founded");
+        for (const [x, z] of [
+            [1, 1],
+            [9, 9],
+        ])
+            R.applySacredSitePressure(tl(x, z).city, "aa");
+        save();
+        const t = state.getTurnState();
+        t.turnNumber = 39;
+        assert.equal(T.checkAndAnnounceVictory(), false);
+        t.turnNumber = 49;
+        assert.equal(T.checkAndAnnounceVictory(), false);
+        t.turnNumber = 50;
+        assert.equal(T.checkAndAnnounceVictory(), true);
+        assert.equal(a.getDynamicProperty("civ:victoryPoints"), 1);
+    },
+    "N26 game ends after the last turn of the limit, by score"() {
+        start([a, b]);
+        settle(a, 1, 1);
+        settle(b, 9, 9);
+        tl(9, 9).city.population = 5;
+        tl(9, 9).city.housing = 5;
+        tl(1, 1).city.population = 2;
+        save();
+        const t = state.getTurnState();
+        t.turnNumber = 100;
+        T.endTurn(a);
+        assert.ok(state.getTurnState().started, "last player still plays");
+        a.sent.length = 0;
+        E.chat.length = 0;
+        T.endTurn(b);
+        assert.equal(state.getTurnState().started, false);
+        assert.equal(b.getDynamicProperty("civ:victoryPoints"), 1);
+        assert.equal(a.getDynamicProperty("civ:victoryPoints") ?? 0, 0);
+        const m = [...a.sent, ...E.chat];
+        assert.ok(
+            m.some((s) => s.includes("時間切れ")),
+            "announced",
+        );
+        assert.ok(
+            m.some((s) => s.includes("2位")),
+            "ranking",
+        );
+        assert.ok(!m.some((s) => /のターン <<</.test(s)), "no turn message after the end");
+    },
+    "N27 ties share the win; logs off still shows the result"() {
+        state.setMatchSettings({ logsEnabled: false });
+        start([a, b]);
+        settle(a, 1, 1);
+        settle(b, 9, 9);
+        for (const [x, z] of [
+            [1, 1],
+            [9, 9],
+        ])
+            tl(x, z).city.population = 2;
+        for (const x of [1, 9]) {
+            tl(x, x).foodYield = 0;
+        }
+        save();
+        state.getTurnState().turnNumber = 100;
+        T.endTurn(a);
+        tl(1, 1).city.population = 2;
+        tl(9, 9).city.population = 2;
+        save();
+        a.sent.length = 0;
+        T.endTurn(b);
+        assert.equal(a.getDynamicProperty("civ:victoryPoints"), 1);
+        assert.equal(b.getDynamicProperty("civ:victoryPoints"), 1);
+        assert.ok(a.sent.some((s) => s.includes("時間切れ")));
+    },
+    "N28 no limit, one player, and unsettled players"() {
+        state.setMatchSettings({ turnLimit: 0 });
+        start([a, b]);
+        settle(a, 1, 1);
+        settle(b, 9, 9);
+        state.getTurnState().turnNumber = 500;
+        T.endTurn(a);
+        T.endTurn(b);
+        assert.ok(state.getTurnState().started);
+        assert.ok(!T.turnInfoText().includes("/"));
+        state.setMatchSettings({ turnLimit: 100 });
+        T.endGame("x");
+        start([a]);
+        settle(a, 1, 1);
+        state.getTurnState().turnNumber = 100;
+        T.endTurn(a);
+        assert.ok(state.getTurnState().started, "solo goes on");
+        assert.ok(!T.turnInfoText().includes("/"), "solo shows no limit");
+        state.getTurnState().turnNumber = 99;
+        E.chat.length = 0;
+        a.sent.length = 0;
+        T.endTurn(a);
+        assert.ok(![...E.chat, ...a.sent].some((s) => s.includes("[Score]") || s.includes("/100")), "solo gets no notice");
+        T.endGame("x");
+        start([a, b]);
+        settle(a, 1, 1);
+        state.getTurnState().turnNumber = 100;
+        T.endTurn(a);
+        T.endTurn(b);
+        assert.equal(state.getTurnState().started, false, "unsettled civ does not block");
+    },
+    "N29 solo victory still wins before the time limit; offline civ keeps its score"() {
+        start([a, b]);
+        settle(a, 1, 1);
+        settle(b, 9, 9);
+        tech(b, "mining", "pottery", "astrology", "archery");
+        T.endTurn(a);
+        T.endTurn(b);
+        T.endTurn(a);
+        assert.equal(state.getTurnState().progressCounts.bb, 4);
+        E.players = [a];
+        mc.system.currentTick += 100;
+        const s = T.getCivScores();
+        assert.equal(s[0].id, "bb");
+        assert.ok(s[0].score >= 21);
+    },
+    "N30 turn limit notices and display"() {
+        start([a, b]);
+        settle(a, 1, 1);
+        settle(b, 9, 9);
+        assert.ok(T.turnInfoText().includes("1/100"));
+        const run = (n) => {
+            state.getTurnState().turnNumber = n;
+            state.getTurnState().currentIndex = 1;
+            E.chat.length = 0;
+            a.sent.length = 0;
+            T.endTurn(b);
+            return [...E.chat, ...a.sent].filter((s) => s.includes("[Score]")).length
+                ? [...E.chat, ...a.sent].find((s) => s.includes("[Score]"))
+                : "";
+        };
+        assert.equal(run(89), "");
+        assert.match(run(90), /残り10ターン/);
+        assert.equal(run(91), "");
+        assert.match(run(99), /最後のターン/);
+    },
+    "N31 a leading bot refuses peace early, accepts later"() {
+        map();
+        online(a);
+        const [x, y] = [1, 2].map((n) => civs.addVirtualCiv(a, "B" + n, { isBot: true }).id);
+        state.setTurnState({
+            turnNumber: 20,
+            playerOrder: [x, y],
+            currentIndex: 0,
+            started: true,
+            foundedCapitals: { [x]: true, [y]: true },
+            playerRights: {},
+            playerColors: {},
+        });
+        const hx = civs.getCivStorageHandle(x),
+            hy = civs.getCivStorageHandle(y);
+        const city = (o) => ({
+            name: "c",
+            population: 2,
+            housing: 2,
+            workerUnits: [],
+            foodStorage: 0,
+            isCapital: true,
+            hp: 200,
+            production: null,
+        });
+        Object.assign(tl(1, 1), { ownerId: x, ownerName: "B1", city: city(), combatUnit: { ...unit(a), ownerId: x } });
+        Object.assign(tl(10, 10), { ownerId: y, ownerName: "B2", city: city() });
+        for (const h of [hx, hy]) h.setDynamicProperty("civ:hasFoundedCapital", true);
+        save();
+        assert.ok(D.declareWar(hx, hy).ok);
+        assert.ok(D.sendRequest(hy, hx, "peace").ok);
+        state.getTurnState().turnNumber = 25;
+        B.forceEndTurnAuto;
+        E.timeouts.length = 0;
+        const go = () => {
+            const t = state.getTurnState();
+            t.currentIndex = 1;
+            B.forceEndTurnAuto();
+        };
+        go();
+        assert.equal(D.getRelation(hx, y), "war", "refused");
+        assert.ok(
+            D.getRequestsFor(hx).some((r) => r.type === "peace"),
+            "kept",
+        );
+        state.getTurnState().turnNumber = 40;
+        go();
+        assert.notEqual(D.getRelation(hx, y), "war", "accepted later");
+        assert.ok(D.getTruceRemaining(hx, y) > 0);
+    },
+    "N32 cannot start without a map; the reason is shown"() {
+        online(a);
+        const y = civs.addVirtualCiv(a, "B1", { isBot: true }).id;
+        state.setMatchSettings({ turnLimit: 10 });
+        state.setTurnState({ turnNumber: 1, playerOrder: [a.id, y], currentIndex: 0, started: false });
+        const r = B.startGameAuto();
+        assert.equal(r.ok, false);
+        assert.match(r.message, /マップ/);
+        assert.equal(state.getTurnState().started, false);
+    },
+    "N33 human+bot match with a map ends after turn 10 with a ranking"() {
+        map();
+        online(a);
+        const y = civs.addVirtualCiv(a, "B1", { isBot: true }).id;
+        state.setMatchSettings({ turnLimit: 10 });
+        state.setTurnState({ turnNumber: 1, playerOrder: [a.id, y], currentIndex: 0, started: false });
+        assert.ok(B.startGameAuto().ok);
+        settle(a, 1, 1);
+        const play = () => {
+            for (let i = 0; i < 14 && state.getTurnState().started; i++) {
+                B.endTurnAuto(a);
+                flush();
+                while (E.timeouts.length) {
+                    for (const f of E.timeouts.splice(0)) f();
+                }
+            }
+        };
+        play();
+        const m = [...E.chat, ...a.sent];
+        assert.equal(state.getTurnState().started, false);
+        assert.ok(m.some((s) => s.includes("時間切れ勝利")));
+        assert.ok(m.some((s) => s.includes("2位")));
+        assert.ok(!m.some((s) => s.includes("11/10")));
+    },
+    "N34 nobody has a city: ends without a winner"() {
+        start([a, b]);
+        state.getTurnState().turnNumber = 100;
+        T.endTurn(a);
+        assert.ok(state.getTurnState().started);
+        T.endTurn(b);
+        assert.equal(state.getTurnState().started, false);
+        assert.ok([...E.chat, ...a.sent].some((s) => s.includes("勝者なし")));
+        assert.equal(a.getDynamicProperty("civ:victoryPoints") ?? 0, 0);
+    },
+    "P1 facilities only produce on worked tiles"() {
+        start([a, b]);
+        settle(a, 2, 2);
+        settle(b, 9, 9);
+        for (const [x, z] of [
+            [1, 1],
+            [2, 1],
+            [3, 1],
+        ]) {
+            Object.assign(tl(x, z), {
+                ownerId: a.id,
+                ownerName: "AA",
+                belongsToCityKey: "2,2",
+                facility: { id: "camp", ownerId: a.id },
+            });
+        }
+        const g = (p) => {
+            tl(2, 2).city.population = p;
+            save();
+            return T.getCityCurrentYields("2,2", state.getTiles()).gold;
+        };
+        const g1 = g(1),
+            g2 = g(2),
+            g3 = g(3),
+            g9 = g(9);
+        assert.equal(g2 - g1, 6);
+        assert.equal(g3 - g2, 6);
+        assert.equal(g9 - g3, 0);
+    },
+    "P2 cities need 4 tiles of spacing"() {
+        start([a, b]);
+        settle(a, 2, 2);
+        const t = state.getTurnState();
+        t.currentIndex = 1;
+        state.setTurnState(t);
+        at(b, 5, 2);
+        C.cmdSettle(b);
+        assert.equal(tl(5, 2).city, null);
+        assert.ok(b.sent.some((s) => s.includes("近すぎます")));
+        at(b, 6, 2);
+        C.cmdSettle(b);
+        assert.ok(tl(6, 2).city);
+    },
+    "P3 a garrison does not block unit production"() {
+        start([a, b]);
+        settle(a, 2, 2);
+        settle(b, 9, 9);
+        tl(2, 2).combatUnit = unit(a);
+        save();
+        at(a, 2, 2);
+        C.cmdStartProduction(a, "warrior");
+        assert.equal(tl(2, 2).city.production?.id, "warrior");
+        tl(2, 2).city.production.progress = 29;
+        save();
+        T.endTurn(a);
+        T.endTurn(b);
+        let n = 0;
+        const all = state.getTiles();
+        for (const k in all) if (all[k].combatUnit?.ownerId === a.id) n++;
+        assert.equal(n, 2);
+        tl(2, 2).city.production = null;
+        tl(2, 2).combatUnit = unit(b);
+        save();
+        C.cmdStartProduction(a, "warrior");
+        assert.ok(!tl(2, 2).city.production);
+    },
+    async "P4 religious victory must hold 10 turns; breaking it resets"() {
+        const R = await g.L("religion.js");
+        state.setMatchSettings({ logsEnabled: false });
+        start([a, b]);
+        settle(a, 1, 1);
+        settle(b, 9, 9);
+        R.foundReligion(a);
+        const press = () => {
+            for (const [x, z] of [
+                [1, 1],
+                [9, 9],
+            ])
+                R.applySacredSitePressure(tl(x, z).city, "aa");
+            save();
+        };
+        press();
+        const t = () => state.getTurnState();
+        const chk = (n) => {
+            t().turnNumber = n;
+            return T.checkAndAnnounceVictory();
+        };
+        a.sent.length = 0;
+        assert.equal(chk(60), false);
+        assert.ok(a.sent.some((s) => s.includes("70ターン目まで保つ")));
+        assert.equal(chk(65), false);
+        const c = tl(9, 9).city,
+            keep = JSON.stringify(c);
+        for (const k of Object.keys(c)) if (/ressure/.test(k)) delete c[k];
+        save();
+        assert.equal(chk(66), false);
+        assert.ok(a.sent.some((s) => s.includes("条件が崩れました")));
+        Object.assign(tl(9, 9).city, JSON.parse(keep));
+        save();
+        assert.equal(chk(67), false);
+        assert.equal(chk(76), false);
+        assert.equal(chk(77), true);
+        assert.equal(a.getDynamicProperty("civ:victoryPoints"), 1);
+    },
+    "P5 bot turns are not labelled as skipped"() {
+        map();
+        online(a);
+        const y = civs.addVirtualCiv(a, "B1", { isBot: true }).id;
+        state.setTurnState({ turnNumber: 1, playerOrder: [a.id, y], currentIndex: 0, started: false });
+        B.startGameAuto();
+        E.chat.length = 0;
+        a.sent.length = 0;
+        B.endTurnAuto(a);
+        while (E.timeouts.length) for (const f of E.timeouts.splice(0)) f();
+        const m = [...E.chat, ...a.sent];
+        assert.ok(m.some((s) => /ターン 2\/100: .*AA.* のターン/.test(s)));
+        assert.ok(!m.some((s) => s.includes("スキップ")));
+        T.forceEndTurn();
+        assert.ok([...E.chat, ...a.sent].some((s) => s.includes("スキップ")));
+    },
+    "P6 score weights"() {
+        start([a, b]);
+        settle(a, 2, 2);
+        settle(b, 9, 9);
+        tl(2, 2).city.population = 4;
+        save();
+        assert.equal(T.getCivScores().find((s) => s.id === "aa").score, 13);
+    },
+    "Q1 missile weakens a city, second one drops it to 0 HP, land unit can then take it"() {
+        start([a, b, c]);
+        settle(a, 2, 2);
+        settle(b, 9, 9);
+        settle(c, 9, 2);
+        D.declareWar(a, b);
+        Object.assign(tl(9, 9).city, { population: 9, wall: true, wallHp: 100, hp: 200 });
+        tl(9, 9).combatUnit = unit(b);
+        save();
+        const cfg = state.getMapConfig();
+        T.resolveMissileImpact(cfg, 9, 9, "aa");
+        let k = tl(9, 9).city;
+        assert.deepEqual([k.hp, k.wallHp, k.population], [50, 0, 4]);
+        assert.equal(tl(9, 9).combatUnit.hp, 100);
+        T.resolveMissileImpact(cfg, 9, 9, "aa");
+        k = tl(9, 9).city;
+        assert.deepEqual([k.hp, k.population], [0, 2]);
+        assert.ok(state.getTurnState().started);
+        tl(9, 9).combatUnit = unit(a);
+        tl(9, 9).combatUnit.ownerId = "aa";
+        save();
+        T.endTurn(a);
+        T.endTurn(b);
+        T.endTurn(c);
+        tl(9, 9).city.hp = 0;
+        save();
+        assert.ok(C.cmdCaptureCity(a, 9, 9).ok);
+        assert.equal(tl(9, 9).ownerId, "aa");
+    },
+    "Q2 missile on a size 1 city leaves the city; walls cannot be repaired next turn"() {
+        start([a, b]);
+        settle(a, 2, 2);
+        settle(b, 9, 9);
+        D.declareWar(a, b);
+        Object.assign(tl(9, 9).city, { population: 1, wall: true, wallHp: 100 });
+        save();
+        T.resolveMissileImpact(state.getMapConfig(), 9, 9, "aa");
+        assert.equal(tl(9, 9).city.population, 1);
+        T.endTurn(a);
+        assert.equal(tl(9, 9).city.attackedRecently, true);
+        assert.equal(tl(9, 9).city.hp, 80);
+        T.endTurn(b);
+        T.endTurn(a);
+        assert.equal(tl(9, 9).city.attackedRecently, false);
+    },
+    "Q3 .nuke style launch still removes the city, normal launch does not"() {
+        start([a, b, c]);
+        settle(a, 2, 2);
+        settle(b, 9, 9);
+        settle(c, 9, 2);
+        D.declareWar(a, b);
+        const go = (o) => {
+            tl(2, 2).city.missiles = 5;
+            tl(2, 2).city.missileLaunchedThisTurn = false;
+            save();
+            at(a, 2, 2);
+            const r = C.cmdLaunchMissile(a, 9, 9, o);
+            assert.ok(r.ok);
+            for (const f of E.timeouts.splice(0)) f();
+        };
+        go();
+        assert.ok(tl(9, 9).city);
+        go({ destroysCity: true });
+        assert.equal(tl(9, 9).city, null);
+    },
+    "Q4 reactor risk"() {
+        assert.deepEqual(
+            [0, 1, 10, 11, 15, 60, 200].map((x) => T.getMeltdownRisk(x)),
+            [0, 0, 0, 2, 10, 100, 100],
+        );
+        assert.equal(T.getMeltdownRisk(undefined), 0);
+        assert.equal(P.PRODUCTION_DEFS.reactorRestart.cost, 100);
+    },
+    "Q5 factory gives 8 without power"() {
+        start([a, b]);
+        settle(a, 2, 2);
+        settle(b, 9, 9);
+        const run = (f) => {
+            const t = state.getTiles();
+            Object.assign(t["3,2"], {
+                ownerId: "aa",
+                ownerName: "AA",
+                belongsToCityKey: "2,2",
+                district: { id: "industrialZone", label: "I" },
+            });
+            const k = tl(2, 2).city;
+            k.factory = f;
+            k.population = 1;
+            k.production = { id: "tradingPost", progress: 0, cost: 99999 };
+            k.productionCarry = 0;
+            save();
+            const n = state.getTurnState();
+            n.currentIndex = 0;
+            T.endTurn(a);
+            T.endTurn(b);
+            return tl(2, 2).city.production.progress;
+        };
+        const p0 = run(false),
+            p1 = run(true);
+        assert.equal(p1 - p0, 8);
+    },
+    "Q6 culture turns into science only after every civic"() {
+        start([a, b]);
+        const cv = pg.getProgressState(a, "civic"),
+            te = pg.getProgressState(a, "technology");
+        const all = Object.keys(pg.getDefinitions("civic"));
+        cv.completed.push(...all.slice(1));
+        pg.grantProgressPoints(a, "civic", 9);
+        assert.deepEqual([cv.carry, te.carry], [9, 0]);
+        cv.completed.push(all[0]);
+        pg.grantProgressPoints(a, "civic", 9);
+        assert.deepEqual([cv.carry, te.carry], [9, 4]);
+        assert.ok(pg.startProgress(a, "technology", "smelting").ok === false);
+        te.completed.push("mining");
+        pg.startProgress(a, "technology", "smelting");
+        const m = pg.grantProgressPoints(a, "civic", 250);
+        assert.ok(String(m).includes("125") && String(m).includes("製錬"));
+        assert.ok(pg.hasCompletedProgress(a, "technology", "smelting"));
+        te.completed = Object.keys(pg.getDefinitions("technology"));
+        assert.equal(pg.grantProgressPoints(a, "civic", 9), null);
+    },
+    "Q7 numbers"() {
+        const d = pg.getDefinitions("technology");
+        assert.deepEqual(
+            [
+                "engineering",
+                "machinery",
+                "gunpowder",
+                "metallurgy",
+                "industrialization",
+                "electricity",
+                "rocketry",
+                "aviation",
+                "apprenticeship",
+                "ironWorking",
+            ].map((k) => d[k].cost),
+            [260, 390, 350, 460, 700, 610, 530, 670, 300, 120],
+        );
+        assert.equal(P.PRODUCTION_DEFS.crossbowman.cost, 110);
+        start([a, b]);
+        settle(a, 2, 2);
+        settle(b, 9, 9);
+        const k = tl(2, 2).city;
+        k.production = { id: "crossbowman", progress: 0, cost: 1 };
+        P.tickProduction(k, 5, {
+            cityKey: "2,2",
+            tiles: state.getTiles(),
+            connectTradeRoutes() {},
+            isAllied: (x, y) => x === y,
+            player: a,
+        });
+        assert.equal(
+            tl(2, 2).combatUnit?.rangedCombatStrength ??
+                Object.values(state.getTiles()).find((x) => x.combatUnit)?.combatUnit.rangedCombatStrength,
+            50,
+        );
+    },
+    "Q8 bot fires only with land units near, never at interceptable or fallen cities"() {
+        map();
+        online(a);
+        const y = civs.addVirtualCiv(a, "B1", { isBot: true }).id;
+        state.setTurnState({ turnNumber: 20, playerOrder: [a.id, y], currentIndex: 0, started: false });
+        T.startGame();
+        settle(a, 2, 2);
+        const by = { id: y, name: "B1" };
+        const h = civs.getCivStorageHandle(y);
+        const src = state.getTiles();
+        const cty = JSON.parse(JSON.stringify(tl(2, 2).city));
+        Object.assign(src["9,9"], { ownerId: y, ownerName: "B1", city: { ...cty, name: "BC", missiles: 1, population: 3 } });
+        D.declareWar(h, a);
+        const shot = (prep) => {
+            E.timeouts.length = 0;
+            const t = state.getTiles();
+            for (const k in t) t[k].combatUnit = null;
+            Object.assign(t["2,2"].city, { hp: 200, antiAir: false, antiAirUsedThisTurn: false });
+            Object.assign(t["9,9"].city, { missiles: 1, missileLaunchedThisTurn: false });
+            prep(t);
+            state.setTiles(t);
+            const n = state.getTurnState();
+            n.currentIndex = 1;
+            state.setTurnState(n);
+            B.runBotTurn(y);
+            return tl(9, 9).city.missiles === 0;
+        };
+        const near = (t) => {
+            t["4,4"].combatUnit = unit({ id: y, name: "B1" }, { movement: 0, movementRemaining: 0 });
+        };
+        assert.equal(
+            shot(() => {}),
+            false,
+            "no army",
+        );
+        assert.equal(shot(near), true, "army near");
+        assert.equal(
+            shot((t) => {
+                near(t);
+                t["2,2"].city.antiAir = true;
+            }),
+            false,
+            "antiair",
+        );
+        assert.equal(
+            shot((t) => {
+                near(t);
+                t["2,2"].city.hp = 0;
+            }),
+            false,
+            "fallen",
+        );
+    },
+    "R1 idle city turns 25% of production into gold, busy city does not"() {
+        start([a, b]);
+        settle(a, 2, 2);
+        settle(b, 9, 9);
+        const run = (prep) => {
+            const k = tl(2, 2).city;
+            k.production = null;
+            k.districtConstruction = null;
+            k.population = 1;
+            k.foodStorage = 0;
+            prep(k);
+            save();
+            a.sent.length = 0;
+            const g0 = a.getDynamicProperty("strategic_gold") ?? 0;
+            T.endTurn(a);
+            T.endTurn(b);
+            return [
+                (a.getDynamicProperty("strategic_gold") ?? 0) - g0,
+                tl(2, 2).city.currentTurnProduction,
+                a.sent.some((s) => s.includes("何も作っていない都市")),
+            ];
+        };
+        const [busy, , m0] = run((k) => {
+            k.production = { id: "tradingPost", progress: 0, cost: 99999 };
+        });
+        const [idle, prod, m1] = run(() => {});
+        assert.ok(prod >= 4, "prod " + prod);
+        assert.equal(idle - busy, Math.floor(prod * 0.25));
+        assert.deepEqual([m0, m1], [false, true]);
+        const [dist] = run((k) => {
+            k.districtConstruction = { kind: "district", id: "campus", tileKey: "3,2", progress: 0, cost: 99999 };
+        });
+        assert.ok(dist <= busy);
+    },
+    "R2 gold breakdown shows idle production and adds up"() {
+        start([a, b]);
+        settle(a, 2, 2);
+        settle(b, 9, 9);
+        let x = T.getCityGoldBreakdown("2,2", state.getTiles());
+        const y = T.getCityCurrentYields("2,2", state.getTiles());
+        assert.equal(x.idle, Math.floor(y.production * 0.25));
+        assert.equal(x.total, y.gold + x.idle);
+        assert.ok(String(T.formatGoldBreakdownText(x)).includes("余った生産力"));
+        tl(2, 2).city.production = { id: "warrior", progress: 0, cost: 30 };
+        save();
+        x = T.getCityGoldBreakdown("2,2", state.getTiles());
+        assert.equal(x.idle, 0);
+    },
+    "R3 upgrade archer to crossbowman"() {
+        start([a, b]);
+        settle(a, 2, 2);
+        settle(b, 9, 9);
+        tech(a, "machinery");
+        tl(2, 2).combatUnit = unit(a, { id: "archer", label: "弓兵", hp: 70, movement: 1, movementRemaining: 1 });
+        a.setDynamicProperty("strategic_gold", 130);
+        save();
+        const r = C.cmdUpgradeCombatUnit(a, 2, 2);
+        assert.ok(r.ok);
+        const u = tl(2, 2).combatUnit;
+        assert.deepEqual([u.id, u.hp, u.movementRemaining, u.rangedCombatStrength, u.ownerId], ["crossbowman", 70, 0, 50, "aa"]);
+        assert.equal(a.getDynamicProperty("strategic_gold"), 10);
+        assert.equal(C.cmdUpgradeCombatUnit(a, 2, 2).ok, false);
+        T.endTurn(a);
+        T.endTurn(b);
+        assert.equal(tl(2, 2).combatUnit.movementRemaining, 1);
+    },
+    "R4 refused upgrades cost nothing"() {
+        start([a, b]);
+        settle(a, 2, 2);
+        settle(b, 9, 9);
+        const put = (x, z, o) => {
+            tl(x, z).combatUnit = unit(a, { id: "archer", movement: 1, movementRemaining: 1, ...o });
+            save();
+        };
+        const no = (x, z) => {
+            assert.equal(C.cmdUpgradeCombatUnit(a, x, z).ok, false);
+            assert.equal(a.getDynamicProperty("strategic_gold"), gold);
+            assert.notEqual(tl(x, z).combatUnit?.id, "crossbowman");
+        };
+        let gold = 500;
+        a.setDynamicProperty("strategic_gold", gold);
+        put(2, 2);
+        no(2, 2);
+        tech(a, "machinery");
+        put(2, 2, { movementRemaining: 0 });
+        no(2, 2);
+        put(6, 6);
+        no(6, 6);
+        gold = 119;
+        a.setDynamicProperty("strategic_gold", gold);
+        put(2, 2);
+        no(2, 2);
+        gold = 500;
+        a.setDynamicProperty("strategic_gold", gold);
+        tl(9, 9).combatUnit = unit(b, { id: "archer" });
+        save();
+        no(9, 9);
+        T.endTurn(a);
+        gold = a.getDynamicProperty("strategic_gold");
+        no(2, 2);
+    },
+    "R5 resource, skipping and chains"() {
+        start([a, b]);
+        const up = (id) => P.getUnitUpgrade(a, id);
+        assert.equal(up("warrior"), null);
+        tech(a, "ironWorking");
+        assert.equal(up("warrior"), null, "no iron");
+        a.setDynamicProperty("strategic_iron", 1);
+        assert.deepEqual([up("warrior").id, up("warrior").goldCost], ["swordsman", 120]);
+        a.setDynamicProperty("strategic_iron", 0);
+        tech(a, "electricity");
+        assert.deepEqual([up("warrior").id, up("warrior").goldCost], ["modernInfantry", 420]);
+        assert.equal(up("modernInfantry"), null);
+        assert.equal(up("fighter"), null);
+        assert.equal(up("uoooo"), null);
+        tech(a, "ironWorking");
+        a.setDynamicProperty("strategic_iron", 1);
+        start([a, b]);
+        settle(a, 2, 2);
+        settle(b, 9, 9);
+        pg.getProgressState(a, "technology").completed.push("ironWorking");
+        a.setDynamicProperty("strategic_iron", 1);
+        a.setDynamicProperty("strategic_gold", 500);
+        tl(2, 2).combatUnit = unit(a);
+        save();
+        assert.ok(C.cmdUpgradeCombatUnit(a, 2, 2).ok);
+        assert.equal(tl(2, 2).combatUnit.id, "swordsman");
+        assert.equal(a.getDynamicProperty("strategic_iron"), 0);
+    },
+    "R6 every unit is produced exactly as createUnit says"() {
+        start([a, b]);
+        let n = 0;
+        for (const id in P.PRODUCTION_DEFS) {
+            const f = P.PRODUCTION_DEFS[id];
+            if (!f.createUnit) continue;
+            n++;
+            const u = f.createUnit("aa", "AA");
+            assert.equal(u.id, id);
+            assert.equal(u.ownerId, "aa");
+            if (u.domain === "air" && id !== "airship") continue;
+            const p = { getDynamicProperty: () => 9, setDynamicProperty() {} };
+            const t = { "1,1": { ownerId: "aa", ownerName: "AA", type: "grassland", city: {} }, "1,2": { type: "sea" } };
+            f.onComplete(t["1,1"].city, { cityKey: "1,1", tiles: t, player: p, isAllied: () => false });
+            assert.deepEqual(t["1,1"].combatUnit ?? t["1,2"].combatUnit, u, id);
+        }
+        assert.equal(n, Object.keys(P.PRODUCTION_DEFS).filter((k) => P.PRODUCTION_DEFS[k].unitClass || k === "uoooo").length);
+    },
+    "R7 bot upgrades with spare gold and keeps a reserve; iron tiles are kept for the smithy"() {
+        map();
+        online(a);
+        const y = civs.addVirtualCiv(a, "B1", { isBot: true }).id;
+        state.setTurnState({ turnNumber: 20, playerOrder: [a.id, y], currentIndex: 0, started: false });
+        T.startGame();
+        settle(a, 2, 2);
+        const h = civs.getCivStorageHandle(y),
+            s = state.getTiles();
+        const cty = JSON.parse(JSON.stringify(tl(2, 2).city));
+        Object.assign(s["9,9"], { ownerId: y, ownerName: "B1", city: { ...cty, name: "BC", population: 3, housing: 3 } });
+        Object.assign(s["10,9"], { ownerId: y, ownerName: "B1", belongsToCityKey: "9,9", resource: "iron" });
+        s["9,9"].city.workerUnits = [3, 3];
+        pg.getProgressState(h, "technology").completed.push("machinery", "apprenticeship", "astrology", "writing");
+        s["9,9"].combatUnit = unit({ id: y, name: "B1" }, { id: "archer", movement: 1, movementRemaining: 1 });
+        h.setDynamicProperty("strategic_gold", 400);
+        state.setTiles(s);
+        const n = state.getTurnState();
+        n.currentIndex = 1;
+        state.setTurnState(n);
+        B.runBotTurn(y);
+        const all = Object.values(state.getTiles())
+            .filter((x) => x.combatUnit?.ownerId === y)
+            .map((x) => x.combatUnit.id);
+        assert.ok(all.includes("crossbowman"), all.join());
+        assert.ok(h.getDynamicProperty("strategic_gold") >= 60);
+        assert.equal(tl(10, 9).facility ?? null, null);
+        assert.ok(!tl(10, 9).underDistrictConstruction && !tl(10, 9).district);
+    },
+    "S1 factory and plant reach own cities within 2 tiles only"() {
+        start([a, b]);
+        settle(a, 2, 2);
+        settle(b, 9, 9);
+        const run = (f, ox, pw) => {
+            const t = state.getTiles();
+            const cty = JSON.parse(JSON.stringify(t["2,2"].city));
+            for (const k of ["6,2", "7,2", "4,4"]) {
+                t[k].city = null;
+                t[k].ownerId = null;
+            }
+            Object.assign(t[ox + ",2"], {
+                ownerId: "aa",
+                ownerName: "AA",
+                city: { ...cty, name: "C2", isCapital: false, factory: false, coalPowerPlant: false },
+            });
+            Object.assign(t["4,4"], {
+                ownerId: "bb",
+                ownerName: "BB",
+                city: { ...cty, name: "E", isCapital: false, factory: false, coalPowerPlant: false, powerReceived: 0 },
+            });
+            Object.assign(t["4,2"], {
+                ownerId: "aa",
+                ownerName: "AA",
+                belongsToCityKey: "2,2",
+                district: { id: "industrialZone", label: "I" },
+            });
+            a.setDynamicProperty("strategic_coal", 9);
+            for (const k of ["2,2", ox + ",2"]) {
+                const c = t[k].city;
+                c.population = 1;
+                c.foodStorage = 0;
+                c.production = { id: "tradingPost", progress: 0, cost: 99999 };
+                c.productionCarry = 0;
+            }
+            t["2,2"].city.factory = f;
+            t["2,2"].city.coalPowerPlant = pw;
+            save();
+            const n = state.getTurnState();
+            n.currentIndex = 0;
+            T.endTurn(a);
+            T.endTurn(b);
+            return [
+                tl(2, 2).city.production.progress,
+                tl(ox, 2).city.production.progress,
+                tl(ox, 2).city.powerReceived,
+                tl(4, 4).city.powerReceived,
+            ];
+        };
+        const p0 = run(false, 6, false),
+            p1 = run(true, 6, false);
+        assert.deepEqual([p1[0] - p0[0], p1[1] - p0[1]], [8, 8]);
+        const p2 = run(true, 6, true);
+        assert.deepEqual([p2[2], p2[3]], [4, 0]);
+        assert.equal(p2[1] - p0[1], 14);
+        const q0 = run(false, 7, false),
+            q1 = run(true, 7, true);
+        assert.deepEqual([q1[1] - q0[1], q1[2]], [0, 0]);
+    },
+    "S2 tank 105, machine gunner 110"() {
+        assert.equal(P.PRODUCTION_DEFS.tank.createUnit("a", "A").combatStrength, 105);
+        const m = P.PRODUCTION_DEFS.machineGunner.createUnit("a", "A");
+        assert.deepEqual([m.rangedCombatStrength, m.combatStrength], [110, 45]);
+    },
+    "U1 space projects: tech, order, one base, upkeep 0"() {
+        start([a, b]);
+        settle(a, 2, 2);
+        settle(b, 9, 9);
+        const s = state.getTiles();
+        const cty = JSON.parse(JSON.stringify(s["2,2"].city));
+        Object.assign(s["6,2"], { ownerId: "aa", ownerName: "AA", city: { ...cty, name: "C2", isCapital: false } });
+        state.setTiles(s);
+        const can = (k, id) => P.canStartProduction(state.getTiles()[k].city, id, state.getTiles()[k], a, k, state.getTiles()).ok;
+        assert.equal(can("2,2", "satellite"), false);
+        tech(a, "rocketry");
+        tech(a, "aviation");
+        pg.getProgressState(a, "technology").completed.push("rocketry", "aviation");
+        assert.deepEqual(
+            [can("2,2", "satellite"), can("6,2", "satellite"), can("2,2", "moonLanding"), can("2,2", "marsShip")],
+            [true, true, false, false],
+        );
+        P.startProduction(tl(6, 2).city, "satellite");
+        assert.equal(can("2,2", "satellite"), false);
+        P.cancelProduction(tl(6, 2).city);
+        assert.equal(can("2,2", "satellite"), true);
+        tl(2, 2).city.spaceStage = 1;
+        assert.deepEqual(
+            [can("2,2", "satellite"), can("2,2", "moonLanding"), can("6,2", "satellite"), can("6,2", "moonLanding")],
+            [false, true, false, false],
+        );
+        assert.equal(T.getProductionGoldUpkeep("satellite"), 0);
+        assert.equal(T.getProductionGoldUpkeep("granary"), 1);
+    },
+    "U2 launch wins exactly 6 turns later, with notices"() {
+        state.setMatchSettings({ logsEnabled: false });
+        start([a, b]);
+        settle(a, 2, 2);
+        settle(b, 9, 9);
+        const k = tl(2, 2).city;
+        k.spaceStage = 2;
+        k.production = { id: "marsShip", progress: 549, cost: 550 };
+        k.population = 1;
+        save();
+        const all = () => [...E.chat, ...a.sent].map(String).join("|");
+        T.endTurn(a);
+        T.endTurn(b);
+        const L = tl(2, 2).city.spaceLaunchTurn;
+        assert.equal(L, state.getTurnState().turnNumber);
+        assert.ok(/打ち上げました/.test(all()));
+        let n = 0;
+        while (state.getTurnState().started && n < 20) {
+            for (const x of ["2,2", "9,9"]) state.getTiles()[x].city.foodStorage = 50;
+            T.endTurn(a);
+            if (state.getTurnState().started) T.endTurn(b);
+            n++;
+        }
+        assert.equal(n, 6);
+        assert.ok(/あと1ターンです/.test(all()) && /科学勝利/.test(all()));
+        assert.equal(a.getDynamicProperty("civ:victoryPoints"), 1);
+        assert.ok(!(b.getDynamicProperty("civ:victoryPoints") > 0));
+    },
+    "U3 capture and destruction erase the program"() {
+        start([a, b]);
+        settle(a, 2, 2);
+        settle(b, 9, 9);
+        D.declareWar(a, b);
+        const s = state.getTiles();
+        const cty = JSON.parse(JSON.stringify(s["9,9"].city));
+        Object.assign(s["5,9"], {
+            ownerId: "bb",
+            ownerName: "BB",
+            city: { ...cty, name: "B2", isCapital: false, hp: 0, spaceStage: 3, spaceLaunchTurn: 1 },
+        });
+        s["5,9"].combatUnit = unit(a, { movement: 1, movementRemaining: 1 });
+        state.setTiles(s);
+        assert.ok(C.cmdCaptureCity(a, 5, 9).ok);
+        const c = tl(5, 9).city;
+        assert.deepEqual([c.spaceStage, c.spaceLaunchTurn, tl(5, 9).ownerId], [undefined, undefined, "aa"]);
+        const u = state.getTiles();
+        u["5,9"].city.production = { id: "satellite", progress: 9, cost: 250 };
+        E.chat.length = 0;
+        T.destroyCity(u, "5,9", state.getMapConfig(), null);
+        assert.equal(u["5,9"].city, null);
+        pg.getProgressState(b, "technology").completed.push("rocketry");
+        assert.ok(P.canStartProduction(u["9,9"].city, "satellite", u["9,9"], b, "9,9", u).ok);
+    },
+    "U4 bot builds the program and declares war on a base at stage 2"() {
+        map();
+        online(a);
+        const y = civs.addVirtualCiv(a, "B1", { isBot: true }).id;
+        state.setTurnState({ turnNumber: 20, playerOrder: [a.id, y], currentIndex: 0, started: false });
+        T.startGame();
+        settle(a, 2, 2);
+        const h = civs.getCivStorageHandle(y);
+        const s = state.getTiles();
+        const cty = JSON.parse(JSON.stringify(s["2,2"].city));
+        Object.assign(s["9,9"], { ownerId: y, ownerName: "B1", city: { ...cty, name: "BC", population: 3, production: null } });
+        s["9,9"].combatUnit = unit({ id: y, name: "B1" });
+        s["9,8"].ownerId = y;
+        s["9,8"].combatUnit = unit({ id: y, name: "B1" });
+        s["2,2"].combatUnit = unit(a);
+        h.setDynamicProperty("strategic_gold", 300);
+        pg.getProgressState(h, "technology").completed.push("rocketry");
+        s["2,2"].city.spaceStage = 1;
+        state.setTiles(s);
+        const go = () => {
+            const n = state.getTurnState();
+            n.currentIndex = 1;
+            n.turnNumber = 5;
+            state.setTurnState(n);
+            B.runBotTurn(y);
+        };
+        go();
+        assert.equal(D.isAtWar(y, a.id), false);
+        assert.equal(tl(9, 9).city.production?.id, "satellite");
+        tl(2, 2).city.spaceStage = 2;
+        save();
+        go();
+        assert.equal(D.isAtWar(y, a.id), true);
+    },
+    "V1 aqueduct and sewer: tech, once per city, housing by water"() {
+        start([a, b]);
+        settle(a, 2, 2);
+        settle(b, 9, 9);
+        const can = (id) => P.canStartProduction(tl(2, 2).city, id, tl(2, 2), a, "2,2", state.getTiles()).ok;
+        assert.deepEqual([can("aqueduct"), can("sewer")], [false, false]);
+        pg.getProgressState(a, "technology").completed.push("engineering", "industrialization");
+        assert.deepEqual([can("aqueduct"), can("sewer")], [true, true]);
+        const c = tl(2, 2).city;
+        const run = (id) => {
+            const h = c.housing;
+            P.PRODUCTION_DEFS[id].onComplete(c, { cityKey: "2,2", tiles: state.getTiles() });
+            return c.housing - h;
+        };
+        assert.equal(run("aqueduct"), 4);
+        c.aqueduct = false;
+        for (const [k, type, want] of [
+            ["3,2", "river", 2],
+            ["2,1", "lake", 2],
+            ["1,2", "pond", 2],
+            ["2,3", "sea", 4],
+            ["3,3", "river", 4],
+        ]) {
+            const old = tl(...k.split(",").map(Number)).type;
+            state.getTiles()[k].type = type;
+            assert.equal(run("aqueduct"), want, k + type);
+            state.getTiles()[k].type = old;
+        }
+        assert.equal(run("sewer"), 3);
+        assert.deepEqual([can("aqueduct"), can("sewer")], [false, false]);
+        assert.equal(T.getProductionGoldUpkeep("aqueduct"), T.getProductionGoldUpkeep("granary"));
+    },
+    "V2 settle housing by water is unchanged"() {
+        for (const [type, want] of [
+            ["river", 5],
+            ["pond", 5],
+            ["lake", 5],
+            ["sea", 3],
+            ["grassland", 2],
+        ]) {
+            start([a, b]);
+            state.getTiles()["3,2"].type = type;
+            settle(a, 2, 2);
+            assert.equal(tl(2, 2).city.housing, want, type);
+        }
+    },
+    "V3 growth resumes after an aqueduct, report names the ways"() {
+        state.setMatchSettings({ logsEnabled: true });
+        start([a, b]);
+        settle(a, 2, 2);
+        settle(b, 9, 9);
+        const c = tl(2, 2).city;
+        c.population = 2;
+        c.housing = 2;
+        c.foodStorage = 60;
+        save();
+        a.sent.length = 0;
+        T.endTurn(a);
+        T.endTurn(b);
+        assert.equal(tl(2, 2).city.population, 2);
+        const r = a.sent.map(String).join("|");
+        assert.ok(/増やす方法: 穀物庫、水道橋、下水道、森の伐採/.test(r) || /Granary/.test(r), r.slice(0, 900));
+        const k = tl(2, 2).city;
+        k.production = { id: "aqueduct", progress: 119, cost: 120 };
+        k.foodStorage = 60;
+        save();
+        T.endTurn(a);
+        T.endTurn(b);
+        const h = tl(2, 2).city;
+        assert.equal(h.aqueduct, true);
+        assert.equal(h.housing, 6);
+        h.foodStorage = 60;
+        save();
+        T.endTurn(a);
+        T.endTurn(b);
+        assert.ok(tl(2, 2).city.population > 2);
+    },
+    "V4 bot builds housing only near the limit, before space"() {
+        for (const [pop, want, lim] of [
+            [9, "aqueduct", 6],
+            [3, "satellite", 10],
+        ]) {
+            map();
+            online(a);
+            const y = civs.addVirtualCiv(a, "B1", { isBot: true }).id;
+            state.setTurnState({ turnNumber: 20, playerOrder: [a.id, y], currentIndex: 0, started: false });
+            T.startGame();
+            settle(a, 2, 2);
+            const h = civs.getCivStorageHandle(y);
+            const s = state.getTiles();
+            const cty = JSON.parse(JSON.stringify(s["2,2"].city));
+            Object.assign(s["9,9"], {
+                ownerId: y,
+                ownerName: "B1",
+                city: { ...cty, name: "BC", population: pop, housing: lim, production: null },
+            });
+            s["9,9"].combatUnit = unit({ id: y, name: "B1" });
+            s["9,8"].ownerId = y;
+            s["9,8"].combatUnit = unit({ id: y, name: "B1" });
+            h.setDynamicProperty("strategic_gold", 300);
+            pg.getProgressState(h, "technology").completed.push("rocketry", "engineering");
+            state.setTiles(s);
+            const n = state.getTurnState();
+            n.currentIndex = 1;
+            n.turnNumber = 5;
+            state.setTurnState(n);
+            B.runBotTurn(y);
+            assert.equal(tl(9, 9).city.production?.id, want);
+            civs.removeAllBots?.();
+        }
+    },
+};
+// ---- 1件だけ動かす。名前を渡さなければ、テストの名前の一覧を出す。
+if (!name) {
+    console.log(JSON.stringify(Object.keys(tests)));
+    process.exit(0);
+}
+try {
+    await tests[name]();
+    console.log("PASS " + name);
+} catch (e) {
+    const message = String(e.message).split("\n").filter(Boolean).slice(0, 8).join(" / ");
+    const where = e.stack.split("\n").find((l) => l.includes("game_tests.mjs"))?.match(/game_tests\.mjs:(\d+)/)?.[1];
+    console.log(`FAIL ${name} :: ${message} (game_tests.mjs:${where})`);
+}
+process.exit(0);

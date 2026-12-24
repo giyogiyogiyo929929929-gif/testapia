@@ -11,7 +11,8 @@
 2. **`/scriptevent` 経由**(`registerScriptCommands()`): `/scriptevent civ:cmd settle` の
    ように、`civ:cmd` というIDのスクリプトイベントへ文字列引数を渡す従来からの入り口。
    入力補完は効かないが、コマンドブロック/ファンクションなど `/scriptevent` を使う場面向けに
-   そのまま残している。
+   そのまま残している。`buildworker`・`buildmissile`・`buildtp`(交易所)という短い書き方は、こちらだけで使える。
+   知らない言葉を渡すとコマンド一覧を表示する。
 
 どちらも同じ `cmd*` 関数(commands.js)を呼び出すので、挙動は完全に同一。カスタムコマンドの
 コールバック中はワールドを変更できない(Bedrock側の制約)ため、実際の処理は `system.run()` で遅らせて行う。
@@ -36,7 +37,8 @@
 /civ:build <worker|warrior|spearman|pikeman|archer|battleship|horseman|knight|tank|swordsman|
             musketman|modernInfantry|catapult|cannon|artillery|crossbowman|machineGunner|
             cruiser|dreadnought|uoooo|airRecon|airDefense|fighter|bomber|missile|
-            tradingPost|granary|aqueduct|sewer|obelisk|market|trainingGround|wall|antiAir|capital|
+            tradingPost|granary|aqueduct|sewer|obelisk|market|pyramids|greatLighthouse|trainingGround|
+            wall|antiAir|capital|
             reactorRestart|satellite|moonLanding|marsShip>
                             生産を開始(生産物IDの全一覧は§8参照。航空ユニットはマスではなく
                             航空基地に配置される、§25)
@@ -47,12 +49,13 @@
 /civ:install <quarry|blacksmith|harbor|pasture|camp|plantation|meteorCraterMine|airstrip>
                             足元の空き領有マスに施設を設置(施設IDの全一覧は§9参照)
 /civ:district <sacredSite|industrialZone|campus>  足元の空き領有マスに区域の建設を開始(帰属都市の生産力を使用)
-/civ:districtbuilding <shrine|library|cathedral|workshop|factory|coalPowerPlant|
+/civ:districtbuilding <shrine|library|cathedral|seminary|pilgrimageRoad|workshop|factory|coalPowerPlant|
                         oilPowerPlant|nuclearPowerPlant|airport>
                             足元の区域に専用の建造物を建設開始(帰属都市の生産力を使用、§10・§25参照)
 /civ:foundreligion          宗教を創始する(国家全体の信仰力100以上、かつ聖地が必要)
 /civ:renamereligion <名前>  創始した宗教の名前を変更する
-/civ:buyreligious <missionary>  都市の信仰力を使って宗教ユニットを購入(社が必要)
+/civ:buyreligious <missionary|apostle|inquisitor>
+                            都市の信仰力を使って宗教ユニットを購入(条件は§11)
 /civ:research <技術ID>      技術の研究を開始する
 /civ:civic <社会制度ID>     社会制度の研究を開始する
 /civ:launch <x> <z>         指定マスへミサイルを発射

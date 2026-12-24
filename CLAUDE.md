@@ -17,7 +17,7 @@ No build step and no package manager: `testapia/scripts/*.js` are plain ES modul
 1. **Read** the spec sections for the system you are changing, plus the code it names. The numeric rules (damage, starvation, growth, costs) are easy to get subtly wrong from code alone.
 2. **Update the spec** to describe the intended behavior. For a large feature (a new system, or several systems at once), first copy `docs/plans/_template.md`, fill it in, and get the user's OK on it.
 3. **Implement** what the spec says. If the spec turns out to be wrong or impossible, fix the spec too; never leave the two disagreeing.
-4. **Check**: run `node tools/check_docs.mjs`, then list which steps of `docs/verification.md` need to be tried in-game.
+4. **Check**: run `node tools/check_docs.mjs` and `node tools/run_tests.mjs` (add a test for a new rule), then list which steps of `docs/verification.md` need to be tried in-game.
 5. **Report** what changed in the spec and in the code, and what has not been tried in-game. Never describe something as working in Minecraft unless someone tried it.
 
 Bug fixes that restore specified behavior, refactors, and typo fixes need no spec change. Design choices worth remembering (why A and not B) go in `docs/decisions.md`.
@@ -54,9 +54,11 @@ One git repo (`giyogiyogiyo929929929-gif/testapia`), checked out at `~/Documents
 ## Commands
 
 - `node tools/check_docs.mjs` checks that the docs and code still line up: `§` references, links, slash commands, item IDs, script lists, manifest versions, and script syntax. It does not check game logic.
+- `node tools/run_tests.mjs [--only <part of a test name>]` runs the game rules against a mock of `@minecraft/server` (`tools/mock_minecraft.mjs`). Needs Node 22.15 or later. A pass here does not mean it works in Minecraft.
+- `node tools/sim_bots.mjs [--civs 4] [--matches 20] [--seed 1]` plays Bot-only matches in the same mock and prints balance figures. Use it before and after a balance change, with the same seed.
 - In-game: reload the world (`/reload`, or exit and re-enter) to pick up script changes. Changed custom command definitions need exit and re-enter. Use the `/civ:...` commands (§19) or the compass menu.
 
-There are no automated gameplay tests; correctness is verified by playing (`docs/verification.md`).
+The mock does not cover menus, rendering, multiplayer, or real engine behavior; those are verified by playing (`docs/verification.md`).
 
 ## Rules that are easy to break
 

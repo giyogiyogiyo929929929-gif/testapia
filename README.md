@@ -24,7 +24,7 @@ Minecraft Bedrock で動く、Civilization風のターン制・タイルベー�
 | [testapia/](testapia/) | ビヘイビアーパック(ゲーム本体) |
 | [testapia_models/](testapia_models/) | リソースパック(ユニットの3Dモデル) |
 | [testapia_ui/](testapia_ui/) | リソースパック(チェスト風メニュー、マップモニター、ツリー画面) |
-| [tools/](tools/) | 文書とコードのずれを調べるスクリプト |
+| [tools/](tools/) | 文書とコードのずれを調べる道具、自動テスト、Bot同士を戦わせて測る道具 |
 | [CLAUDE.md](CLAUDE.md) | Claude Code への指示(開発の進め方) |
 
 ## 開発の進め方
@@ -33,5 +33,5 @@ Minecraft Bedrock で動く、Civilization風のターン制・タイルベー�
 
 1. `docs/spec/` の該当する章を、作りたい動きに書き換える。
 2. コードを直す。
-3. `node tools/check_docs.mjs` で文書とコードのずれを調べる。
+3. `node tools/check_docs.mjs` で文書とコードのずれを調べ、`node tools/run_tests.mjs` で自動テストを動かす。
 4. [docs/verification.md](docs/verification.md) に沿ってMinecraftで確認する。

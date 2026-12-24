@@ -29,7 +29,7 @@ adjacencyBonuses: [
   1回だけ加算)もオプションで指定可能。
 - 建造物側は `getBuildingAdjacencyYields()`、施設側は `getFacilityAdjacencyYields()`、
   区域側は `getDistrictAdjacencyYields()` が `turns.js` の産出計算(`getCityCurrentYields`)
-  から自動的に呼ばれ、都市の産出量に合算される(§6の産出倍率の対象にも含まれる)。人口(労働者配置)
-  の影響を受けない、恒久的なボーナス扱い。
+  から自動的に呼ばれ、都市の産出量に合算される(§6の産出倍率の対象にも含まれる)。建造物と区域のボーナスは
+  人口に関係なく入る。施設のボーナスは、人口が働いているマス(§6)の分だけ入る。
 - `getAdjacentTiles`/`getAdjacencyBonus` は任意のマス座標に対して使える汎用関数なので、
   区域(都市とは別のマス)のボーナス計算にもそのまま使われている。

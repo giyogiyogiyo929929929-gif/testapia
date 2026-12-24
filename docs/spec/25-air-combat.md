@@ -18,7 +18,7 @@
   meleeCombatStrength, interceptCombatStrength?, movement, attackRange, domain: "air",
   ownerId, ownerName, patrol, actedThisTurn, interceptedThisTurn }` の形を持つ。
   `airRole` は `"recon"|"defense"|"fighter"|"bomber"`。`interceptCombatStrength` は
-  戦略爆撃機だけ持たない(哨戒不可の目印)。
+  支援偵察機と戦略爆撃機が持たない(哨戒不可の目印)。
 - `movement` は出撃距離ではなく**移設(rebase)時の航続距離**、`attackRange` は拠点から出撃
   できる**攻撃射程**として使われる(既存の `getAttackRange` をそのまま流用)。
 
@@ -37,7 +37,7 @@
 
 ## 出撃(攻撃)
 
-`cmdAirStrike`(`commands.js`)。拠点(baseTx, baseTz)から攻撃距離内にある敵ユニット/敵都市を
+`cmdAirStrike`(`commands.js`)。拠点(baseTx, baseTz)から攻撃距離内にある、戦争中の相手のユニット/都市を
 直接攻撃する(既存の `getAttackableTargets`/`getAttackableCityTargets` を拠点座標基準で
 そのまま再利用)。通常の戦闘解決は陸海軍と全く同じ計算式(`resolveCombat`/`resolveCityAttack`、
 §13)を使う。1ユニット1ターン1回まで(`actedThisTurn`)。
@@ -59,7 +59,7 @@
    支援偵察機(`airRole: "recon"`)は自身は哨戒できないが、同じ拠点に配置されているだけで
    迎撃ユニットの `interceptCombatStrength` に `RECON_INTERCEPT_SUPPORT_BONUS`(+10)を与える。
 
-戦略爆撃機は哨戒できない(`interceptCombatStrength` を持たない)。
+迎撃するのは、対空砲も哨戒中のユニットも、**出撃した国と戦争中の国のものだけ**。
 
 ## 哨戒の切り替え
 
@@ -69,7 +69,7 @@
 ## 略奪(戦略爆撃機のみ)
 
 `cmdAirPillage`。壊せる施設・建造物が無いマスは選べず、出撃もしない(迎撃を受けない)。HPが最大値の`PILLAGE_MIN_HP_RATIO`(50%)以上残っている場合のみ実行できる。
-攻撃距離内の敵国の領有マスを対象に:
+攻撃距離内にある、戦争中の相手の領有マスを対象に:
 
 - マスに施設(§9)があれば、その施設を破壊する(`tile.facility = null`)。
 - マスに完成済みの区域(§10、建設中は対象外)があり、帰属都市がその区域向けの区域専用建造物を
@@ -118,8 +118,8 @@
 **航空基地の空き枠(容量)を確認できる場所**は次の3箇所:
 - 「航空部隊一覧」を開くと、冒頭に自国の全都市ぶんの空き枠(`使用数/容量`)が一覧表示される。
 - ユニット生産メニュー(`openProductionCategoryMenu`)で、戦闘機/爆撃機/支援偵察機/支援防御機
-  のボタンにその都市の空き枠が併記される。空き枠が無い場合はボタン自体が「航空基地の空き枠が
-  ありません」という理由付きの非活性表示に変わる(`canStartProduction`のメッセージをそのまま表示)。
+  のボタンにその都市の空き枠が併記される。空き枠が無い場合はボタンが出ず、画面の本文に
+  「航空基地の空き枠がありません」という理由が出る(`canStartProduction`のメッセージをそのまま表示)。
 - 移設(Rebase)メニュー(`openAirRebaseMenu`)では、移設先候補となる自国都市ごとに空き枠を表示する。
 
 ## 既知の制約

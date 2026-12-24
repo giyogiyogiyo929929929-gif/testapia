@@ -2,11 +2,12 @@
 
 [← 文書の目次](README.md)
 
-自動テストで調べられるのは文書とコードのずれまで。ゲームの動きは実際に遊んで確かめる。
+自動で調べられるのは、文書とコードのずれ(`tools/check_docs.mjs`)と、Minecraftの代わりの模擬環境での
+計算やルール(`tools/run_tests.mjs`)まで。画面・表示・複数人での動きと、本物のMinecraftで動くかどうかは、実際に遊んで確かめる。
 
 ## 準備
 
-1. `node tools/check_docs.mjs` でエラーが出ないことを確認する。
+1. `node tools/check_docs.mjs` と `node tools/run_tests.mjs` でエラーが出ないことを確認する。
 2. 3つのパックと「ベータAPI」を有効にしたワールドを開く。すでに開いているなら `/reload` する。
    コマンドの定義や `testapia/manifest.json` を変えたとき、スクリプトのファイルを新しく足したときは、
    ワールドに入り直す(`/reload` だと、新しいファイルが `Import [...] not found` になることがある)。
