@@ -46,7 +46,7 @@
 | 15 | [外交](spec/15-diplomacy.md) | `diplomacy.js` | 照合済み(2026-12-24) |
 | 16 | [勝利条件と勝利ポイント](spec/16-victory.md) | `turns.js` | 照合済み(2026-12-24) |
 | 17 | [ミサイル](spec/17-missiles.md) | `turns.js` `commands.js` | 照合済み(2026-12-24) |
-| 18 | [UIメニュー構成](spec/18-ui.md) | `ui.js` `homeMenu.js` `cityView.js` `mapMonitor.js` `progressTree.js` | チェストUIの見た目・デバッグの編集画面の細部以外(2026-12-24) |
+| 18 | [UIメニュー構成](spec/18-ui.md) | `ui.js` `homeMenu.js` `cityView.js` `battleView.js` `mapMonitor.js` `progressTree.js` | チェストUIの見た目・デバッグの編集画面の細部以外(2026-12-24) |
 | 19 | [スラッシュコマンド](spec/19-commands.md) | `commands.js` | 照合済み(2026-12-24) |
 | 20 | [ファイル構成](spec/20-file-structure.md) | (全体) | 3Dモデルの説明以外(2026-12-24) |
 | 21 | [既知の制約・設計メモ](spec/21-known-constraints.md) | (全体) | ベータ機能の一覧以外(2026-12-24) |

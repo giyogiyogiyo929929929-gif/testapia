@@ -515,9 +515,10 @@ export function getAttackableCityTargets(fromTx, fromTz, playerId, unit, tiles, 
 /**
  * 24〜36のランダム基礎ダメージに、戦闘力の差による指数補正をかけて算出する。
  * 💡 小数点以下は切り捨てる。
+ * random は、予測(previewCombat など)が決まった出目で計算するときだけ渡す。
  */
-export function rollDamage(attackerStrength, defenderStrength) {
-    const base = DAMAGE_MIN + Math.random() * (DAMAGE_MAX - DAMAGE_MIN);
+export function rollDamage(attackerStrength, defenderStrength, random = Math.random) {
+    const base = DAMAGE_MIN + random() * (DAMAGE_MAX - DAMAGE_MIN);
     const diff = (attackerStrength ?? 0) - (defenderStrength ?? 0);
     return Math.floor(base * Math.exp(diff * DAMAGE_EXPONENT_SCALE));
 }
@@ -561,7 +562,7 @@ function getCounterStrength(defender, attacker, distance) {
  *   counterSkippedReason: "defenderDestroyed" | "outOfDefenderRange" | null
  * }}
  */
-export function resolveCombat(attacker, defender, distance = 1, flankingBonus = 0) {
+export function resolveCombat(attacker, defender, distance = 1, flankingBonus = 0, random = Math.random) {
     // 💡 クラス相性ボーナス(getClassMatchupBonus。例: 対騎兵は騎兵相手に+10)は、攻撃側/防御側の
     //    役割ではなく「そのユニット自身の戦闘力」に乗る。そのため、攻撃側は先制攻撃(offense)にも
     //    反撃を受ける際の抵抗力(defense)にも同じattackerBonusが、防御側は抵抗力(defense)にも
@@ -572,7 +573,7 @@ export function resolveCombat(attacker, defender, distance = 1, flankingBonus = 
     // 1. 先制攻撃(攻撃側 → 防御側)。
     //    攻撃側の攻撃力は先制攻撃のルールに従って選択し、防御側の抵抗力は常に近距離戦闘力を用いる。
     const firstStrikeStrength = getFirstStrikeStrength(attacker) + attackerBonus + flankingBonus;
-    const firstDamage = rollDamage(firstStrikeStrength, getEffectiveCombatStrength(defender) + defenderBonus);
+    const firstDamage = rollDamage(firstStrikeStrength, getEffectiveCombatStrength(defender) + defenderBonus, random);
     defender.hp = (defender.hp ?? 0) - firstDamage;
     const defenderDestroyed = defender.hp <= 0;
 
@@ -590,7 +591,7 @@ export function resolveCombat(attacker, defender, distance = 1, flankingBonus = 
         // 2. 反撃(防御側 → 攻撃側)。
         //    防御側は今受けたばかりのダメージによる戦闘力低下(HP10減少ごとに-1)が反撃にも反映される。
         const counterStrength = getCounterStrength(defender, attacker, distance) + defenderBonus;
-        counterDamage = rollDamage(counterStrength, getEffectiveCombatStrength(attacker) + attackerBonus);
+        counterDamage = rollDamage(counterStrength, getEffectiveCombatStrength(attacker) + attackerBonus, random);
         attacker.hp = (attacker.hp ?? 0) - counterDamage;
         attackerDestroyed = attacker.hp <= 0;
     }
@@ -677,9 +678,9 @@ export function getWallDamageMultiplier(unitClass) {
  *   counterSkippedReason: "cityDestroyed" | "notMelee" | null
  * }}
  */
-export function resolveCityAttack(attacker, city, cityCombatStrength, garrisonUnit) {
+export function resolveCityAttack(attacker, city, cityCombatStrength, garrisonUnit, random = Math.random) {
     const attackerStrength = getFirstStrikeStrength(attacker);
-    const rawDamage = rollDamage(attackerStrength, cityCombatStrength);
+    const rawDamage = rollDamage(attackerStrength, cityCombatStrength, random);
 
     const hasWall = !!city.wall;
     const multiplier = hasWall ? getWallDamageMultiplier(attacker?.unitClass) : 1;
@@ -713,12 +714,83 @@ export function resolveCityAttack(attacker, city, cityCombatStrength, garrisonUn
     } else if (!isMeleeUnitClass(attacker?.unitClass)) {
         counterSkippedReason = "notMelee";
     } else {
-        counterDamage = rollDamage(cityCombatStrength, getEffectiveCombatStrength(attacker));
+        counterDamage = rollDamage(cityCombatStrength, getEffectiveCombatStrength(attacker), random);
         attacker.hp = (attacker.hp ?? 0) - counterDamage;
         attackerDestroyed = attacker.hp <= 0;
     }
 
     return { damage, wallDamage, hpDamage, cityDestroyed, garrisonDestroyed, counterDamage, attackerDestroyed, counterSkippedReason };
+}
+
+// 【攻撃の予測】§18「戦闘の予測」。式を別に書くと本物とずれるので、本物の処理(resolveCombat /
+// resolveCityAttack)を写しに対して、決まった出目で動かして結果を集める。
+
+const PREVIEW_STEPS = 24; // 倒せる見込みを数えるときの、出目の刻み。先制と反撃の組み合わせで 24×24 通り
+const HIGHEST_ROLL = 1 - 1e-9;
+
+/** 端の出目で必ず起きる・起きないと分かるときだけ1か0にし、あとは1〜99%に収める。 */
+function toChance(count, always, never) {
+    if (always) return 1;
+    if (never) return 0;
+    return Math.min(0.99, Math.max(0.01, count / PREVIEW_STEPS ** 2));
+}
+
+/** resolve(random) は、写しを攻撃した結果 { targetHp, attackerHp, wallHp } を返す関数。 */
+function collectPreview(resolve) {
+    const run = (first, counter) => {
+        const rolls = [first, counter];
+        return resolve(() => rolls.shift());
+    };
+    const weak = run(0, 0);
+    const strong = run(HIGHEST_ROLL, 0);
+    const worst = run(0, HIGHEST_ROLL); // 与えるダメージが最低で、反撃が最高
+    let kills = 0;
+    let deaths = 0;
+    for (let i = 0; i < PREVIEW_STEPS; i++) {
+        for (let k = 0; k < PREVIEW_STEPS; k++) {
+            const result = run((i + 0.5) / PREVIEW_STEPS, (k + 0.5) / PREVIEW_STEPS);
+            if (result.targetHp <= 0) kills++;
+            if (result.attackerHp <= 0) deaths++;
+        }
+    }
+    const range = (low, high) => [Math.max(0, low), Math.max(0, high)];
+    return {
+        targetHp: range(strong.targetHp, weak.targetHp),
+        wallHp: range(strong.wallHp ?? 0, weak.wallHp ?? 0),
+        attackerHp: range(worst.attackerHp, strong.attackerHp),
+        killChance: toChance(kills, weak.targetHp <= 0, strong.targetHp > 0),
+        deathChance: toChance(deaths, strong.attackerHp <= 0, worst.attackerHp > 0),
+        counterSkippedReason: weak.counterSkippedReason,
+    };
+}
+
+/**
+ * ユニットを攻撃したらどうなるか。何も書き換えない。引数は resolveCombat と同じ。
+ * HPは [最低, 最高] の幅、killChance / deathChance は 0〜1(1と0は、必ず起きる・起きないとき)。
+ */
+export function previewCombat(attacker, defender, distance = 1, flankingBonus = 0) {
+    const preview = collectPreview((random) => {
+        const [a, d] = [{ ...attacker }, { ...defender }];
+        const { counterSkippedReason } = resolveCombat(a, d, distance, flankingBonus, random);
+        return { targetHp: d.hp, attackerHp: a.hp ?? 0, counterSkippedReason };
+    });
+    const classBonus = getClassMatchupBonus(attacker, defender);
+    const targetClassBonus = getClassMatchupBonus(defender, attacker);
+    return {
+        ...preview, classBonus, targetClassBonus, flankingBonus,
+        attackerStrength: getFirstStrikeStrength(attacker) + classBonus + flankingBonus,
+        targetStrength: getEffectiveCombatStrength(defender) + targetClassBonus,
+    };
+}
+
+/** 都市を攻撃したらどうなるか。何も書き換えない。引数は resolveCityAttack と同じ、返す物は previewCombat と同じ形。 */
+export function previewCityAttack(attacker, city, cityCombatStrength, garrisonUnit) {
+    const preview = collectPreview((random) => {
+        const [a, c, g] = [{ ...attacker }, { ...city }, garrisonUnit ? { ...garrisonUnit } : garrisonUnit];
+        const { counterSkippedReason } = resolveCityAttack(a, c, cityCombatStrength, g, random);
+        return { targetHp: c.hp, wallHp: c.wallHp, attackerHp: a.hp ?? 0, counterSkippedReason };
+    });
+    return { ...preview, classBonus: 0, targetClassBonus: 0, flankingBonus: 0, attackerStrength: getFirstStrikeStrength(attacker), targetStrength: cityCombatStrength };
 }
 
 /**

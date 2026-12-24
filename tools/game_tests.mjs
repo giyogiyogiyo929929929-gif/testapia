@@ -2065,6 +2065,132 @@ const tests = {
         assert.ok(!last.includes(CLAIM), "not on another civ's turn");
     },
 };
+// ---- 戦闘の予測
+Object.assign(tests, {
+    async "Z1 combat forecast: every real result falls inside the predicted range"() {
+        const K = await g.L("combat.js");
+        const view = await g.L("battleView.js");
+        const a = mk("a");
+        const b = mk("b");
+        start([a, b]);
+        settle(a, 1, 1);
+        settle(b, 6, 5);
+        D.declareWar(a, b);
+        const unit = (id, owner, hp) => Object.assign(P.PRODUCTION_DEFS[id].createUnit(owner, owner.toUpperCase()), { hp });
+        const random = Math.random;
+        let checked = 0;
+        for (const mine of ["warrior", "archer", "spearman", "horseman", "catapult"]) for (const foe of ["warrior", "archer", "horseman", "city", "walled", "garrison"]) for (const [myHp, foeHp] of [[100, 100], [20, 100], [100, 15]]) {
+            const isCity = ["city", "walled", "garrison"].includes(foe);
+            const target = isCity ? [6, 5] : [5, 6];
+            const from = K.getAttackRange(unit(mine, "a", 100)) > 1 ? [4, 4] : [5, 5];
+            const place = () => {
+                const all = state.getTiles();
+                for (const key in all) all[key].combatUnit = null;
+                all[from.join()].combatUnit = unit(mine, "a", myHp);
+                all["4,6"].combatUnit = unit("warrior", "a", 100); // 包囲ボーナス
+                Object.assign(all["6,5"].city, { hp: foeHp * 2, wall: foe === "walled", wallHp: 5 });
+                if (foe === "garrison") all["6,5"].combatUnit = unit("archer", "b", 50);
+                if (!isCity) all[target.join()].combatUnit = unit(foe, "b", foeHp);
+                state.setTiles(all);
+            };
+            place();
+            const before = JSON.stringify(state.getTiles());
+            const forecast = view.getBattleTargets(a, tl(...from).combatUnit, ...from, state.getTiles(), state.getMapConfig()).find((t) => t.key === target.join()).preview;
+            assert.equal(JSON.stringify(state.getTiles()), before, "the forecast changes nothing");
+            const seen = { target: [], attacker: [], wall: [] };
+            let kills = 0;
+            let deaths = 0;
+            const rolls = [0, 0.13, 0.37, 0.5, 0.71, 0.94, 1 - 1e-9];
+            for (const first of rolls) for (const counter of rolls) {
+                place();
+                const queue = [first, counter];
+                Math.random = () => queue.shift() ?? 0.5;
+                const mineNow = tl(...from).combatUnit;
+                const foeNow = isCity ? tl(...target).city : tl(...target).combatUnit;
+                const done = isCity ? C.cmdAttackCity(a, ...from, ...target) : C.cmdAttackCombatUnit(a, ...from, ...target);
+                Math.random = random;
+                assert.ok(done.ok);
+                seen.target.push(Math.max(0, foeNow.hp));
+                seen.attacker.push(Math.max(0, mineNow.hp));
+                if (foe === "walled") seen.wall.push(foeNow.wallHp);
+                if (foeNow.hp <= 0) kills++;
+                if (mineNow.hp <= 0) deaths++;
+            }
+            const label = `${mine}(${myHp}) -> ${foe}(${foeHp})`;
+            const ends = (list) => [Math.min(...list), Math.max(...list)];
+            assert.deepEqual(forecast.targetHp, ends(seen.target), `${label}: target`);
+            assert.deepEqual(forecast.attackerHp, ends(seen.attacker), `${label}: attacker`);
+            if (foe === "walled") assert.deepEqual(forecast.wallHp, ends(seen.wall), `${label}: wall`);
+            for (const [chance, count] of [[forecast.killChance, kills], [forecast.deathChance, deaths]]) {
+                assert.equal(chance === 1, count === rolls.length ** 2, `${label}: certain`);
+                assert.equal(chance === 0, count === 0, `${label}: impossible`);
+            }
+            checked++;
+        }
+        assert.equal(checked, 90);
+    },
+    async "Z2 combat forecast: opens from the menu, attacks the chosen enemy, shows the result"() {
+        const { ActionFormData } = await import("@minecraft/server-ui");
+        const proto = Object.getPrototypeOf(ActionFormData.prototype);
+        const raw = (v) => (typeof v === "string" ? v : (v?.rawtext ?? []).map((x) => x.text).join("")).replace(/\u0001([^\u0002]*)\u0002[^\u0003]*\u0003/g, "$1").replace(/§./g, "");
+        let labels = [];
+        let plan = [];
+        let last = [];
+        let body = "";
+        proto.title = function () { return this; };
+        proto.body = function (text) { body = raw(text); return this; };
+        proto.button = function (text) { labels.push(raw(text)); return this; };
+        proto.show = () => {
+            last = labels;
+            labels = [];
+            const want = plan.shift();
+            const selection = typeof want === "string" ? last.findIndex((x) => x.split("\n")[0] === want) : want;
+            if (want !== undefined) assert.ok(selection >= 0, `${want} is on the screen`);
+            return Promise.resolve(want === undefined ? { canceled: true } : { canceled: false, selection });
+        };
+        const a = mk("a");
+        const b = mk("b");
+        start([a, b]);
+        settle(a, 1, 1);
+        settle(b, 10, 10);
+        const put = (id, owner, x, z, hp) => (tl(x, z).combatUnit = Object.assign(P.PRODUCTION_DEFS[id].createUnit(owner, owner.toUpperCase()), { hp }));
+        put("archer", "a", 5, 5, 100);
+        put("warrior", "b", 5, 6, 100);
+        put("warrior", "b", 7, 5, 5);
+        save();
+        at(a, 5, 5);
+        const open = async (...steps) => {
+            plan = steps;
+            await g.ui.openMainMenu(a);
+        };
+        await open("攻撃");
+        assert.ok(!last.includes("攻撃する"), "not at war");
+        D.declareWar(a, b);
+        await open("攻撃");
+        assert.match(body, /確実に倒せる/, "the sure kill comes first");
+        assert.match(body, /反撃なし/);
+        // 地図の左上は (2,2)。マス(5,6)は 4×7+3 番。
+        await open("攻撃", 4 * 7 + 3);
+        assert.match(body, /倒せない/);
+        assert.equal(tl(5, 6).combatUnit.hp, 100, "nothing happens until the attack button");
+        // 半角の % はMinecraftの画面で消えるので、見込みは全角で出す。
+        let chances = 0;
+        for (let hp = 5; hp <= 60; hp += 5) {
+            tl(5, 6).combatUnit.hp = hp;
+            await open("攻撃", 4 * 7 + 3);
+            assert.ok(!body.includes("%"), body);
+            if (/見込み 約\d+％/.test(body)) chances++;
+        }
+        assert.ok(chances > 0, "a partial chance is shown with a sign");
+        tl(5, 6).combatUnit.hp = 100;
+        await open("攻撃", 4 * 7 + 3, "次の相手", "攻撃する");
+        assert.equal(tl(7, 5).combatUnit, null);
+        assert.equal(tl(5, 6).combatUnit.hp, 100);
+        assert.match(body, /敵を倒しました/);
+        assert.ok(!last.includes("攻撃する"), "one attack per turn");
+    },
+});
+
 // ---- 1件だけ動かす。名前を渡さなければ、テストの名前の一覧を出す。
 if (!name) {
     console.log(JSON.stringify(Object.keys(tests)));

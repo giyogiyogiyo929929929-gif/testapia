@@ -28,6 +28,7 @@ import { refreshUnitLabelAt } from "./unitLabels.js";
 import { openMapMonitorMenu, describeMonitorTile } from "./mapMonitor.js";
 import { MonitorFormData, MONITOR_COLS, MONITOR_ROWS } from "./monitorForm.js";
 import { openProgressTreeMenu } from "./progressTree.js";
+import { openBattleView } from "./battleView.js";
 import { openCityView } from "./cityView.js";
 import { getMenuStyle, setMenuStyle, showHomeMenu, showProductionPicker, showUnitsPicker, showDiplomacyPicker, showCivPicker, showListPicker, standInAt, HOME_MENU_STYLE, PICK_CIV_PREFIX, PICK_REQUEST_PREFIX, PRODUCE_AT_PREFIX, PICK_UNIT_PREFIX } from "./homeMenu.js";
 import { tr, sendLocalized, broadcastLocalized, getPlayerLang, setPlayerLang, LANG_EN, LANG_JA } from "./i18n.js";
@@ -3046,6 +3047,11 @@ async function openCombatUnitMoveMenuMonitor(player, fromTx, fromTz) {
  * プレイヤー個人の設定(UNIT_ACTION_UI_STYLE_KEY)で文字リスト版/モニター版を振り分ける窓口。
  */
 async function openCombatUnitAttackMenu(player, fromTx, fromTz) {
+    // 💡 新しいメニュー(§18)では、結果を見てから攻撃できる専用の画面にする。
+    if (getMenuStyle(getRealPlayer(player)) === HOME_MENU_STYLE) {
+        if (await openBattleView(player, getMapConfig(), fromTx, fromTz) === "homeback") await openMainMenu(player);
+        return;
+    }
     await dispatchByUnitActionStyle(player, fromTx, fromTz, openCombatUnitAttackMenuList, openCombatUnitAttackMenuMonitor);
 }
 

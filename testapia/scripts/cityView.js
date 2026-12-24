@@ -189,12 +189,12 @@ function getTileYields(key, tiles, population) {
     return totals;
 }
 
-function terrainTexture(tile, playerId, tx, tz) {
+export function terrainTexture(tile, playerId, tx, tz) {
     if (tile.city) return `${ART}${tile.ownerId === playerId ? "city" : "city_other"}`;
     return `${ART}${TERRAIN_TYPES[tile.type] ? tile.type : "grassland"}_${(tx + tz) % 2}`;
 }
 
-function contentTexture(tile) {
+export function contentTexture(tile) {
     if (tile.city) return undefined;
     const built = tile.facility ?? tile.district;
     if (built) return LIST_ICONS[built.id];
@@ -203,12 +203,12 @@ function contentTexture(tile) {
 }
 
 /** 行の数が収まる所までつなげる。1行でも、幅を超えれば折り返した行数で数える。 */
-function fitLines(lines, lang) {
+export function fitLines(lines, lang, maxLines = INFO_LINES) {
     const shown = [];
     let used = 0;
     for (const line of lines.map((l) => localize(l, lang)).filter(Boolean)) {
         used += Math.max(1, Math.ceil(textWidth(line) / INFO_WIDTH));
-        if (used > INFO_LINES) break;
+        if (used > maxLines) break;
         shown.push(line);
     }
     return shown.join("\n");

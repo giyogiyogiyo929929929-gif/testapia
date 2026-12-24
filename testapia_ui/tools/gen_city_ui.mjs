@@ -3,70 +3,35 @@
 // 7×7マスを3枚重ねるので、手で書くとボタンの番号がずれやすい。番号は scripts/cityView.js の SLOTS とそろえること。
 //   0〜48    マスの地形と数字(押せる)   49〜97   資源・施設・区域のアイコン   98〜146  光る枠・暗くする幕
 //   147〜158 置く物(4列×3行、押せる)    159〜170 選んでいる物の枠             171 ここに置く  172 次の都市  173 戻る
-import fs from "node:fs";
-import { fileURLToPath } from "node:url";
+import { CELL, flat, mapRows, RIGHT, row, small, TOP, windowBase, windowPanel, writeUi } from "./map_ui_parts.mjs";
 
-const MAP = 7;
-const CELL = 24;
 const TOOL_COLS = 4;
 const TOOL_ROWS = 3;
 const TOOL = [38, 28];
 const TOOL_GAP = 2;
-const LEFT = 8;
-const TOP = 30;
-const RIGHT = 184;
 const SLOT = { base: 0, content: 49, frame: 98, tool: 147, toolFrame: 159, place: 171, next: 172, back: 173 };
 
-const ns = (name) => `city_ui.${name}`;
-const at = (x, y) => ({ anchor_from: "top_left", anchor_to: "top_left", offset: [x, y] });
-const flat = (color, extra = {}) => ({ type: "image", texture: "textures/ui/white_background", keep_ratio: false, fill: true, color, ...extra });
-const global = (name) => [{ binding_name: name, binding_type: "global" }];
-
-/** 横に並べたボタン。first から順に番号を振る。 */
-function row(name, template, first, count, [w, h], gap, [x, y], layer) {
-    const controls = [];
-    for (let i = 0; i < count; i++) {
-        if (i > 0 && gap > 0) controls.push({ [`gap${i}`]: { type: "panel", size: [gap, h] } });
-        controls.push({ [`b${first + i}@${ns(template)}`]: { collection_index: first + i } });
-    }
-    return { [name]: { type: "stack_panel", orientation: "horizontal", collection_name: "form_buttons", size: [w * count + gap * (count - 1), h], layer, ...at(x, y), controls } };
-}
-
-const controls = [
-    { edge: flat([0.36, 0.42, 0.52], { size: ["100% + 2px", "100% + 2px"], layer: 0 }) },
-    { back: flat([0.09, 0.1, 0.13], { size: ["100%", "100%"], layer: 1 }) },
-    { "close_button@common.close_button": { $close_button_offset: [2, -2] } },
-    { title: { type: "label", text: "#title_text", color: [1, 1, 1], layer: 3, size: [322, "default"], ...at(LEFT, 6), bindings: global("#title_text") } },
-    { info: { type: "label", text: "#form_text", color: [1, 1, 1], layer: 3, size: [160, "default"], ...at(RIGHT, TOP + TOOL_ROWS * (TOOL[1] + TOOL_GAP) + 2), bindings: global("#form_text") } },
-];
-for (const [name, template, first, layer] of [["map", "tile", SLOT.base, 2], ["content", "tile_content", SLOT.content, 10], ["frame", "tile_frame", SLOT.frame, 16]]) {
-    for (let r = 0; r < MAP; r++) controls.push(row(`${name}${r}`, template, first + r * MAP, MAP, [CELL, CELL], 0, [LEFT, TOP + r * CELL], layer));
-}
+const controls = [...windowBase(TOP + TOOL_ROWS * (TOOL[1] + TOOL_GAP) + 2), ...mapRows(SLOT)];
 for (let r = 0; r < TOOL_ROWS; r++) {
     const y = TOP + r * (TOOL[1] + TOOL_GAP);
-    controls.push(row(`tools${r}`, "tool", SLOT.tool + r * TOOL_COLS, TOOL_COLS, TOOL, TOOL_GAP, [RIGHT, y], 2));
-    controls.push(row(`tool_frames${r}`, "tool_frame", SLOT.toolFrame + r * TOOL_COLS, TOOL_COLS, TOOL, TOOL_GAP, [RIGHT, y], 4));
+    controls.push(row(`tools${r}`, "city_ui.tool", SLOT.tool + r * TOOL_COLS, TOOL_COLS, TOOL, TOOL_GAP, [RIGHT, y], 2));
+    controls.push(row(`tool_frames${r}`, "city_ui.tool_frame", SLOT.toolFrame + r * TOOL_COLS, TOOL_COLS, TOOL, TOOL_GAP, [RIGHT, y], 4));
 }
-controls.push(row("place", "place_button", SLOT.place, 1, [74, 18], 0, [RIGHT, 180], 2));
-controls.push(row("next", "next_button", SLOT.next, 1, [46, 18], 0, [RIGHT + 76, 180], 2));
-controls.push(row("leave", "back_button", SLOT.back, 1, [34, 18], 0, [RIGHT + 124, 180], 2));
+controls.push(row("place", "city_ui.place_button", SLOT.place, 1, [74, 18], 0, [RIGHT, 180], 2));
+controls.push(row("next", "city_ui.next_button", SLOT.next, 1, [46, 18], 0, [RIGHT + 76, 180], 2));
+controls.push(row("leave", "city_ui.back_button", SLOT.back, 1, [34, 18], 0, [RIGHT + 124, 180], 2));
 
 const slotBindings = [
     { binding_name: "#null", binding_type: "collection", binding_condition: "none", binding_collection_name: "form_buttons" },
     { binding_name: "#null", binding_type: "collection_details", binding_collection_name: "form_buttons" },
 ];
 const HAS_NUMBER = "((not (#form_button_text = '')) and (not (#form_button_text = '§r')))";
-const small = (size) => ({
-    $btn_size: size, $btn_color: [0.15, 0.18, 0.23], $btn_hover: [0.3, 0.36, 0.47],
-    $icon_size: [0, 0], $icon_anchor: "left_middle", $icon_offset: [0, 0],
-    $label_size: ["100%", "default"], $label_anchor: "center", $label_offset: [0, 0], $label_align: "center",
-});
 const overlay = (size, offset = [0, 0]) => ({ $icon_size: size, $icon_anchor: "top_right", $icon_offset: offset });
 const glow = (alpha) => flat([1, 1, 1], { size: ["100%", "100%"], alpha, layer: 0 });
 
 const doc = {
     namespace: "city_ui",
-    city_panel: { type: "panel", size: ["100%", "100%"], controls: [{ [`window@${ns("window")}`]: {} }] },
+    city_panel: windowPanel("city_ui"),
     window: { type: "panel", size: [352, 208], controls },
     tile: {
         type: "panel",
@@ -95,7 +60,4 @@ const doc = {
     [`back_button@home_ui.button_base`]: small([34, 18]),
 };
 
-const OUT = fileURLToPath(new URL("../ui/city_server_form.json", import.meta.url));
-const head = "// 都市の地図の画面(仕様書 docs/spec/18-ui.md の「都市の地図」)。tools/gen_city_ui.mjs が書き出すので、手で直さないこと。\n";
-fs.writeFileSync(OUT, `${head}${JSON.stringify(doc, null, 4)}\n`);
-console.log(`書き出した: ${OUT}`);
+writeUi("city_server_form.json", "都市の地図の画面(仕様書 docs/spec/18-ui.md の「都市の地図」)。tools/gen_city_ui.mjs が書き出すので、手で直さないこと。", doc);

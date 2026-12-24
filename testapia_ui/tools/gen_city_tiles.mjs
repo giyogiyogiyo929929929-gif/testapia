@@ -1,7 +1,8 @@
-// 都市の地図(ui/city_server_form.json、scripts/cityView.js)で使うマスの絵を作る。
+// 都市の地図(scripts/cityView.js)と戦闘の予測(scripts/battleView.js)で使う絵を作る。
 // 使い方: node testapia_ui/tools/gen_city_tiles.mjs → textures/ui/city/ に書き出す。絵を直すときは、PNGではなくここを直す。
 //   <地形>_0 / _1 地形(2種類を交互に並べて、同じ絵の繰り返しに見えないようにする)
 //   city / city_other 都市      f_* 重ねる枠と印(透明の部分がある)
+//   textures/ui/battle/ bar_* 戦闘の予測のHPの棒。5%きざみで、番号は長さ(1〜20)
 //   f_tool 選んだ施設・区域のボタンの枠。ボタンと同じ縦横の比にする(正方形の絵だと、上下が切れて出る)
 import fs from "node:fs";
 import zlib from "node:zlib";
@@ -154,6 +155,10 @@ const FRAMES = {
         for (const [x, y] of [[0, 0], [N - 7, 0], [0, N - 2], [N - 7, N - 2]]) s.rect(x, y, 7, 2, [255, 190, 50]);
         for (const [x, y] of [[0, 0], [N - 2, 0], [0, N - 7], [N - 2, N - 7]]) s.rect(x, y, 2, 7, [255, 190, 50]);
     },
+    // 戦闘の予測用: 攻撃できる敵、攻撃する自分のユニット、そのほかの味方
+    f_enemy(s) { s.rect(0, 0, N, N, [255, 60, 50, 60]); box(s, 1, [255, 90, 80]); box(s, 1, [255, 60, 50, 120], 1); },
+    f_self(s) { s.rect(0, 0, N, N, [80, 170, 255, 60]); box(s, 2, [110, 190, 255]); },
+    f_ally(s) { box(s, 1, [90, 160, 230, 190]); },
     f_work(s) {
         s.rect(0, 0, 7, 8, [10, 14, 20, 190]);
         s.rect(2, 1, 3, 2, [255, 226, 180]);
@@ -178,4 +183,13 @@ const toolFrame = Array.from({ length: TW * TH }, (_, i) => {
     return Math.min(x, y, TW - 1 - x, TH - 1 - y) < 2 ? [255, 255, 255, 255] : [255, 255, 255, 40];
 });
 fs.writeFileSync(`${OUT}f_tool.png`, png(toolFrame, TW, TH));
+const BATTLE = fileURLToPath(new URL("../textures/ui/battle/", import.meta.url));
+fs.mkdirSync(BATTLE, { recursive: true });
+const [BAR_W, BAR_H, BAR_STEPS] = [80, 3, 20]; // 縦横の比は gen_battle_ui.mjs の BAR とそろえる
+const bar = (color, step) => png(Array.from({ length: BAR_W * BAR_H }, (_, i) => (i % BAR_W < (BAR_W / BAR_STEPS) * step ? [...color, 255] : [0, 0, 0, 0])), BAR_W, BAR_H);
+fs.writeFileSync(`${BATTLE}bar_back.png`, bar([48, 52, 62], BAR_STEPS));
+for (const [name, color] of Object.entries({ keep: [80, 200, 90], maybe: [240, 200, 60], lose: [200, 60, 50] })) {
+    for (let step = 1; step <= BAR_STEPS; step++) fs.writeFileSync(`${BATTLE}bar_${name}_${step}.png`, bar(color, step));
+}
+
 console.log(`${fs.readdirSync(OUT).length}枚を書き出した: ${OUT}`);

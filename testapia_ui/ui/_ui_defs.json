@@ -5,6 +5,7 @@
 		"ui/monitor_server_form.json",
 		"ui/tree_server_form.json",
 		"ui/home_server_form.json",
-		"ui/city_server_form.json"
+		"ui/city_server_form.json",
+		"ui/battle_server_form.json"
 	]
 }

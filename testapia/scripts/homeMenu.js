@@ -159,7 +159,7 @@ export const LIST_ICONS = {
     move: "textures/items/iron_boots", attack: "textures/items/iron_sword", strike: "textures/items/iron_sword", pillage: "textures/items/blaze_powder",
     patrol: "textures/items/compass_item", rebase: "textures/items/feather", found: "textures/items/nether_star", rename: "textures/items/name_tag",
 };
-const UNIT_CLASS_ICONS = {
+export const UNIT_CLASS_ICONS = {
     melee: "textures/items/iron_sword", ranged: "textures/items/bow_standby", cavalry: "textures/items/saddle", antiCavalry: "textures/items/trident",
     siege: "textures/blocks/tnt_side", naval: "textures/items/boat_oak", air: "textures/items/feather",
 };

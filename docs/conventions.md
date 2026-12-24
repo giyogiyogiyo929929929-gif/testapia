@@ -6,7 +6,7 @@ Rules for writing code and editing the packs.
 
 ## UI/text conventions
 
-Minecraft Bedrock's default font cannot render most Unicode emoji (they show as blank tofu boxes). **Never use emoji in player-visible strings** — chat messages (`reply`/`world.sendMessage`), action-bar text, or `ActionFormData`/`ModalFormData` titles/bodies/buttons. Use bracket tags instead, matching the existing convention (`[Worker]`, `[Food]`, `[Prod]`, `[Missile]`, `[Faith]`, `[Combat]`, `[District]`, ...) — `§`-prefixed Minecraft color codes are not emoji and are fine to use freely. Emoji in source comments (e.g. the `💡` note-marker convention) are developer-only and never reach the player, so they're unaffected by this rule.
+Minecraft Bedrock's default font cannot render most Unicode emoji (they show as blank tofu boxes). **Never use emoji in player-visible strings** — chat messages (`reply`/`world.sendMessage`), action-bar text, or `ActionFormData`/`ModalFormData` titles/bodies/buttons. Use bracket tags instead, matching the existing convention (`[Worker]`, `[Food]`, `[Prod]`, `[Missile]`, `[Faith]`, `[Combat]`, `[District]`, ...) — `§`-prefixed Minecraft color codes are not emoji and are fine to use freely. The half-width `%` disappeared from the combat forecast screen's body text in-game (`約66%` showed as `約66`), so custom screens use the full-width `％`. Emoji in source comments (e.g. the `💡` note-marker convention) are developer-only and never reach the player, so they're unaffected by this rule.
 
 ## Localization (Japanese/English)
 
