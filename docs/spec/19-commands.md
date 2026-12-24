@@ -61,7 +61,7 @@
 /civ:launch <x> <z>         指定マスへミサイルを発射
 /civ:info                   現在の情報を表示
 /civ:menu                   メニューを開く
-/civ:help                   コマンド一覧を表示
+/civ:help                   コマンド一覧を表示(生産物や施設などのIDは、定義から自動で並べる)
 /civ:addciv [名前]          ソロテスト用の国家を追加(OPのみ)
 /civ:addbot [名前]          Botを追加し、ゲーム開始前であれば即座に参加させる(OPのみ)
 /civ:switchciv [番号]       操作中の国家を切り替える

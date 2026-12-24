@@ -1732,6 +1732,116 @@ const tests = {
             civs.removeAllBots?.();
         }
     },
+    async "W1 everyone leaves, then a later player returns: the game resumes with income"() {
+        await g.L("main.js");
+        start([a, b]);
+        settle(a, 2, 2);
+        settle(b, 9, 9);
+        const before = state.getTurnState();
+        before.currentIndex = 0;
+        before.turnNumber = 5;
+        state.setTurnState(before);
+        online();
+        for (const f of E.subs["after.playerLeave"] ?? []) f({ playerId: "aa", playerName: "AA" });
+        flush();
+        assert.equal(state.getTurnState().waitingForPlayers, true);
+        assert.equal(state.getTurnState().turnNumber, 5, "waiting does not advance the turn number");
+        const spawn = (p) => {
+            for (const f of E.subs["after.playerSpawn"] ?? []) f({ initialSpawn: true, player: p });
+            flush();
+        };
+        online(c);
+        spawn(c);
+        assert.equal(state.getTurnState().waitingForPlayers, true, "a non-participant does not resume it");
+        const goldBefore = b.getDynamicProperty("strategic_gold") ?? 0;
+        // 退出で手番はBBに移って待っている。先に戻ったのは手番でないAA
+        assert.equal(state.getTurnState().playerOrder[state.getTurnState().currentIndex], b.id);
+        const aGold = a.getDynamicProperty("strategic_gold") ?? 0;
+        online(a);
+        spawn(a);
+        const now = state.getTurnState();
+        assert.equal(now.playerOrder[now.currentIndex], a.id);
+        assert.equal(now.turnNumber, 6);
+        assert.ok(!now.waitingForPlayers);
+        assert.ok((a.getDynamicProperty("strategic_gold") ?? 0) > aGold, "turn-start income arrives");
+        assert.equal(b.getDynamicProperty("strategic_gold") ?? 0, goldBefore);
+        // もう一度入り直しても、収入は二重に入らない
+        const once = a.getDynamicProperty("strategic_gold");
+        spawn(a);
+        assert.equal(a.getDynamicProperty("strategic_gold"), once);
+        assert.ok(T.endTurn(a).ok);
+    },
+    async "W2 the civ that was waiting returns: same turn, income once"() {
+        await g.L("main.js");
+        start([a, b]);
+        settle(a, 2, 2);
+        settle(b, 9, 9);
+        online();
+        for (const f of E.subs["after.playerLeave"] ?? []) f({ playerId: "aa", playerName: "AA" });
+        flush();
+        const turn = state.getTurnState();
+        assert.equal(turn.playerOrder[turn.currentIndex], b.id);
+        const gold = b.getDynamicProperty("strategic_gold") ?? 0;
+        online(b);
+        assert.ok(B.resumeWaitingTurnAuto().ok);
+        assert.equal(state.getTurnState().playerOrder[state.getTurnState().currentIndex], b.id);
+        assert.ok((b.getDynamicProperty("strategic_gold") ?? 0) > gold);
+        assert.equal(B.resumeWaitingTurnAuto().ok, false);
+    },
+    async "W3 move list shows population only for cities whose details are visible"() {
+        const { ActionFormData } = await import("@minecraft/server-ui");
+        start([a, b]);
+        settle(a, 2, 2);
+        settle(b, 6, 6);
+        assert.ok(D.declareWar(a, b).ok);
+        const t = state.getTiles();
+        t["6,6"].city.hp = 0;
+        t["6,6"].combatUnit = null;
+        t["5,6"].combatUnit = unit(a, { movement: 5, movementRemaining: 5 });
+        state.setTiles(t);
+        const turn = state.getTurnState();
+        turn.currentIndex = 0;
+        state.setTurnState(turn);
+        at(a, 5, 6);
+        // 「ユニットの移動」を押し、次に開いた移動先の一覧を全ページ読む
+        const seen = [];
+        let labels = [];
+        const proto = Object.getPrototypeOf(ActionFormData.prototype);
+        proto.button = function (text) {
+            labels.push(JSON.stringify(text));
+            return this;
+        };
+        proto.show = function () {
+            const mine = labels;
+            labels = [];
+            seen.push(...mine);
+            const want = mine.findIndex((x) => x.includes("ユニットの移動") && !x.includes("宗教"));
+            const next = mine.findIndex((x) => x.includes("次のページ"));
+            const pick = want >= 0 ? want : next;
+            return Promise.resolve(pick >= 0 ? { canceled: false, selection: pick } : { canceled: true });
+        };
+        await g.ui.openMainMenu(a);
+        const own = seen.filter((x) => x.includes("(2, 2)") && x.includes("都市"));
+        const enemy = seen.filter((x) => x.includes("(6, 6)") && x.includes("都市"));
+        assert.ok(enemy.length > 0, "the enemy city is listed");
+        assert.ok(enemy.every((x) => !x.includes("人口")), "enemy population is hidden");
+        assert.ok(own.some((x) => x.includes("人口")), "own population is shown");
+    },
+    async "W4 names of district buildings under construction, and IDs in the help"() {
+        const dis = await g.L("districts.js");
+        assert.equal(dis.getDistrictConstructionDef({ kind: "building", id: "shrine" }), dis.getDistrictBuildingDef("shrine"));
+        assert.equal(dis.getDistrictConstructionDef({ kind: "district", id: "campus" }), dis.getDistrictDef("campus"));
+        for (const id of dis.getDistrictIds()) assert.equal(dis.getDistrictBuildingDef(id), null, "IDs do not overlap");
+        start([a, b]);
+        C.registerScriptCommands();
+        a.sent.length = 0;
+        for (const f of E.subs["sysafter.scriptEventReceive"] ?? []) f({ id: "civ:cmd", message: "help", sourceEntity: a });
+        flush();
+        const text = JSON.stringify(a.sent);
+        const ids = [...P.getProductionIds(), ...F.getFacilityIds(), ...dis.getDistrictIds(), ...dis.getDistrictBuildingIds()];
+        for (const id of [...ids, "/civ:research", "/civ:civic", "/civ:help"]) assert.ok(text.includes(id), id);
+        assert.ok(!text.includes("${"));
+    },
 };
 // ---- 1件だけ動かす。名前を渡さなければ、テストの名前の一覧を出す。
 if (!name) {

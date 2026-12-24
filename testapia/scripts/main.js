@@ -7,9 +7,9 @@ import { openMainMenu } from "./ui.js";
 import { getTurnState, getTiles, getMapConfig, getStateVersion, broadcast } from "./state.js";
 import { worldToTile, TERRAIN_TYPES, RESOURCE_TYPES } from "./mapGen.js";
 import { getCityCurrentYields, getCityGoldBreakdown, formatGoldBreakdownText } from "./turns.js";
-import { forceEndTurnAuto } from "./bots.js";
+import { forceEndTurnAuto, resumeWaitingTurnAuto } from "./bots.js";
 import { PRODUCTION_DEFS, getWorkerCount } from "./production.js";
-import { getDistrictDef } from "./districts.js";
+import { getDistrictConstructionDef } from "./districts.js";
 import { getEffectiveCombatStrength, getEffectiveRangedStrength, isRangedUnit, getUnitClassLabel, getUnitDomainLabel, CITY_MAX_HP, WALL_MAX_HP } from "./combat.js";
 import { getActingPlayer, getActiveCivId, resolveCivName, getCivStorageHandle, getVirtualCivById } from "./civs.js";
 import { hasDiplomaticAgreement } from "./diplomacy.js";
@@ -147,6 +147,11 @@ world.afterEvents.playerSpawn.subscribe((eventData) => {
         } catch (e) {
             // インベントリ操作に失敗しても致命的ではないため無視する
         }
+    });
+
+    // 💡 参加者が全員オフラインで待機していた試合を、参加者が戻った時点で再開する(§4)。
+    system.run(() => {
+        if (resumeWaitingTurnAuto().ok) clearCityYieldCache();
     });
 });
 
@@ -304,9 +309,10 @@ system.runInterval(() => {
                     const faithStorageText = (c.faithStorage ?? 0) > 0 ? tr(` §7| §d[Faith]信仰力${c.faithStorage}`, ` §7| §d[Faith]Faith ${c.faithStorage}`) : "";
                     let districtProductionText = "";
                     if (c.districtConstruction) {
-                        const districtDef = getDistrictDef(c.districtConstruction.id);
+                        const districtDef = getDistrictConstructionDef(c.districtConstruction);
+                        const isBuilding = c.districtConstruction.kind === "building";
                         const districtProgressText = Math.floor(c.districtConstruction.progress * 10) / 10;
-                        districtProductionText = tr(` §7| §5${districtDef?.icon ?? "[Sacred]"}${districtDef?.label ?? c.districtConstruction.id}区域建設中(${districtProgressText}/${c.districtConstruction.cost})`, ` §7| §5Building ${districtDef?.icon ?? "[Sacred]"}${districtDef?.label ?? c.districtConstruction.id} district (${districtProgressText}/${c.districtConstruction.cost})`);
+                        districtProductionText = tr(` §7| §5${districtDef?.icon ?? "[Sacred]"}${districtDef?.label ?? c.districtConstruction.id}${isBuilding ? "" : "区域"}建設中(${districtProgressText}/${c.districtConstruction.cost})`, ` §7| §5Building ${districtDef?.icon ?? "[Sacred]"}${districtDef?.label ?? c.districtConstruction.id}${isBuilding ? "" : " district"} (${districtProgressText}/${c.districtConstruction.cost})`);
                     }
                     // 💡 電力(§24)。受電量が1以上か工場を持つ都市に限って表示する。
                     const powerText = ((c.powerReceived ?? 0) > 0 || c.factory)

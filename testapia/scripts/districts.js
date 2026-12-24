@@ -351,6 +351,11 @@ export function getDistrictBuildingDef(id) {
     return DISTRICT_BUILDING_DEFS[id] ?? null;
 }
 
+/** 建設中のもの(city.districtConstruction)の定義を返す。区域本体と区域専用の建造物のどちらでもよい。 */
+export function getDistrictConstructionDef(construction) {
+    return getDistrictDef(construction?.id) ?? getDistrictBuildingDef(construction?.id);
+}
+
 export function getDistrictBuildingIds() {
     return Object.keys(DISTRICT_BUILDING_DEFS);
 }

@@ -7,7 +7,7 @@ import { worldToTile, TERRAIN_TYPES, RESOURCE_TYPES } from "./mapGen.js"
 import { turnInfoText, isPlayersTurn, joinGame, endGame, getTurnState, setTurnState, calculateCityFoodIncomes, getCityCurrentYields, getCityGoldBreakdown, formatGoldBreakdownText, debugForceVictory, connectTradeRoutes, getPlayerColor, isLuxuryResource, GOLD_PER_LUXURY_RESOURCE, STRATEGIC_RESOURCES, getCivScores, getActiveTurnLimit, getMeltdownRisk } from "./turns.js";
 import { PRODUCTION_DEFS, canStartProduction, getTotalWorkerActionsRemaining, WORKER_ACTIONS_PER_UNIT, getWorkerCount, RUSH_BUY_GOLD_PER_PRODUCTION, getUnitUpgrade, getSpaceStage, getSpaceTurnsLeft } from "./production.js";
 import { getFacilityIds, getFacilityDef, canInstallFacility } from "./facilities.js";
-import { getDistrictIds, getDistrictDef, canStartDistrict, getDistrictBuildingIds, getDistrictBuildingDef, canStartDistrictBuilding, isSacredSiteTile, hasCityDistrict, findPillageTarget } from "./districts.js";
+import { getDistrictIds, getDistrictDef, getDistrictConstructionDef, canStartDistrict, getDistrictBuildingIds, getDistrictBuildingDef, canStartDistrictBuilding, isSacredSiteTile, hasCityDistrict, findPillageTarget } from "./districts.js";
 import {
     getReligiousUnitIds, getReligiousUnitDef, hasFoundedReligion, getReligionName,
     canFoundReligion, getTotalCivFaith, getNationalDominantReligion,
@@ -491,9 +491,10 @@ export async function openMainMenu(player) {
 
                 // 💡 進行中の区域建設(city.production とは別枠)も表示する。
                 if (city.districtConstruction) {
-                    const districtDef = getDistrictDef(city.districtConstruction.id);
+                    const districtDef = getDistrictConstructionDef(city.districtConstruction);
+                    const isBuilding = city.districtConstruction.kind === "building";
                     const districtProgressText = Math.floor(city.districtConstruction.progress * 10) / 10;
-                    body.push(tr(`§f  - ${districtDef?.icon ?? "[Sacred]"} ${districtDef?.label ?? city.districtConstruction.id}: §7区域建設中 (${districtProgressText}/${city.districtConstruction.cost})`, `§f  - ${districtDef?.icon ?? "[Sacred]"} ${districtDef?.label ?? city.districtConstruction.id}: §7District under construction (${districtProgressText}/${city.districtConstruction.cost})`));
+                    body.push(tr(`§f  - ${districtDef?.icon ?? "[Sacred]"} ${districtDef?.label ?? city.districtConstruction.id}: §7${isBuilding ? "" : "区域"}建設中 (${districtProgressText}/${city.districtConstruction.cost})`, `§f  - ${districtDef?.icon ?? "[Sacred]"} ${districtDef?.label ?? city.districtConstruction.id}: §7${isBuilding ? "Under construction" : "District under construction"} (${districtProgressText}/${city.districtConstruction.cost})`));
                 }
 
                 if (city.tradingPost?.status === "active") {
@@ -1382,7 +1383,7 @@ async function openDebugCivDetailMenu(realPlayer, civId) {
     const victoryPoints = handle.getDynamicProperty?.("civ:victoryPoints") ?? 0;
     const rights = turn?.playerRights?.[civId] ?? 0;
     lines.push(tr(`§b[Resource] 石油: ${oil} §f| 鉄: ${iron} §f| 馬: ${horse} §f| §6ゴールド: ${gold} §f| §8石炭: ${coal} §f| §aウラン: ${uranium} §f| 開拓権: ${rights} §f| §6勝利ポイント: ${victoryPoints}`, `§b[Resource] Oil: ${oil} §f| Iron: ${iron} §f| Horses: ${horse} §f| §6Gold: ${gold} §f| §8Coal: ${coal} §f| §aUranium: ${uranium} §f| Settling rights: ${rights} §f| §6Victory points: ${victoryPoints}`));
-    lines.push(tr(`§7[CO2] 累計排出量: ${co2}(現時点では未使用の値です)`, `§7[CO2] Total emissions: ${co2} (not used yet)`));
+    lines.push(tr(`§7[CO2] 累計排出量: ${co2}(増えると、食料の産出が減り、干ばつが起きやすくなります)`, `§7[CO2] Total emissions: ${co2} (higher values reduce food and make droughts more likely)`));
 
     // 研究・社会制度
     const techState = getProgressState(handle, "technology");
@@ -1421,10 +1422,10 @@ async function openDebugCivDetailMenu(realPlayer, civId) {
                 ? `${PRODUCTION_DEFS[city.production.id]?.label ?? city.production.id} (${Math.floor(city.production.progress)}/${city.production.cost})`
                 : tr("なし", "None");
             const districtText = city.districtConstruction
-                ? `${getDistrictDef(city.districtConstruction.id)?.label ?? city.districtConstruction.id} (${Math.floor(city.districtConstruction.progress)}/${city.districtConstruction.cost})`
+                ? `${getDistrictConstructionDef(city.districtConstruction)?.label ?? city.districtConstruction.id} (${Math.floor(city.districtConstruction.progress)}/${city.districtConstruction.cost})`
                 : tr("なし", "None");
             lines.push(tr(`§f  ${city.isCapital ? "[首都]" : "[都市]"} ${city.name} (${key}) §7- 人口:${city.population}/住宅:${city.housing}`, `§f  ${city.isCapital ? "[Capital]" : "[City]"} ${city.name} (${key}) §7- Pop:${city.population}/Housing:${city.housing}`));
-            lines.push(tr(`§7    産出: [Food]${yields.food} [Prod]${yields.production} [Faith]${yields.faith ?? 0} [Iron]${yields.iron ?? 0} [Science]${yields.science ?? 0} [Gold]${getCityGoldBreakdown(key, tiles).total} §7| 生産中: ${prodText} §7| 区域建設中: ${districtText}`, `§7    Yield: [Food]${yields.food} [Prod]${yields.production} [Faith]${yields.faith ?? 0} [Iron]${yields.iron ?? 0} [Science]${yields.science ?? 0} [Gold]${yields.gold ?? 0} §7| Producing: ${prodText} §7| District: ${districtText}`));
+            lines.push(tr(`§7    産出: [Food]${yields.food} [Prod]${yields.production} [Faith]${yields.faith ?? 0} [Iron]${yields.iron ?? 0} [Science]${yields.science ?? 0} [Gold]${getCityGoldBreakdown(key, tiles).total} §7| 生産中: ${prodText} §7| 区域・区域の建造物: ${districtText}`, `§7    Yield: [Food]${yields.food} [Prod]${yields.production} [Faith]${yields.faith ?? 0} [Iron]${yields.iron ?? 0} [Science]${yields.science ?? 0} [Gold]${yields.gold ?? 0} §7| Producing: ${prodText} §7| District: ${districtText}`));
             if ((yields.gold ?? 0) > 0) {
                 lines.push(tr(`§7    ゴールド内訳: ${formatGoldBreakdownText(getCityGoldBreakdown(key, tiles))}`, `§7    Gold breakdown: ${formatGoldBreakdownText(getCityGoldBreakdown(key, tiles))}`));
             }
@@ -2249,7 +2250,7 @@ async function openDistrictStartMenu(player, tx, tz) {
 
     const body = [tr(`(${tx}, ${tz}) に建設する区域を選んでください。`, `Choose a district to build at (${tx}, ${tz}).`), tr("§7建設には帰属都市の生産力を複数ターンかけて使います。", "§7Construction uses the owning city's production over several turns.")];
     if (city?.districtConstruction) {
-        const def = getDistrictDef(city.districtConstruction.id);
+        const def = getDistrictConstructionDef(city.districtConstruction);
         body.push(tr(`§7(帰属都市は既に【${def?.label ?? city.districtConstruction.id}】を建設中のため、新しい区域は開始できません)`, `§7(The owning city is already building [${def?.label ?? city.districtConstruction.id}], so a new district cannot be started)`));
     }
     const items = [];
@@ -2746,6 +2747,14 @@ async function openCombatUnitMoveMenu(player, fromTx, fromTz) {
     await dispatchByUnitActionStyle(player, fromTx, fromTz, openCombatUnitMoveMenuList, openCombatUnitMoveMenuMonitor);
 }
 
+/** 移動先の候補に添える都市の説明。人口と住宅上限は、都市の詳細を見られる国(自国・協定相手)の都市だけに出す(§18)。 */
+function formatMoveDestinationCity(player, tile) {
+    const city = tile.city;
+    if (!city) return "";
+    if (tile.ownerId !== player.id && !hasDiplomaticAgreement(player.id, tile.ownerId)) return tr(` | 都市: ${city.name}`, ` | City: ${city.name}`);
+    return tr(` | 都市: ${city.name} (人口:${city.population}/${city.housing})`, ` | City: ${city.name} (Pop:${city.population}/${city.housing})`);
+}
+
 /** 現在位置の戦闘ユニットが移動できるマスを一覧表示する(文字リスト版)。 */
 async function openCombatUnitMoveMenuList(player, fromTx, fromTz) {
     const source = getTile(fromTx, fromTz);
@@ -2778,9 +2787,7 @@ async function openCombatUnitMoveMenuList(player, fromTx, fromTz) {
         }).sort((a, b) => (a.tz - b.tz) || (a.tx - b.tx));
         for (const { tx, tz } of destinations) {
             const tile = tiles[`${tx},${tz}`];
-            const cityText = tile.city
-                ? tr(` | 都市: ${tile.city.name} (人口:${tile.city.population}/${tile.city.housing})`, ` | City: ${tile.city.name} (Pop:${tile.city.population}/${tile.city.housing})`)
-                : "";
+            const cityText = formatMoveDestinationCity(player, tile);
             items.push({ text: `(${tx}, ${tz})${cityText}`, action: { tx, tz } });
         }
     } else {
@@ -2931,7 +2938,7 @@ async function openCombatUnitMoveMenuMonitor(player, fromTx, fromTz) {
     const resolveMarker = (tx, tz, tile) => {
         const cost = reachable.get(`${tx},${tz}`);
         if (cost === undefined) return null;
-        const cityText = tile.city ? tr(` | 都市: ${tile.city.name} (人口:${tile.city.population}/${tile.city.housing})`, ` | City: ${tile.city.name} (Pop:${tile.city.population}/${tile.city.housing})`) : "";
+        const cityText = formatMoveDestinationCity(player, tile);
         return { icon: "textures/ui/monitor/move_reachable", name: tr(`§a[Here] ここへ移動 (${tx}, ${tz})${cityText}`, `§a[Here] Move here (${tx}, ${tz})${cityText}`), lore: [tr(`§7消費移動力: ${cost}`, `§7Movement cost: ${cost}`)] };
     };
     const onSelect = async (tx, tz) => { await (await import("./commands.js")).cmdMoveCombatUnit(player, fromTx, fromTz, tx, tz); };

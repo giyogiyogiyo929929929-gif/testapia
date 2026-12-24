@@ -107,6 +107,8 @@ world.beforeEvents.chatSend.subscribe(async (ev) => {
 })
 
 function cmdHelp(player) {
+    // 💡 選べるIDは定義から並べる(新しい生産物などを増やしても、ここは変更不要)。
+    const ids = (list) => list.join("|");
     reply(player, [
         tr("§6--- Civ Tactics コマンド一覧 ---", "§6--- Civ Tactics Commands ---"),
         tr("§7(スラッシュコマンド入力時、コマンド名・引数はタブ補完/候補表示が効きます)", "§7(When typing slash commands, command names and arguments support tab completion/suggestions)"),
@@ -120,20 +122,23 @@ function cmdHelp(player) {
         tr("§e/civ:claim §f: 周囲の土地を領有 (コスト: 人口1)", "§e/civ:claim §f: Claim nearby land (cost: 1 population)"),
         tr("§e/civ:buyrights §f: 開拓権を獲得 (コスト: 首都人口2)", "§e/civ:buyrights §f: Acquire a settling right (cost: 2 capital population)"),
         tr("§e/civ:settle §f: 都市を建設 (コスト: 開拓権x1)", "§e/civ:settle §f: Found a city (cost: 1 settling right)"),
-        tr("§e/civ:build <worker|warrior|spearman|pikeman|archer|battleship|horseman|knight|tank|swordsman|musketman|modernInfantry|catapult|cannon|artillery|crossbowman|machineGunner|cruiser|dreadnought|uoooo|airRecon|airDefense|fighter|bomber|missile|tradingPost|granary|aqueduct|sewer|obelisk|market|trainingGround|wall|antiAir|capital|reactorRestart|satellite|moonLanding|marsShip> §f: 生産を開始(航空ユニットはマスではなく航空基地に配置される。§航空戦)", "§e/civ:build <worker|warrior|spearman|pikeman|archer|battleship|horseman|knight|tank|swordsman|musketman|modernInfantry|catapult|cannon|artillery|crossbowman|machineGunner|cruiser|dreadnought|uoooo|airRecon|airDefense|fighter|bomber|missile|tradingPost|granary|aqueduct|sewer|obelisk|market|trainingGround|wall|antiAir|capital|reactorRestart|satellite|moonLanding|marsShip> §f: Start production (air units are placed in the airbase, not on a tile. See Air Combat)"),
+        tr(`§e/civ:build <${ids(getProductionIds())}> §f: 生産を開始(航空ユニットはマスではなく航空基地に配置される。§航空戦)`, `§e/civ:build <${ids(getProductionIds())}> §f: Start production (air units are placed in the airbase, not on a tile. See Air Combat)`),
         tr("§c/civ:cancelbuild §f: 進行中の生産を中止(蓄積分は次に引き継ぎ)", "§c/civ:cancelbuild §f: Cancel current production (accumulated progress carries over)"),
         tr("§6/civ:rushbuy §f: 進行中の生産をゴールドで即時購入(必要ゴールド = 残り必要生産力×3)", "§6/civ:rushbuy §f: Buy current production instantly with gold (gold needed = remaining production x3)"),
         tr("§6/civ:giftgold <国家ID> <金額> §f: 他国家にゴールドを贈与する", "§6/civ:giftgold <civ ID> <amount> §f: Gift gold to another civ"),
         tr("§e/civ:chop §f: 森林を伐採して住宅上限+1", "§e/civ:chop §f: Chop a forest for +1 housing"),
-        tr("§e/civ:install <quarry|blacksmith|harbor|pasture|camp|plantation|meteorCraterMine|airstrip> §f: 足元の空き領有マスに施設を設置(労働者の行動回数を1消費)", "§e/civ:install <quarry|blacksmith|harbor|pasture|camp|plantation|meteorCraterMine|airstrip> §f: Build a facility on the empty owned tile under you (uses 1 worker action)"),
-        tr("§e/civ:district <sacredSite|industrialZone|campus> §f: 足元の空き領有マスに区域の建設を開始(帰属都市の生産力を使用)", "§e/civ:district <sacredSite|industrialZone|campus> §f: Start building a district on the empty owned tile under you (uses the owning city's production)"),
-        tr("§e/civ:districtbuilding <shrine|library|cathedral|workshop|factory|coalPowerPlant|oilPowerPlant|nuclearPowerPlant|airport> §f: 足元の区域に専用の建造物を建設開始(帰属都市の生産力を使用)", "§e/civ:districtbuilding <shrine|library|cathedral|workshop|factory|coalPowerPlant|oilPowerPlant|nuclearPowerPlant|airport> §f: Start a district building in the district under you (uses the owning city's production)"),
+        tr(`§e/civ:install <${ids(getFacilityIds())}> §f: 足元の空き領有マスに施設を設置(労働者の行動回数を1消費)`, `§e/civ:install <${ids(getFacilityIds())}> §f: Build a facility on the empty owned tile under you (uses 1 worker action)`),
+        tr(`§e/civ:district <${ids(getDistrictIds())}> §f: 足元の空き領有マスに区域の建設を開始(帰属都市の生産力を使用)`, `§e/civ:district <${ids(getDistrictIds())}> §f: Start building a district on the empty owned tile under you (uses the owning city's production)`),
+        tr(`§e/civ:districtbuilding <${ids(getDistrictBuildingIds())}> §f: 足元の区域に専用の建造物を建設開始(帰属都市の生産力を使用)`, `§e/civ:districtbuilding <${ids(getDistrictBuildingIds())}> §f: Start a district building in the district under you (uses the owning city's production)`),
         tr("§e/civ:foundreligion §f: 宗教を創始する(国家全体の信仰力100以上、かつ聖地が必要)", "§e/civ:foundreligion §f: Found a religion (requires 100+ faith across your civ and a Holy Site)"),
         tr("§e/civ:renamereligion <名前> §f: 創始した宗教の名前を変更する", "§e/civ:renamereligion <name> §f: Rename the religion you founded"),
-        tr("§e/civ:buyreligious <missionary|apostle|inquisitor> §f: 都市の信仰力を使って宗教ユニットを購入(社/大聖堂/審問の開始が必要。購入するたびにコスト+30)", "§e/civ:buyreligious <missionary|apostle|inquisitor> §f: Buy a religious unit with city faith (requires a Shrine/Cathedral/Inquisition. Cost +30 per purchase)"),
+        tr(`§e/civ:buyreligious <${ids(getReligiousUnitIds())}> §f: 都市の信仰力を使って宗教ユニットを購入(社/大聖堂/審問の開始が必要。購入するたびにコスト+30)`, `§e/civ:buyreligious <${ids(getReligiousUnitIds())}> §f: Buy a religious unit with city faith (requires a Shrine/Cathedral/Inquisition. Cost +30 per purchase)`),
+        tr("§e/civ:research <技術ID> §f: 技術の研究を開始する", "§e/civ:research <technology ID> §f: Start researching a technology"),
+        tr("§e/civ:civic <社会制度ID> §f: 社会制度の研究を開始する", "§e/civ:civic <civic ID> §f: Start researching a civic"),
         tr("§c/civ:launch <x> <z> §f: 指定マスへミサイルを発射", "§c/civ:launch <x> <z> §f: Launch a missile at a tile"),
         tr("§e/civ:info §f: 現在の情報を表示", "§e/civ:info §f: Show current info"),
         tr("§e/civ:menu §f: メニューを開く", "§e/civ:menu §f: Open the menu"),
+        tr("§e/civ:help §f: このコマンド一覧を表示", "§e/civ:help §f: Show this command list"),
         tr("§d/civ:addciv [名前] §f: ソロテスト用の国家を追加(OPのみ)", "§d/civ:addciv [name] §f: Add a civ for solo testing (OP only)"),
         tr("§d/civ:addbot [名前] §f: Botを追加し、ゲーム開始前であれば即座に参加させる(OPのみ)", "§d/civ:addbot [name] §f: Add a Bot and have it join right away if the game hasn't started (OP only)"),
         tr("§d/civ:switchciv [番号] §f: 操作中の国家を切り替える", "§d/civ:switchciv [number] §f: Switch the civ you control"),

@@ -210,7 +210,7 @@
 
 import { world, system } from "@minecraft/server";
 import { getMapConfig, getTiles, getMatchSettings, broadcast, setTile } from "./state.js";
-import { getTurnState, joinGame, startGame, endTurn, forceEndTurn, getMeltdownRisk, findInterceptingAntiAirCity, getProjectedNetGold, getProductionGoldUpkeep, getDistrictGoldUpkeep } from "./turns.js";
+import { getTurnState, joinGame, startGame, endTurn, forceEndTurn, resumeWaitingTurn, getMeltdownRisk, findInterceptingAntiAirCity, getProjectedNetGold, getProductionGoldUpkeep, getDistrictGoldUpkeep } from "./turns.js";
 import { isFarEnoughFromCities, listCityPositions } from "./citySpacing.js";
 import { getVirtualCivById, addVirtualCiv, getCivStorageHandle } from "./civs.js";
 import { getAdjacentTiles, getAdjacentTileEntries, resolveOwningCityKey, getAdjacencyBonus } from "./adjacency.js";
@@ -2648,6 +2648,13 @@ export function startGameAuto() {
 export function endTurnAuto(player) {
     const result = endTurn(player);
     advanceUntilHuman();
+    return result;
+}
+
+/** resumeWaitingTurn() を呼んだ後、必要ならBotの手番を自動で進める。 */
+export function resumeWaitingTurnAuto() {
+    const result = resumeWaitingTurn();
+    if (result.ok) advanceUntilHuman();
     return result;
 }
 
