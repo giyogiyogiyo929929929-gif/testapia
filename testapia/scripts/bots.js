@@ -292,6 +292,9 @@ const MAX_CLAIM_DISTANCE = 4;           // 領有は、人口を払う都市か�
 const AFFORD_TURNS = 50;
 const AFFORD_MIN_GOLD = 40;
 const AFFORD_TURNS_THREATENED = 5;
+// 💡 節約(§3-1)。都市が全部忙しいときの収支で、このターン数だけ先の残高がAFFORD_MIN_GOLDを下回るなら、都市を空けて稼ぐ。
+const SAVING_MIN_TURN = 21;
+const SAVING_TURNS = 3;
 const MIN_DEFENDERS_PER_CITY = 2;       // 脅威があるとき、この数まではゆるい条件で部隊を作る
 // 💡 沿岸都市1つにつき保有してよい帆船の隻数の目安。内陸都市は帆船を配置できないため、
 //    上限は「沿岸都市の数×この値」で計算する(unitCounts.coastalCityCount参照)。
@@ -709,6 +712,16 @@ function isGoldSustainable(gold, net) {
     return net >= 0 || gold + net * AFFORD_TURNS >= AFFORD_MIN_GOLD;
 }
 
+/**
+ * 新しく作り始めるのをやめて、都市を空けてゴールドを稼ぐべきかどうか(§3-1)。canBotAffordの収支は、空いた都市が稼ぐ
+ * ゴールドを少し数えているため、全都市が忙しい間は実際より甘い。残高が尽きると部隊がまとめて解散する(§23)ので、その前に止める。
+ */
+function isBotSaving(botIdentity, tiles) {
+    if (getTurnState().turnNumber < SAVING_MIN_TURN) return false;
+    const gold = botIdentity.getDynamicProperty("strategic_gold") ?? 0;
+    return gold + getProjectedNetGold(botIdentity.id, tiles, 0) * SAVING_TURNS < AFFORD_MIN_GOLD;
+}
+
 // 💡 ゴールド経済(§23)の考慮。ユニット・建造物・区域・区域専用建造物はいずれも毎ターンの
 //    ゴールド維持費(calculateGoldUpkeep、turns.js)がかかるが、以前のBotはこれを一切見ずに
 //    生産・区域・区域専用建造物を選んでいたため、維持費だけが積み上がり続けて最終的に破産
@@ -934,7 +947,7 @@ function pickDistrictChoice(tile, city, botIdentity, tiles, cityKey) {
     if (RESERVED_FACILITY_BY_RESOURCE[tile.resource]) return null;
     // 💡 区域はそれ自体(まだ何も建てていなくても)DISTRICT_GOLD_UPKEEPがかかるため、
     //    財政危機時は新規着工を見送る(production側のbuilding着工見送りと同じ考え方)。
-    if (isBotInGoldCrisis(botIdentity)) return null;
+    if (isBotInGoldCrisis(botIdentity) || isBotSaving(botIdentity, tiles)) return null;
     for (const id of getDistrictIds()) {
         if (canStartDistrict(tile, id, botIdentity.id, city, botIdentity, tiles, cityKey).ok
             && canBotAfford(botIdentity, getDistrictGoldUpkeep("district", id), tiles)) return id;
@@ -946,7 +959,7 @@ function pickDistrictChoice(tile, city, botIdentity, tiles, cityKey) {
 function pickDistrictBuildingChoice(tile, city, botIdentity, tiles) {
     // 💡 区域専用建造物もいずれもゴールド維持費がかかる(既定BUILDING_GOLD_UPKEEP、
     //    発電所3種は個別に3)ため、財政危機時は新規着工を見送る。
-    if (isBotInGoldCrisis(botIdentity)) return null;
+    if (isBotInGoldCrisis(botIdentity) || isBotSaving(botIdentity, tiles)) return null;
     for (const id of getDistrictBuildingIds()) {
         // 💡 (バグ修正) 以前はplayer(botIdentity)を渡していなかったため、requiresTechnology/
         //    requiresCivicを持つ建造物(library/cathedral/workshop/factory/発電所3種)を
@@ -2539,14 +2552,18 @@ export function runBotTurn(civId) {
 
         // 💡 (賢さ強化: 生産の切り替え) 脅威が出てきたのに非軍事のものを作り続けている都市は、
         //    防衛ユニットへ切り替える。蓄積した生産力は中止しても次の生産へ引き継がれる。
-        const switchChoice = t.city.production
+        // 💡 節約中(isBotSaving)は、維持費がかからず勝ちに直結する宇宙計画だけを始める。
+        const saving = isBotSaving(bot, tiles);
+        const switchChoice = t.city.production && !saving
             ? pickDefenseSwitchChoice(t.city, t, bot, threatened, unitCounts, tx, tz, tiles)
             : null;
         if (switchChoice) cmdCancelProduction(bot);
         if (!t.city.production) {
             // 💡 切り替えの場合、切り替え先は上で「今この都市で本当に着工できるもの」として
             //    確定済みなので、そのまま使う(同じ計算を2度しない)。
-            const choice = switchChoice ?? pickProductionChoice(t.city, t, bot, threatened, unitCounts, tx, tz, tiles);
+            const choice = saving
+                ? pickSpaceProject(t.city, t, bot, tx, tz, tiles)
+                : switchChoice ?? pickProductionChoice(t.city, t, bot, threatened, unitCounts, tx, tz, tiles);
             if (choice) {
                 cmdStartProduction(bot, choice);
                 if (isMeleeProductionId(choice)) unitCounts.meleeCount++;

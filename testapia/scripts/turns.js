@@ -217,8 +217,11 @@ export function getDistrictGoldUpkeep(kind, id) {
     return kind === "building" ? DISTRICT_BUILDING_DEFS[id]?.goldUpkeep ?? BUILDING_GOLD_UPKEEP : DISTRICT_GOLD_UPKEEP;
 }
 
-/** 今生産中・建設中の物がすべて完成したあとの、1ターンのゴールド収支の見積もり(§23)。Botの着工判断に使う(§3-1)。 */
-export function getProjectedNetGold(playerId, tiles) {
+/**
+ * 今生産中・建設中の物がすべて完成したあとの、1ターンのゴールド収支の見積もり(§23)。Botの着工判断に使う(§3-1)。
+ * idleShare: 何も作っていない都市が稼ぐゴールドを、全都市の生産力の何割ぶん数えるか。0なら、全都市が忙しいときの収支になる。
+ */
+export function getProjectedNetGold(playerId, tiles, idleShare = IDLE_GOLD_FORECAST_SHARE) {
     syncTurnCaches();
     let known = upkeepCache.get(playerId);
     if (!known) {
@@ -232,7 +235,7 @@ export function getProjectedNetGold(playerId, tiles) {
     for (const key of known.cityKeys) {
         const t = tiles[key];
         const yields = getCityCurrentYields(key, tiles);
-        net += yields.gold + Math.floor(yields.production * IDLE_PRODUCTION_GOLD_SHARE * IDLE_GOLD_FORECAST_SHARE);
+        net += yields.gold + Math.floor(yields.production * IDLE_PRODUCTION_GOLD_SHARE * idleShare);
         if (t.city.production) net -= getProductionGoldUpkeep(t.city.production.id);
         const dc = t.city.districtConstruction;
         if (dc) net -= getDistrictGoldUpkeep(dc.kind, dc.id);

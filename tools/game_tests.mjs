@@ -1733,6 +1733,49 @@ const tests = {
             civs.removeAllBots?.();
         }
     },
+    "V5 bot keeps cities free to earn gold before it goes bankrupt, except for space projects"() {
+        // [ターン, 残高, 宇宙計画の技術があるか, 作り途中の物, 期待する生産]
+        for (const [turnNumber, gold, space, making, want] of [
+            [30, 60, false, null, null], // 赤字で残りわずか: 作り始めない
+            [30, 60, true, null, "satellite"], // 宇宙計画だけは始める
+            [30, 60, false, "granary", "granary"], // 作り途中の物は続ける
+            [30, 2000, false, null, "any"], // 残高があれば作る
+            [20, 60, false, null, "any"], // 21ターン目より前は節約しない
+        ]) {
+            map();
+            online(a);
+            const y = civs.addVirtualCiv(a, "B1", { isBot: true }).id;
+            state.setTurnState({ turnNumber: 20, playerOrder: [a.id, y], currentIndex: 0, started: false });
+            T.startGame();
+            settle(a, 2, 2);
+            const h = civs.getCivStorageHandle(y);
+            const s = state.getTiles();
+            const cty = JSON.parse(JSON.stringify(s["2,2"].city));
+            const production = making ? { id: making, progress: 0, cost: 9999 } : null;
+            Object.assign(s["9,9"], { ownerId: y, ownerName: "B1", city: { ...cty, name: "BC", population: 3, housing: 10, production } });
+            // 維持費の重い部隊を並べて、赤字にする
+            for (const k of ["9,9", "9,8", "8,9", "8,8"]) {
+                s[k].ownerId = y;
+                s[k].combatUnit = unit({ id: y, name: "B1" }, { id: "tank" });
+            }
+            h.setDynamicProperty("strategic_gold", gold);
+            pg.getProgressState(h, "technology").completed.push("pottery", "writing", "astrology", ...(space ? ["rocketry"] : []));
+            state.setTiles(s);
+            const n = state.getTurnState();
+            Object.assign(n, { currentIndex: 1, turnNumber });
+            state.setTurnState(n);
+            B.runBotTurn(y);
+            const { production: now, districtConstruction } = tl(9, 9).city;
+            const label = JSON.stringify([turnNumber, gold, space, making, now?.id, districtConstruction?.id]);
+            if (want === "any") assert.ok(now || districtConstruction, label);
+            else {
+                assert.equal(now?.id ?? null, want, label);
+                assert.equal(districtConstruction ?? null, null, label);
+            }
+            civs.removeAllBots?.();
+        }
+    },
+
     async "W1 everyone leaves, then a later player returns: the game resumes with income"() {
         await g.L("main.js");
         start([a, b]);
