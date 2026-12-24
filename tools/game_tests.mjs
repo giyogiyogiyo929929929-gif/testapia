@@ -2315,6 +2315,148 @@ Object.assign(tests, {
     },
 });
 
+// ---- 戻る。メニューを自動でたどり、どの画面からも1つ前へ帰れることを確かめる。
+const MENU_STYLES = [["home", undefined], ["home", "list"], ["form", "monitor"], ["form", "list"]];
+for (const [style, unitStyle] of MENU_STYLES) Object.assign(tests, {
+    async [`Z5 menus (${style}, ${unitStyle ?? "default"}): every screen can go back exactly one step`]() {
+        const ui = await import("@minecraft/server-ui");
+        const plain = (v) => (typeof v === "string" ? v : (v?.rawtext ?? []).map((x) => x.text).join("")).replace(/\u0001([^\u0002]*)\u0002[^\u0003]*\u0003/g, "$1").replace(/§./g, "").replace(/^stack#\d+dur#\d+/, "");
+        const BACK = /^(« )?(戻る|キャンセル|やめる)(\n|$)/;
+        // 入力の画面には、戻るボタンを置けない。閉じたら1つ前へ帰ればよい。
+        const screens = [];
+        let plan = [];
+        const kinds = [["ActionFormData", "action"], ["MessageFormData", "message"], ["ModalFormData", "modal"]];
+        for (const [name, kind] of kinds) {
+            const proto = ui[name].prototype;
+            const data = new WeakMap();
+            const of = (form) => data.get(form) ?? data.set(form, { kind, title: "", labels: [] }).get(form);
+            const chain = (method, run) => (proto[method] = function (...args) { run?.(of(this), ...args); return this; });
+            chain("title", (d, t) => (d.title = plain(t)));
+            chain("body");
+            for (const method of ["button", "button1", "button2"]) chain(method, (d, t) => d.labels.push(plain(t)));
+            for (const method of ["textField", "slider", "toggle", "dropdown", "submitButton", "label", "header", "divider"]) chain(method);
+            proto.show = function () {
+                const shown = of(this);
+                screens.push(shown);
+                const pick = plan.shift();
+                return Promise.resolve(typeof pick === "number" ? { canceled: false, selection: pick } : { canceled: true });
+            };
+        }
+        const R = await g.L("religion.js");
+        const random = Math.random;
+        let spot;
+        const world = () => {
+            Math.random = () => 0.5; // 都市の名前をいつも同じにする
+            const ps = ["a", "b"].map(mk);
+            const [a, b] = ps;
+            a.playerPermissionLevel = 2;
+            start(ps);
+            settle(a, 5, 5);
+            settle(b, 9, 9);
+            tech(a, "mining", "archery");
+            for (const [id, owner, x, z] of [["archer", "a", 5, 5], ["warrior", "a", 4, 4], ["warrior", "b", 5, 6]]) tl(x, z).combatUnit = P.PRODUCTION_DEFS[id].createUnit(owner, owner.toUpperCase());
+            const city = tl(5, 5).city;
+            Object.assign(city, { wall: true, wallHp: 50, missiles: 1, population: 5, faithStorage: 500, shrine: true });
+            city.airbase = { units: [P.PRODUCTION_DEFS.bomber.createUnit("a", "A")] };
+            save();
+            D.declareWar(a, b);
+            D.sendRequest(b, a, "peace");
+            R.foundReligion(a);
+            for (const x of [4, 6]) Object.assign(tl(x, 5), { ownerId: "a", ownerName: "A", belongsToCityKey: "5,5" });
+            tl(4, 5).district = { id: "campus", label: "campus", ownerId: "a", ownerName: "A" };
+            tl(4, 5).religiousUnit = { ...R.getReligiousUnitDef("apostle"), id: "apostle", ownerId: "a", ownerName: "A", movementRemaining: 2 };
+            save();
+            at(a, ...spot);
+            Math.random = random;
+            return a;
+        };
+        const settleForms = async () => { for (let i = 0; i < 40; i++) await Promise.resolve(); await new Promise((r) => setTimeout(r, 0)); };
+        const run = async (steps) => {
+            const a = world();
+            a.setDynamicProperty("civ:menuStyle", style);
+            a.setDynamicProperty("civ:unitActionUiStyle", unitStyle);
+            screens.length = 0;
+            plan = [...steps];
+            await g.ui.openMainMenu(a);
+            await settleForms();
+            return [...screens];
+        };
+        // 押すと試合や表示の形が変わるもの。画面のつながりとは関係ない。
+        const SKIP = /リセット|へ切替|手番を飛ばす|手番を強制|ターン終了|ターンを終了|切り替え|元のメニュー|チェストUIに|^チェストUI$|選び方切替|Language|言語|即勝利|即座に勝利|^(前へ|次へ|西|北|南|東)|◀|▲|▼|▶|ページ/;
+        const same = (x, y) => x.kind === y.kind && x.title.split("\n")[0] === y.title.split("\n")[0];
+        const problems = [];
+        const seen = new Set();
+        let count = 0;
+        const visit = async (path, parents) => {
+            const shown = parents.at(-1);
+            let labels = shown.labels.map((text, i) => ({ text, i })).filter((x) => x.text.trim() && !SKIP.test(x.text) && !BACK.test(x.text));
+            // マスを並べた画面は、最初の2マスと、下の操作の列だけ試す
+            if (shown.labels.length >= 60) labels = [...labels.slice(0, 2), ...labels.slice(2).filter((x) => x.i >= shown.labels.length - 15)];
+            const tried = new Set();
+            for (const { text, i } of labels) {
+                // 同じ種類のボタン(マスや国)は1つだけ試す
+                const sort = text.replace(/[-+]?\d+/g, "0");
+                if (tried.has(sort)) continue;
+                tried.add(sort);
+                const steps = [...path, i];
+                const now = await run(steps);
+                const next = now[steps.length];
+                if (!next || parents.some((x) => same(x, next))) continue; // 閉じた・通ってきた画面へ戻った
+                const id = `${shown.title.split("\n")[0]}|${next.kind}|${next.title.split("\n")[0]}`;
+                if (seen.has(id)) continue;
+                seen.add(id);
+                count++;
+                const back = next.labels.findIndex((x) => BACK.test(x));
+                const where = `${shown.title.split("\n")[0]} > ${next.title.split("\n")[0]}`;
+                if (next.kind !== "modal" && back < 0) {
+                    problems.push(`${where}: no back button`);
+                    continue;
+                }
+                const after = (await run([...steps, next.kind === "modal" ? "close" : back]))[steps.length + 1];
+                if (!after || !same(after, shown)) problems.push(`${where}: back leads to ${after ? after.title.split("\n")[0] : "nothing"}`);
+                if (steps.length < 5) await visit(steps, [...parents, next]);
+            }
+        };
+        // 都市・区域と宗教ユニットのいるマス・空いた自分のマス
+        for (spot of [[5, 5], [4, 5], [6, 5]]) await visit([], [(await run([]))[0]]);
+        if (process.env.SHOW_MENUS) console.log(`${count}\n${[...seen].join("\n")}\n---\n${problems.join("\n")}`);
+        assert.deepEqual(problems, []);
+        assert.ok(count > 25, `${count} screens`);
+    },
+});
+
+Object.assign(tests, {
+    async "Z6 menus: leaving the admin list keeps the civ being controlled"() {
+        const { ActionFormData } = await import("@minecraft/server-ui");
+        const proto = ActionFormData.prototype;
+        const plain = (v) => (typeof v === "string" ? v : (v?.rawtext ?? []).map((x) => x.text).join("")).replace(/\u0001([^\u0002]*)\u0002[^\u0003]*\u0003/g, "$1").replace(/§./g, "");
+        const a = mk("a");
+        a.playerPermissionLevel = 2;
+        map();
+        online(a);
+        const other = civs.addVirtualCiv(a, "Second");
+        state.setTurnState({ turnNumber: 1, playerOrder: ["a", other.id], currentIndex: 0, started: false });
+        assert.ok(T.startGame().ok);
+        assert.ok(civs.setActiveCivId(a, other.id).ok);
+        at(a, 5, 5);
+        const titles = [];
+        let labels = [];
+        const plan = ["管理者", "マップ", "戻る", "戻る"];
+        proto.title = function (t) { titles.push(plain(t)); return this; };
+        proto.button = function (t) { labels.push(plain(t).replace(/^stack#\d+dur#\d+/, "")); return this; };
+        proto.show = () => {
+            const want = plan.shift();
+            const selection = labels.findIndex((x) => x.split("\n")[0] === want);
+            assert.ok(want === undefined || selection >= 0, `${want} in ${labels.filter(Boolean)}`);
+            labels = [];
+            return Promise.resolve(want === undefined ? { canceled: true } : { canceled: false, selection });
+        };
+        await g.ui.openMainMenu(civs.getActingPlayer(a));
+        assert.equal(plan.length, 0);
+        assert.match(titles.at(-1), /操作中 Second/);
+    },
+});
+
 // ---- 1件だけ動かす。名前を渡さなければ、テストの名前の一覧を出す。
 if (!name) {
     console.log(JSON.stringify(Object.keys(tests)));

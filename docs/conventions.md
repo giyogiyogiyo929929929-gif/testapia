@@ -8,6 +8,8 @@ Rules for writing code and editing the packs.
 
 Minecraft Bedrock's default font cannot render most Unicode emoji (they show as blank tofu boxes). **Never use emoji in player-visible strings** — chat messages (`reply`/`world.sendMessage`), action-bar text, or `ActionFormData`/`ModalFormData` titles/bodies/buttons. Use bracket tags instead, matching the existing convention (`[Worker]`, `[Food]`, `[Prod]`, `[Missile]`, `[Faith]`, `[Combat]`, `[District]`, ...) — `§`-prefixed Minecraft color codes are not emoji and are fine to use freely. The half-width `%` disappeared from the combat forecast screen's body text in-game (`約66%` showed as `約66`), so custom screens use the full-width `％`. Emoji in source comments (e.g. the `💡` note-marker convention) are developer-only and never reach the player, so they're unaffected by this rule.
 
+**Every screen can go back exactly one step.** Give it a `戻る` / `Back` button that reopens the screen it was opened from: take an `onBack` callback when it can be opened from more than one place, and don't jump to the main menu. A `ModalFormData` cannot hold such a button, so treat `canceled` as Back. The `Z5` tests walk every menu and fail on a dead end.
+
 ## Localization (Japanese/English)
 
 Each player picks a display language (`/civ:lang`, or the language button in the main menu); Japanese is the default. The mechanism lives in `i18n.js`:

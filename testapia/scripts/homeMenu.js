@@ -422,9 +422,10 @@ function currentTurnName(player) {
  * メインメニューを出し、選ばれたactionを返す(実行は ui.js の openMainMenu が行う)。
  * @param {any} player 操作中の国家
  * @param {{body: string[], buttons: {text: string, action: string, group?: string}[], tile: any, tx: number, tz: number}} context 元のメニューが組み立てた本文とボタン
+ * submenu を渡すと、最初の画面の代わりに「設定」(homesettings)か「管理者」(homeadmin)の一覧を開く。
  * @returns {Promise<string|undefined>}
  */
-export async function showHomeMenu(player, { body, buttons, tile, tx, tz }) {
+export async function showHomeMenu(player, { body, buttons, tile, tx, tz, submenu }) {
     const realPlayer = getRealPlayer(player);
     const turn = getTurnState();
     const available = new Set(buttons.map((b) => b.action));
@@ -483,9 +484,13 @@ export async function showHomeMenu(player, { body, buttons, tile, tx, tz }) {
     if (buttons.some((b) => b.group === "op")) sub.push(cell(tr("管理者", "Admin"), "", undefined, "homeadmin"));
     sub.forEach((c, i) => put(HOME_SLOTS.sub + i, c));
 
-    const res = await form.show(realPlayer);
-    if (res.canceled || res.selection === undefined) return undefined;
-    const action = actions.get(res.selection) ?? null;
+    // 💡 「設定」「管理者」から開いた画面の戻り先のときは、最初の画面を出さずにその一覧を開く。
+    let action = submenu;
+    if (!action) {
+        const res = await form.show(realPlayer);
+        if (res.canceled || res.selection === undefined) return undefined;
+        action = actions.get(res.selection) ?? null;
+    }
     if (action === null) return "homeback";
     if (action === "homedetail") {
         // 💡 文字を読むだけの画面なので、ここは普通のフォームのまま。

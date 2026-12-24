@@ -409,7 +409,7 @@ export async function openProgressTreeMenu(player, kind, page = 0) {
                     currentPage = 0;
                     break;
                 case NAV_LIST_COL:
-                    await (await import("./ui.js")).openProgressMenu(player, currentKind);
+                    await (await import("./ui.js")).openProgressMenu(player, currentKind, () => openProgressTreeMenu(player, currentKind, currentPage));
                     return;
                 case NAV_HELP_COL:
                     await openTreeHelp(player, currentKind);

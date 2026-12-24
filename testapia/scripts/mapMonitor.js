@@ -398,7 +398,7 @@ export async function openMapMonitorMenu(realPlayer, viewTx, viewTz) {
         monitor.cell(controlRowBase + MONITOR_CONTROL_NORTH_COL, tr("§b▲ 北へ移動", "§b▲ Move north"), null, "textures/ui/monitor/arrow_up");
         monitor.cell(controlRowBase + MONITOR_CONTROL_SOUTH_COL, tr("§b▼ 南へ移動", "§b▼ Move south"), null, "textures/ui/monitor/arrow_down");
         monitor.cell(controlRowBase + MONITOR_CONTROL_EAST_COL, tr("§b▶ 東へ移動", "§b▶ Move east"), null, "textures/ui/monitor/arrow_right");
-        monitor.cell(controlRowBase + MONITOR_CONTROL_CLOSE_COL, tr("§c閉じる", "§cClose"), null, "minecraft:barrier");
+        monitor.cell(controlRowBase + MONITOR_CONTROL_CLOSE_COL, tr("§c戻る", "§cBack"), null, "minecraft:barrier");
 
         const res = await monitor.show(realPlayer);
         if (res.canceled || res.selection === undefined) return;
@@ -416,7 +416,7 @@ export async function openMapMonitorMenu(realPlayer, viewTx, viewTz) {
                 case MONITOR_CONTROL_NORTH_COL: curTz = viewStartTz - spanZ; break;
                 case MONITOR_CONTROL_SOUTH_COL: curTz = viewStartTz + spanZ; break;
                 case MONITOR_CONTROL_EAST_COL: curTx = viewStartTx + spanX; break;
-                case MONITOR_CONTROL_CLOSE_COL: return; // 閉じる
+                case MONITOR_CONTROL_CLOSE_COL: return "back";
             }
             continue; // 使い方欄をタップした場合も同じ範囲を再表示
         }

@@ -23,7 +23,7 @@ import {
 import { resolveOwningCityKey, getAdjacentTileEntries } from "./adjacency.js";
 import { MIN_CITY_SPACING, isFarEnoughFromCities, listCityPositions } from "./citySpacing.js";
 import { getAirbaseCapacity, getBasedAirUnits, PILLAGE_MIN_HP_RATIO, canAirUnitPatrol } from "./airbase.js";
-import { getRealPlayer, getControllableCivs, getActiveCivId, setActiveCivId, addVirtualCiv, removeVirtualCiv, getCivStorageHandle, resolveCivName, getVirtualCivById } from "./civs.js";
+import { getRealPlayer, getActingPlayer, getControllableCivs, getActiveCivId, setActiveCivId, addVirtualCiv, removeVirtualCiv, getCivStorageHandle, resolveCivName, getVirtualCivById } from "./civs.js";
 import { refreshUnitLabelAt } from "./unitLabels.js";
 import { openMapMonitorMenu, describeMonitorTile } from "./mapMonitor.js";
 import { MonitorFormData, MONITOR_COLS, MONITOR_ROWS } from "./monitorForm.js";
@@ -247,7 +247,7 @@ async function openMapViewMenu(realPlayer, viewX, viewZ) {
     const config = getMapConfig();
     if (!config) {
         sendLocalized(realPlayer, tr("§cマップがまだ生成されていません。", "§cThe map has not been generated yet."));
-        await openMainMenu(realPlayer);
+        await openAdminMenu(realPlayer);
         return;
     }
 
@@ -286,7 +286,7 @@ async function openMapViewMenu(realPlayer, viewX, viewZ) {
     ], "minecraft:compass");
     chest.button(controlRow + 5, tr("§b▼ 南へ移動", "§b▼ Move south"), null, "minecraft:arrow");
     chest.button(controlRow + 7, tr("§b▶ 東へ移動", "§b▶ Move east"), null, "minecraft:arrow");
-    chest.button(controlRow + 8, tr("§c閉じる", "§cClose"), null, "minecraft:barrier");
+    chest.button(controlRow + 8, tr("§c戻る", "§cBack"), null, "minecraft:barrier");
 
     const res = await chest.show(realPlayer);
     if (res.canceled || res.selection === undefined) return;
@@ -296,15 +296,19 @@ async function openMapViewMenu(realPlayer, viewX, viewZ) {
         case controlRow + 3: await openMapViewMenu(realPlayer, x, z - MAP_VIEW_HEIGHT); return;
         case controlRow + 5: await openMapViewMenu(realPlayer, x, z + MAP_VIEW_HEIGHT); return;
         case controlRow + 7: await openMapViewMenu(realPlayer, x + MAP_VIEW_WIDTH, z); return;
-        case controlRow + 8: return; // 閉じる
+        case controlRow + 8: await openAdminMenu(realPlayer); return;
         default: await openMapViewMenu(realPlayer, x, z); return; // マスや情報欄をタップした場合は同じ範囲を再表示
     }
 }
 
+/** 「管理者」から開いた画面の戻り先。操作中の国のメニューとして、管理者の一覧を開き直す(§18)。 */
+const openAdminMenu = (realPlayer) => openMainMenu(getActingPlayer(realPlayer), "homeadmin");
+
 /**
  * @param {Player} player
+ * @param {"homesettings"|"homeadmin"} [submenu] 新しいメニュー(§18)で、最初の画面の代わりに開く一覧。そこから開いた画面の戻り先に使う
  */
-export async function openMainMenu(player) {
+export async function openMainMenu(player, submenu = undefined) {
     const config = getMapConfig();
     const body = [turnInfoText()];
     const isOp = isOperator(player);
@@ -723,7 +727,7 @@ export async function openMainMenu(player) {
     let selection;
     let homeAction;
     if (menuStyle === HOME_MENU_STYLE) {
-        homeAction = await showHomeMenu(player, { body, buttons, tile: currentTile, tx, tz });
+        homeAction = await showHomeMenu(player, { body, buttons, tile: currentTile, tx, tz, submenu });
         if (!homeAction) return;
     } else if (menuStyle === "chest") {
         selection = await showMainMenuChest(realPlayer, body, buttons);
@@ -739,10 +743,13 @@ export async function openMainMenu(player) {
     if (homeAction && (homeAction === "production" || homeAction.startsWith(PRODUCE_AT_PREFIX))) {
         const [cityTx, cityTz] = homeAction === "production" ? [tx, tz] : homeAction.slice(PRODUCE_AT_PREFIX.length).split(",").map(Number);
         const atCity = standInAt(player, config, cityTx, cityTz);
-        const result = await showProductionPicker(atCity, cityTx, cityTz);
-        if (result === "list") await openProductionMenu(atCity, cityTx, cityTz);
-        // 選び終わったら、残りのやり残しを続けて片付けられるようにメニューへ戻る。
-        else if (result) await openMainMenu(player);
+        const openPicker = async () => {
+            const result = await showProductionPicker(atCity, cityTx, cityTz);
+            if (result === "list") await openProductionMenu(atCity, cityTx, cityTz, openPicker);
+            // 選び終わったら、残りのやり残しを続けて片付けられるようにメニューへ戻る。
+            else if (result) await openMainMenu(player);
+        };
+        await openPicker();
         return;
     }
 
@@ -854,7 +861,7 @@ export async function openMainMenu(player) {
                 .textField(tr("都市の名前", "City name"), tr("名前を入力", "Enter a name"), { defaultValue: "" })
 
             const renameRes = await renameForm.show(getRealPlayer(player));
-            if (renameRes.canceled) break;
+            if (renameRes.canceled) { await openMainMenu(player, "homesettings"); break; }
 
             const newName = renameRes.formValues[0];
             if (newName && newName.trim() !== "") {
@@ -880,7 +887,7 @@ export async function openMainMenu(player) {
         case "mapgensettings": if (isOp) await openMapGenSettingsMenu(getRealPlayer(player)); break;
         case "civmanage": if (isOp) await openCivManagementMenu(getRealPlayer(player)); break;
         case "mapview": if (isOp) await openMapViewMenu(getRealPlayer(player)); break;
-        case "mapmonitor": if (isOp) await openMapMonitorMenu(getRealPlayer(player)); break;
+        case "mapmonitor": if (isOp) if (await openMapMonitorMenu(getRealPlayer(player)) === "back") await openAdminMenu(getRealPlayer(player)); break;
         default: break;
     }
 }
@@ -988,7 +995,7 @@ async function openHelpMenu(player) {
     const action = buttons[result.selection]?.action;
 
     if (typeof action === "number") await openHelpTopicMenu(player, action);
-    else await openMainMenu(player);
+    else await openMainMenu(player, "homesettings");
 }
 
 /** ルール説明メニュー(個別項目の詳細)。「戻る」で項目一覧へ戻る。 */
@@ -1073,13 +1080,13 @@ async function openMatchSettingsMenu(realPlayer) {
     );
 
     const res = await form.show(realPlayer);
-    if (res.canceled) { await openMainMenu(realPlayer); return; }
+    if (res.canceled) { await openAdminMenu(realPlayer); return; }
 
     const [sliderValue, diplomacyEnabled, peaceEnabled, botTurnDelayTicks, logsEnabled, turnLimit] = res.formValues;
     const yieldMultiplier = sliderValue * YIELD_MULTIPLIER_STEP;
     setMatchSettings({ yieldMultiplier, diplomacyEnabled, peaceEnabled, botTurnDelayTicks, logsEnabled, turnLimit });
     sendLocalized(realPlayer, tr(`§a試合の設定を更新しました。 §7(産出の倍率: x${yieldMultiplier} / 不可侵条約・同盟: ${diplomacyEnabled ? "有効" : "無効"} / 講和: ${peaceEnabled ? "有効" : "無効"} / Bot手番間隔: ${botTurnDelayTicks}tick / 行動ログ: ${logsEnabled ? "表示" : "非表示"} / ターン数の上限: ${turnLimit || "なし"})`, `§aMatch settings updated. §7(Yield multiplier: x${yieldMultiplier} / Pacts & alliances: ${diplomacyEnabled ? "On" : "Off"} / Peace: ${peaceEnabled ? "On" : "Off"} / Bot turn delay: ${botTurnDelayTicks} ticks / Action logs: ${logsEnabled ? "Shown" : "Hidden"} / Turn limit: ${turnLimit || "None"})`));
-    await openMainMenu(realPlayer);
+    await openAdminMenu(realPlayer);
 }
 
 // 💡 マップ生成の設定メニューに表示するバイオームの並び順(陸地系→水域系)。
@@ -1102,7 +1109,7 @@ async function openMapGenSettingsMenu(realPlayer) {
     form.button(tr("戻る", "Back"));
 
     const res = await form.show(realPlayer);
-    if (res.canceled || res.selection === undefined || res.selection === 2) { await openMainMenu(realPlayer); return; }
+    if (res.canceled || res.selection === undefined || res.selection === 2) { await openAdminMenu(realPlayer); return; }
 
     if (res.selection === 0) { await openMapGenSettingsEditMenu(realPlayer); return; }
 
@@ -1196,7 +1203,7 @@ async function openCivManagementMenu(realPlayer) {
     if (result.canceled || result.selection === undefined) return;
     const action = buttons[result.selection]?.action;
     if (!action || action.type === "back") {
-        await openMainMenu(realPlayer);
+        await openAdminMenu(realPlayer);
         return;
     }
 
@@ -1205,7 +1212,7 @@ async function openCivManagementMenu(realPlayer) {
         if (!switchResult.ok) { sendLocalized(realPlayer, switchResult.message); await openCivManagementMenu(realPlayer); return; }
         const civ = civs.find(c => c.id === action.civId);
         sendLocalized(realPlayer, tr(`§a操作中の国家を【${civ?.name}】に切り替えました。`, `§aNow controlling [${civ?.name}].`));
-        await openMainMenu(realPlayer);
+        await openMainMenu(getActingPlayer(realPlayer));
         return;
     }
 
@@ -1325,7 +1332,7 @@ async function openDebugVictoryMenu(realPlayer) {
     const turn = getTurnState();
     if (!turn.started || !turn.playerOrder.length) {
         sendLocalized(realPlayer, tr("§cゲームが開始されていないため、デバッグ勝利を実行できません。", "§cThe game has not started, so a debug victory cannot be executed."));
-        await openMainMenu(realPlayer);
+        await openAdminMenu(realPlayer);
         return;
     }
 
@@ -1335,12 +1342,12 @@ async function openDebugVictoryMenu(realPlayer) {
     }
 
     const res = await form.show(realPlayer);
-    if (res.canceled) { await openMainMenu(realPlayer); return; }
+    if (res.canceled) { await openAdminMenu(realPlayer); return; }
 
     const selectedIds = turn.playerOrder.filter((_, i) => res.formValues[i] === true);
     if (!selectedIds.length) {
         sendLocalized(realPlayer, tr("§c国家が選択されていません。1つ以上トグルをONにしてください。", "§cNo civs selected. Turn on at least one toggle."));
-        await openMainMenu(realPlayer);
+        await openAdminMenu(realPlayer);
         return;
     }
 
@@ -1358,7 +1365,7 @@ async function openDebugAllCivsMenu(realPlayer) {
     const civIds = Array.isArray(turn?.playerOrder) ? turn.playerOrder : [];
     if (civIds.length === 0) {
         sendLocalized(realPlayer, tr("§7参加している国家がいません。", "§7No civs are participating."));
-        await openMainMenu(realPlayer);
+        await openAdminMenu(realPlayer);
         return;
     }
 
@@ -1374,7 +1381,7 @@ async function openDebugAllCivsMenu(realPlayer) {
         tr("§7情報を見る国家を選択してください。(OP専用のデバッグ機能です)", "§7Choose a civ to view. (OP-only debug feature)"),
         items,
         async (civId) => await openDebugCivDetailMenu(realPlayer, civId),
-        async () => await openMainMenu(realPlayer),
+        async () => await openAdminMenu(realPlayer),
     );
 }
 
@@ -1539,7 +1546,7 @@ async function openDebugResourceCivMenu(realPlayer) {
     const civIds = Array.isArray(turn?.playerOrder) ? turn.playerOrder : [];
     if (civIds.length === 0) {
         sendLocalized(realPlayer, tr("§7参加している国家がいません。", "§7No civs are participating."));
-        await openMainMenu(realPlayer);
+        await openAdminMenu(realPlayer);
         return;
     }
 
@@ -1556,7 +1563,7 @@ async function openDebugResourceCivMenu(realPlayer) {
         tr("§7在庫を編集する国家を選択してください。(OP専用のデバッグ機能です)", "§7Choose a civ whose stock to edit. (OP-only debug feature)"),
         items,
         async (civId) => await openDebugResourceEditMenu(realPlayer, civId, async () => await openDebugResourceCivMenu(realPlayer)),
-        async () => await openMainMenu(realPlayer),
+        async () => await openAdminMenu(realPlayer),
     );
 }
 
@@ -1624,7 +1631,7 @@ async function openDebugResourceEditMenu(realPlayer, civId, back) {
  */
 async function openDebugTileMenu(realPlayer, tx, tz) {
     const tile = getTile(tx, tz);
-    if (!tile) { sendLocalized(realPlayer, tr("§cこのマスの情報が取得できません。", "§cCould not get this tile's info.")); await openMainMenu(realPlayer); return; }
+    if (!tile) { sendLocalized(realPlayer, tr("§cこのマスの情報が取得できません。", "§cCould not get this tile's info.")); await openAdminMenu(realPlayer); return; }
 
     const body = [
         tr(`§7座標: (${tx}, ${tz})`, `§7Coords: (${tx}, ${tz})`),
@@ -1651,7 +1658,7 @@ async function openDebugTileMenu(realPlayer, tx, tz) {
     const form = new ActionFormData().title(tr("§c[Debug] デバッグ: マス編集", "§c[Debug] Debug: Edit Tile")).body(body.join("\n"));
     for (const b of buttons) form.button(b.text);
     const res = await form.show(realPlayer);
-    if (res.canceled || res.selection === undefined) { await openMainMenu(realPlayer); return; }
+    if (res.canceled || res.selection === undefined) { await openAdminMenu(realPlayer); return; }
     const action = buttons[res.selection]?.action;
 
     switch (action) {
@@ -1664,7 +1671,7 @@ async function openDebugTileMenu(realPlayer, tx, tz) {
         case "combatunit": await openDebugCombatUnitMenu(realPlayer, tx, tz); break;
         case "religiousunit": await openDebugReligiousUnitMenu(realPlayer, tx, tz); break;
         case "pressure": await openDebugPressureMenu(realPlayer, tx, tz); break;
-        default: await openMainMenu(realPlayer); break;
+        default: await openAdminMenu(realPlayer); break;
     }
 }
 
@@ -1727,7 +1734,7 @@ async function openDebugProgressMenu(realPlayer, tx, tz, ownerId, kind) {
 async function openDebugTerrainMenu(realPlayer, tx, tz) {
     const tiles = getTiles();
     const tile = tiles[`${tx},${tz}`];
-    if (!tile) { await openMainMenu(realPlayer); return; }
+    if (!tile) { await openAdminMenu(realPlayer); return; }
 
     const terrainIds = Object.keys(TERRAIN_TYPES);
     const terrainLabels = terrainIds.map(id => TERRAIN_TYPES[id].label);
@@ -1762,7 +1769,7 @@ async function openDebugTerrainMenu(realPlayer, tx, tz) {
 async function openDebugOwnerMenu(realPlayer, tx, tz) {
     const tiles = getTiles();
     const tile = tiles[`${tx},${tz}`];
-    if (!tile) { await openMainMenu(realPlayer); return; }
+    if (!tile) { await openAdminMenu(realPlayer); return; }
     const turn = getTurnState();
     const civIds = Array.isArray(turn.playerOrder) ? turn.playerOrder : [];
 
@@ -1860,7 +1867,7 @@ async function openDebugCityMenu(realPlayer, tx, tz) {
 async function openDebugFacilityMenu(realPlayer, tx, tz) {
     const tiles = getTiles();
     const tile = tiles[`${tx},${tz}`];
-    if (!tile) { await openMainMenu(realPlayer); return; }
+    if (!tile) { await openAdminMenu(realPlayer); return; }
 
     const facilityIds = getFacilityIds();
     const buttons = facilityIds.map(id => ({ text: tr(`${getFacilityDef(id)?.icon ?? ""} ${getFacilityDef(id)?.label ?? id}を設置する`, `Build ${getFacilityDef(id)?.icon ?? ""} ${getFacilityDef(id)?.label ?? id}`), facilityId: id }));
@@ -1890,7 +1897,7 @@ async function openDebugFacilityMenu(realPlayer, tx, tz) {
 async function openDebugDistrictMenu(realPlayer, tx, tz) {
     const tiles = getTiles();
     const tile = tiles[`${tx},${tz}`];
-    if (!tile) { await openMainMenu(realPlayer); return; }
+    if (!tile) { await openAdminMenu(realPlayer); return; }
 
     const districtIds = getDistrictIds();
     const buttons = districtIds.map(id => ({ text: tr(`${getDistrictDef(id)?.icon ?? ""} ${getDistrictDef(id)?.label ?? id}を配置する`, `Place ${getDistrictDef(id)?.icon ?? ""} ${getDistrictDef(id)?.label ?? id}`), districtId: id }));
@@ -1922,7 +1929,7 @@ async function openDebugDistrictMenu(realPlayer, tx, tz) {
 async function openDebugCombatUnitMenu(realPlayer, tx, tz) {
     const tiles = getTiles();
     const tile = tiles[`${tx},${tz}`];
-    if (!tile) { await openMainMenu(realPlayer); return; }
+    if (!tile) { await openAdminMenu(realPlayer); return; }
     const unit = tile.combatUnit;
 
     const actionButtons = [{ text: unit ? tr("[Edit] 編集する", "[Edit] Edit") : tr("[Add] 配置する", "[Add] Place"), act: "edit" }];
@@ -1973,7 +1980,7 @@ async function openDebugCombatUnitMenu(realPlayer, tx, tz) {
         .textField(tr("攻撃距離 (attackRange)", "Attack range (attackRange)"), tr("例: 1", "e.g. 1"), { defaultValue: String(unit?.attackRange ?? 1) });
 
     const modalRes = await modal.show(realPlayer);
-    if (modalRes.canceled) { await openDebugTileMenu(realPlayer, tx, tz); return; }
+    if (modalRes.canceled) { await openDebugCombatUnitMenu(realPlayer, tx, tz); return; }
 
     const [label, ownerIndex, domainIndex, classIndex, hpStr, maxHpStr, strStr, rangedStr, meleeStr, moveStr, moveRemStr, rangeStr] = modalRes.formValues;
     const newOwnerId = civIds.length ? (civIds[ownerIndex] ?? ownerCivId) : ownerCivId;
@@ -2005,7 +2012,7 @@ async function openDebugCombatUnitMenu(realPlayer, tx, tz) {
 async function openDebugReligiousUnitMenu(realPlayer, tx, tz) {
     const tiles = getTiles();
     const tile = tiles[`${tx},${tz}`];
-    if (!tile) { await openMainMenu(realPlayer); return; }
+    if (!tile) { await openAdminMenu(realPlayer); return; }
     const unit = tile.religiousUnit;
 
     const actionButtons = [{ text: unit ? tr("[Edit] 編集する", "[Edit] Edit") : tr("[Add] 配置する", "[Add] Place"), act: "edit" }];
@@ -2046,7 +2053,7 @@ async function openDebugReligiousUnitMenu(realPlayer, tx, tz) {
         .textField(tr("布教力 (evangelismPower)", "Spread charges (evangelismPower)"), tr("例: 3", "e.g. 3"), { defaultValue: String(unit?.evangelismPower ?? 3) });
 
     const modalRes = await modal.show(realPlayer);
-    if (modalRes.canceled) { await openDebugTileMenu(realPlayer, tx, tz); return; }
+    if (modalRes.canceled) { await openDebugReligiousUnitMenu(realPlayer, tx, tz); return; }
 
     const [label, ownerIndex, hpStr, maxHpStr, strStr, moveStr, moveRemStr, evangelismStr] = modalRes.formValues;
     const newOwnerId = civIds.length ? (civIds[ownerIndex] ?? ownerCivId) : ownerCivId;
@@ -2113,19 +2120,20 @@ async function openDebugPressureMenu(realPlayer, tx, tz) {
  *    カテゴリ内のボタンは全て PRODUCTION_DEFS から自動生成するため、
  *    新しい生産物を増やしてもこのファイルは変更不要。
  */
-async function openProductionMenu(player, tx, tz) {
+async function openProductionMenu(player, tx, tz, onBack = () => openMainMenu(player)) {
     const form = new ActionFormData()
         .title(tr("[Production] 生産メニュー", "[Production] Production Menu"))
         .body(tr("生産する種類のカテゴリを選択してください。", "Choose a production category."))
         .button(tr("§b[Worker] ユニット生産", "§b[Worker] Units"))
         .button(tr("§e[Trade] 建造物生産", "§e[Trade] Buildings"))
-        .button(tr("閉じる", "Close"));
+        .button(tr("戻る", "Back"));
 
     const res = await form.show(getRealPlayer(player));
     if (res.canceled || res.selection === undefined) return;
 
-    if (res.selection === 0) await openProductionCategoryMenu(player, tx, tz, "unit");
-    else if (res.selection === 1) await openProductionCategoryMenu(player, tx, tz, "building");
+    if (res.selection === 0) await openProductionCategoryMenu(player, tx, tz, "unit", onBack);
+    else if (res.selection === 1) await openProductionCategoryMenu(player, tx, tz, "building", onBack);
+    else await onBack();
 }
 
 /**
@@ -2134,7 +2142,7 @@ async function openProductionMenu(player, tx, tz) {
  * 都市は同時に1つの生産しか進行できないため、既に何か生産中の場合は
  * その進捗表示と「中止」ボタンのみを出す。
  */
-async function openProductionCategoryMenu(player, tx, tz, category) {
+async function openProductionCategoryMenu(player, tx, tz, category, onBack) {
     const tile = getTile(tx, tz);
     if (!tile || !tile.city) return;
     const city = tile.city;
@@ -2216,7 +2224,7 @@ async function openProductionCategoryMenu(player, tx, tz, category) {
         const id = action.slice("start:".length);
         (await import("./commands.js")).cmdStartProduction(player, id);
     } else if (action === "back") {
-        await openProductionMenu(player, tx, tz);
+        await openProductionMenu(player, tx, tz, onBack);
     }
 }
 
@@ -2334,7 +2342,7 @@ async function openMissileLaunchMenu(player, tx, tz) {
         .textField(tr(`目標マスのZ座標 (0〜${config.height - 1})`, `Target tile Z (0-${config.height - 1})`), tr("例: 5", "e.g. 5"), { defaultValue: "" });
 
     const res = await form.show(getRealPlayer(player));
-    if (res.canceled) return;
+    if (res.canceled) { await openMainMenu(player); return; }
 
     const targetTx = parseInt(res.formValues[0], 10);
     const targetTz = parseInt(res.formValues[1], 10);
@@ -2394,7 +2402,7 @@ async function openGreatPersonMenu(player) {
 }
 
 /** 研究ツリー／社会制度ツリーの共通選択画面。 */
-export async function openProgressMenu(player, kind) {
+export async function openProgressMenu(player, kind, onBack = () => openMainMenu(player)) {
     const state = getProgressState(player, kind);
     const defs = getDefinitions(kind);
     const activeDef = state.activeId ? defs[state.activeId] : null;
@@ -2445,7 +2453,7 @@ export async function openProgressMenu(player, kind) {
 
     const action = buttons[result.selection]?.action;
     if (action === "back") {
-        await openMainMenu(player);
+        await onBack();
     } else if (action) {
         (await import("./commands.js")).cmdStartProgress(player, kind, action);
     }
@@ -2508,14 +2516,18 @@ export function openDiplomacyMenu(player, allCivs) {
         form.button(`${civ.name}\n${statusTag}`);
     });
 
-    form.show(realPlayer).then(res => {
-        if (res.canceled) return;
+    form.button(tr("戻る", "Back"));
+
+    return form.show(realPlayer).then(res => {
+        if (res.canceled || res.selection === undefined) return;
 
         if (res.selection === 0) {
-            openIncomingRequestsMenu(player, civList);
+            return openIncomingRequestsMenu(player, civList);
+        } else if (res.selection > otherCivs.length) {
+            return openMainMenu(player);
         } else {
             const targetCiv = otherCivs[res.selection - 1];
-            openCivDiplomacyDetail(player, targetCiv, civList);
+            return openCivDiplomacyDetail(player, targetCiv, civList);
         }
     });
 }
@@ -2531,14 +2543,25 @@ async function openDiplomacyPicker(player) {
         if (picked === "homeback") return openMainMenu(player);
         if (picked.startsWith(PICK_REQUEST_PREFIX)) {
             const request = getRequestsFor(player).find((r) => `${r.id}` === picked.slice(PICK_REQUEST_PREFIX.length));
-            if (request) note = await answerRequest(player, request, civs) ?? "";
+            if (request) {
+                const answer = await answerRequest(player, request, civs);
+                if (answer === undefined) return;
+                note = answer ?? "";
+            }
             continue;
         }
         const target = civs.find((c) => c.id === picked.slice(PICK_CIV_PREFIX.length));
         if (!target) continue;
-        const action = await showCivPicker(player, target, describeCivDiplomacy(player, target));
-        if (!action) return;
-        if (action !== "homeback") note = await runCivDiplomacyAction(player, target, action) ?? "";
+        // やめたときは、国の一覧ではなく、同じ国の画面に戻る。
+        while (true) {
+            const action = await showCivPicker(player, target, describeCivDiplomacy(player, target));
+            if (!action) return;
+            if (action === "homeback") break;
+            const done = await runCivDiplomacyAction(player, target, action);
+            if (done === undefined) continue;
+            note = done;
+            break;
+        }
     }
 }
 
@@ -2552,7 +2575,7 @@ function openIncomingRequestsMenu(player, allCivs) {
 
     if (requests.length === 0) {
         sendLocalized(player, tr("§7届いている外交提案はありません。", "§7There are no incoming diplomatic proposals."));
-        return;
+        return openDiplomacyMenu(player, allCivs);
     }
 
     const form = new ActionFormData()
@@ -2564,34 +2587,36 @@ function openIncomingRequestsMenu(player, allCivs) {
         form.button(tr(`【${r.fromName}】からの${typeLabel}の提案`, `${typeLabel} proposal from [${r.fromName}]`));
     });
 
-    form.show(realPlayer).then(res => {
-        if (res.canceled) return;
-        answerRequest(player, requests[res.selection], allCivs);
+    form.button(tr("戻る", "Back"));
+
+    return form.show(realPlayer).then(async res => {
+        if (res.canceled || res.selection === undefined) return;
+        if (res.selection >= requests.length) return openDiplomacyMenu(player, allCivs);
+        const answer = await answerRequest(player, requests[res.selection], allCivs);
+        if (answer === null) return openIncomingRequestsMenu(player, allCivs);
     });
 }
 
-/** 届いた提案1件を承認するか拒否するか選んでもらう。結果の文章を返す(選ばずに閉じたら undefined)。 */
-function answerRequest(player, selectedReq, allCivs) {
-    const realPlayer = getRealPlayer(player);
-    const myCiv = player;
+/** 届いた提案1件を承認するか拒否するか選んでもらう。結果の文章を返す(「戻る」は null、選ばずに閉じたら undefined)。 */
+async function answerRequest(player, selectedReq, allCivs) {
     const typeLabel = getRelationTypeLabel(selectedReq.type);
-    return new MessageFormData()
-            .title(tr(`提案の確認: ${selectedReq.fromName}`, `Review Proposal: ${selectedReq.fromName}`))
-            .body(tr(`【${selectedReq.fromName}】から【${typeLabel}】の提案が届いています。\n承認しますか？`, `[${selectedReq.fromName}] has proposed a [${typeLabel}].\nAccept?`))
-            .button1(tr("拒否する", "Decline"))
-            .button2(tr("承認する", "Accept"))
-            .show(realPlayer)
-            .then(actionRes => {
-                if (actionRes.canceled) return;
+    // 💡 2択の確認画面(MessageFormData)には「戻る」を置けないので、小さなメニューで出す。
+    const answer = await chooseAction(
+        player,
+        tr(`提案の確認: ${selectedReq.fromName}`, `Review Proposal: ${selectedReq.fromName}`),
+        tr(`【${selectedReq.fromName}】から【${typeLabel}】の提案が届いています。\n承認しますか？`, `[${selectedReq.fromName}] has proposed a [${typeLabel}].\nAccept it?`),
+        [
+            { text: tr("§a承認する", "§aAccept"), action: "accept" },
+            { text: tr("§c拒否する", "§cDecline"), action: "reject" },
+            { text: tr("戻る", "Back"), action: null },
+        ],
+    );
+    if (!answer) return answer;
 
-                const fromCiv = allCivs.find(c => c.id === selectedReq.fromId) ?? getCivStorageHandle(selectedReq.fromId) ?? { id: selectedReq.fromId };
-
-                const result = actionRes.selection === 1
-                    ? acceptRequest(myCiv, fromCiv, selectedReq.id)
-                    : rejectRequest(myCiv, selectedReq.id);
-                sendLocalized(player, result.message);
-                return result.message;
-            });
+    const fromCiv = allCivs.find(c => c.id === selectedReq.fromId) ?? getCivStorageHandle(selectedReq.fromId) ?? { id: selectedReq.fromId };
+    const result = answer === "accept" ? acceptRequest(player, fromCiv, selectedReq.id) : rejectRequest(player, selectedReq.id);
+    sendLocalized(player, result.message);
+    return result.message;
 }
 
 /** 相手国との関係の説明と、今できることを組み立てる(元の画面と新しい画面の両方で使う)。 */
@@ -2666,13 +2691,17 @@ function openCivDiplomacyDetail(player, targetCiv, allCivs) {
         .body(body.join("\n"));
     for (const btn of buttons) form.button(btn.text);
 
-    form.show(realPlayer).then(res => {
-        if (res.canceled) return;
-        runCivDiplomacyAction(player, targetCiv, buttons[res.selection]?.action);
+    form.button(tr("戻る", "Back"));
+
+    return form.show(realPlayer).then(async res => {
+        if (res.canceled || res.selection === undefined) return;
+        if (res.selection >= buttons.length) return openDiplomacyMenu(player, allCivs);
+        const done = await runCivDiplomacyAction(player, targetCiv, buttons[res.selection].action);
+        if (done === undefined) return openCivDiplomacyDetail(player, targetCiv, allCivs);
     });
 }
 
-/** 相手国の画面で選ばれたことを行う。結果の文章があれば返す。 */
+/** 相手国の画面で選ばれたことを行う。結果の文章を返す(やめたとき・できなかったときは undefined で、同じ国の画面に戻る)。 */
 async function runCivDiplomacyAction(player, targetCiv, action) {
     switch (action) {
         case "proposePact": return sendDiplomaticProposal(player, targetCiv, "pact");
@@ -2754,6 +2783,7 @@ async function promptGiftGold(player, targetCiv) {
     if (res.canceled) return;
     const [amountStr] = res.formValues;
     (await import("./commands.js")).cmdGiftGold(player, targetCiv.id, amountStr);
+    return "";
 }
 
 /** 1ページあたりの選択肢の最大数。ボタンが多すぎるとフォームを開く際に重くなる(数秒固まる)ため制限する。 */
@@ -2842,8 +2872,8 @@ async function dispatchByUnitActionStyle(player, fromTx, fromTz, listFn, monitor
 }
 
 /** 現在位置の戦闘ユニットが移動できるマスを一覧表示する(§7 moveunitアクション、自分の戦闘ユニット一覧からの「移動」)。 */
-async function openCombatUnitMoveMenu(player, fromTx, fromTz) {
-    await dispatchByUnitActionStyle(player, fromTx, fromTz, openCombatUnitMoveMenuList, openCombatUnitMoveMenuMonitor);
+async function openCombatUnitMoveMenu(player, fromTx, fromTz, onBack = () => openMainMenu(player)) {
+    await dispatchByUnitActionStyle(player, fromTx, fromTz, openCombatUnitMoveMenuList, openCombatUnitMoveMenuMonitor, onBack);
 }
 
 /** 移動先の候補に添える都市の説明。人口と住宅上限は、都市の詳細を見られる国(自国・協定相手)の都市だけに出す(§18)。 */
@@ -2855,7 +2885,7 @@ function formatMoveDestinationCity(player, tile) {
 }
 
 /** 現在位置の戦闘ユニットが移動できるマスを一覧表示する(文字リスト版)。 */
-async function openCombatUnitMoveMenuList(player, fromTx, fromTz) {
+async function openCombatUnitMoveMenuList(player, fromTx, fromTz, onBack) {
     const source = getTile(fromTx, fromTz);
     const unit = source?.combatUnit;
     if (!unit || unit.ownerId !== player.id) return;
@@ -2903,7 +2933,7 @@ async function openCombatUnitMoveMenuList(player, fromTx, fromTz) {
         async (action) => {
             await (await import("./commands.js")).cmdMoveCombatUnit(player, fromTx, fromTz, action.tx, action.tz);
         },
-        async () => { await openMainMenu(player); },
+        onBack,
     );
 }
 
@@ -2920,7 +2950,7 @@ const UNIT_PICKER_CONTROL_WEST_COL = 2;
 const UNIT_PICKER_CONTROL_NORTH_COL = 5;
 const UNIT_PICKER_CONTROL_SOUTH_COL = MONITOR_COLS - 1 - 5;
 const UNIT_PICKER_CONTROL_EAST_COL = MONITOR_COLS - 1 - 2;
-const UNIT_PICKER_CONTROL_CLOSE_COL = MONITOR_COLS - 1;
+const UNIT_PICKER_CONTROL_BACK_COL = MONITOR_COLS - 1;
 
 /**
  * 表示範囲を「centerTx/centerTzを中心に据えつつ、マップ端ではみ出さないようclampする」方式
@@ -2948,17 +2978,18 @@ function getUnitPickerViewport(config, centerTx, centerTz, viewTx, viewTz) {
  * openMapMonitorMenuと同じ、押すたびに表示範囲を1画面ぶんずらして開き直す方式)を置き、
  * 攻撃距離・移動力が届く範囲がグリッドに収まりきらない場合でも見て回れるようにしてある。
  * 選択可能なマスを選ぶとonSelect(tx, tz)を呼ぶ。それ以外の選択(選択不可のマスや使い方欄)は
- * 同じ範囲を再表示するだけ、閉じるボタンとキャンセルは素直に閉じる。
+ * 同じ範囲を再表示するだけ。戻るボタンは onBack を呼び、キャンセルは素直に閉じる。
  * @param {string} title
  * @param {number} centerTx
  * @param {number} centerTz
  * @param {(tx: number, tz: number, tile: object) => ({icon: string, name: string, lore?: string[]}|null)} resolveMarker
  * @param {(tx: number, tz: number) => Promise<void>} onSelect
  * @param {string[]} usageLore 使い方欄のロア(マーカーの色の意味などをここで説明する)
+ * @param {() => Promise<void>} onBack 「戻る」が選ばれた時の処理(1つ前の画面を開く)
  * @param {number} [viewTx]
  * @param {number} [viewTz]
  */
-async function openUnitPickerMonitor(player, title, centerTx, centerTz, resolveMarker, onSelect, usageLore, viewTx, viewTz) {
+async function openUnitPickerMonitor(player, title, centerTx, centerTz, resolveMarker, onSelect, usageLore, onBack, viewTx, viewTz) {
     const realPlayer = getRealPlayer(player);
     const config = getMapConfig();
     if (!config) { await openMainMenu(player); return; }
@@ -2994,7 +3025,7 @@ async function openUnitPickerMonitor(player, title, centerTx, centerTz, resolveM
     monitor.cell(b + UNIT_PICKER_CONTROL_NORTH_COL, tr("§b▲ 北へ移動", "§b▲ Move north"), null, "textures/ui/monitor/arrow_up");
     monitor.cell(b + UNIT_PICKER_CONTROL_SOUTH_COL, tr("§b▼ 南へ移動", "§b▼ Move south"), null, "textures/ui/monitor/arrow_down");
     monitor.cell(b + UNIT_PICKER_CONTROL_EAST_COL, tr("§b▶ 東へ移動", "§b▶ Move east"), null, "textures/ui/monitor/arrow_right");
-    monitor.cell(b + UNIT_PICKER_CONTROL_CLOSE_COL, tr("§c閉じる", "§cClose"), null, "minecraft:barrier");
+    monitor.cell(b + UNIT_PICKER_CONTROL_BACK_COL, tr("§c戻る", "§cBack"), null, "minecraft:barrier");
 
     const res = await monitor.show(realPlayer);
     if (res.canceled || res.selection === undefined) return;
@@ -3003,19 +3034,19 @@ async function openUnitPickerMonitor(player, title, centerTx, centerTz, resolveM
     const selCol = res.selection % MONITOR_COLS;
     if (selRow === UNIT_PICKER_CONTROL_ROW) {
         switch (selCol) {
-            case UNIT_PICKER_CONTROL_WEST_COL: await openUnitPickerMonitor(player, title, centerTx, centerTz, resolveMarker, onSelect, usageLore, viewStartTx - cols, viewStartTz); return;
-            case UNIT_PICKER_CONTROL_NORTH_COL: await openUnitPickerMonitor(player, title, centerTx, centerTz, resolveMarker, onSelect, usageLore, viewStartTx, viewStartTz - rows); return;
-            case UNIT_PICKER_CONTROL_SOUTH_COL: await openUnitPickerMonitor(player, title, centerTx, centerTz, resolveMarker, onSelect, usageLore, viewStartTx, viewStartTz + rows); return;
-            case UNIT_PICKER_CONTROL_EAST_COL: await openUnitPickerMonitor(player, title, centerTx, centerTz, resolveMarker, onSelect, usageLore, viewStartTx + cols, viewStartTz); return;
-            case UNIT_PICKER_CONTROL_CLOSE_COL: return; // 閉じる
+            case UNIT_PICKER_CONTROL_WEST_COL: await openUnitPickerMonitor(player, title, centerTx, centerTz, resolveMarker, onSelect, usageLore, onBack, viewStartTx - cols, viewStartTz); return;
+            case UNIT_PICKER_CONTROL_NORTH_COL: await openUnitPickerMonitor(player, title, centerTx, centerTz, resolveMarker, onSelect, usageLore, onBack, viewStartTx, viewStartTz - rows); return;
+            case UNIT_PICKER_CONTROL_SOUTH_COL: await openUnitPickerMonitor(player, title, centerTx, centerTz, resolveMarker, onSelect, usageLore, onBack, viewStartTx, viewStartTz + rows); return;
+            case UNIT_PICKER_CONTROL_EAST_COL: await openUnitPickerMonitor(player, title, centerTx, centerTz, resolveMarker, onSelect, usageLore, onBack, viewStartTx + cols, viewStartTz); return;
+            case UNIT_PICKER_CONTROL_BACK_COL: await onBack(); return;
         }
-        await openUnitPickerMonitor(player, title, centerTx, centerTz, resolveMarker, onSelect, usageLore, viewStartTx, viewStartTz); // 使い方欄をタップした場合は同じ範囲を再表示
+        await openUnitPickerMonitor(player, title, centerTx, centerTz, resolveMarker, onSelect, usageLore, onBack, viewStartTx, viewStartTz); // 使い方欄をタップした場合は同じ範囲を再表示
         return;
     }
 
     const target = selectableBySlot.get(res.selection);
     if (target) await onSelect(target.tx, target.tz);
-    else await openUnitPickerMonitor(player, title, centerTx, centerTz, resolveMarker, onSelect, usageLore, viewStartTx, viewStartTz); // 選択不可のマスをタップした場合は同じ範囲を再表示
+    else await openUnitPickerMonitor(player, title, centerTx, centerTz, resolveMarker, onSelect, usageLore, onBack, viewStartTx, viewStartTz); // 選択不可のマスをタップした場合は同じ範囲を再表示
 }
 
 /**
@@ -3023,7 +3054,7 @@ async function openUnitPickerMonitor(player, title, centerTx, centerTz, resolveM
  * 選ぶ(モニター版)。移動可能なマスは専用のマーカーテクスチャ(move_reachable、
  * 白枠+ミント色)で強調し、選ぶとその場でcmdMoveCombatUnitを呼ぶ。
  */
-async function openCombatUnitMoveMenuMonitor(player, fromTx, fromTz) {
+async function openCombatUnitMoveMenuMonitor(player, fromTx, fromTz, onBack) {
     const source = getTile(fromTx, fromTz);
     const unit = source?.combatUnit;
     if (!unit || unit.ownerId !== player.id) return;
@@ -3045,20 +3076,20 @@ async function openCombatUnitMoveMenuMonitor(player, fromTx, fromTz) {
     await openUnitPickerMonitor(player, title, fromTx, fromTz, resolveMarker, onSelect, [
         tr("§7矢印ボタンで表示範囲を移動できます。", "§7Use the arrow buttons to move the view."),
         tr("§7ミント色のマスが移動可能な範囲です。", "§7Mint-colored tiles are within movement range."),
-    ]);
+    ], onBack);
 }
 
 /**
  * 現在位置の戦闘ユニットが攻撃できるマスを表示する。openCombatUnitMoveMenuと同じく、
  * プレイヤー個人の設定(UNIT_ACTION_UI_STYLE_KEY)で文字リスト版/モニター版を振り分ける窓口。
  */
-async function openCombatUnitAttackMenu(player, fromTx, fromTz) {
+async function openCombatUnitAttackMenu(player, fromTx, fromTz, onBack = () => openMainMenu(player)) {
     // 💡 新しいメニュー(§18)では、結果を見てから攻撃できる専用の画面にする。
     if (getMenuStyle(getRealPlayer(player)) === HOME_MENU_STYLE) {
-        if (await openBattleView(player, getMapConfig(), fromTx, fromTz) === "homeback") await openMainMenu(player);
+        if (await openBattleView(player, getMapConfig(), fromTx, fromTz) === "homeback") await onBack();
         return;
     }
-    await dispatchByUnitActionStyle(player, fromTx, fromTz, openCombatUnitAttackMenuList, openCombatUnitAttackMenuMonitor);
+    await dispatchByUnitActionStyle(player, fromTx, fromTz, openCombatUnitAttackMenuList, openCombatUnitAttackMenuMonitor, onBack);
 }
 
 /**
@@ -3066,7 +3097,7 @@ async function openCombatUnitAttackMenu(player, fromTx, fromTz) {
  * (文字リスト版)。攻撃距離は移動タブと同じ考え方(マス目の最大差)で、移動力(または明示的な
  * 攻撃距離)ぶんの範囲。
  */
-async function openCombatUnitAttackMenuList(player, fromTx, fromTz) {
+async function openCombatUnitAttackMenuList(player, fromTx, fromTz, onBack) {
     const source = getTile(fromTx, fromTz);
     const unit = source?.combatUnit;
     if (!unit || unit.ownerId !== player.id) return;
@@ -3118,7 +3149,7 @@ async function openCombatUnitAttackMenuList(player, fromTx, fromTz) {
             if (action.type === "city") commands.cmdAttackCity(player, fromTx, fromTz, action.tx, action.tz);
             else commands.cmdAttackCombatUnit(player, fromTx, fromTz, action.tx, action.tz);
         },
-        async () => { await openMainMenu(player); },
+        onBack,
     );
 }
 
@@ -3128,7 +3159,7 @@ async function openCombatUnitAttackMenuList(player, fromTx, fromTz) {
  * (attack_target、白枠+赤色。移動先マーカーのmove_reachableと対になる色)で強調し、
  * 選ぶとその場でcmdAttackCombatUnit/cmdAttackCityを呼ぶ。
  */
-async function openCombatUnitAttackMenuMonitor(player, fromTx, fromTz) {
+async function openCombatUnitAttackMenuMonitor(player, fromTx, fromTz, onBack) {
     const source = getTile(fromTx, fromTz);
     const unit = source?.combatUnit;
     if (!unit || unit.ownerId !== player.id) return;
@@ -3180,7 +3211,7 @@ async function openCombatUnitAttackMenuMonitor(player, fromTx, fromTz) {
     await openUnitPickerMonitor(player, title, fromTx, fromTz, resolveMarker, onSelect, [
         tr("§7矢印ボタンで表示範囲を移動できます。", "§7Use the arrow buttons to move the view."),
         tr("§7赤色のマスが攻撃可能な対象(敵ユニット・敵都市)です。", "§7Red tiles are targets you can attack (enemy units/cities)."),
-    ]);
+    ], onBack);
 }
 
 /** [Siege] 防壁を持つ都市の遠距離攻撃メニュー。範囲内(CITY_RANGED_ATTACK_RANGE)の敵ユニットを一覧表示する。 */
@@ -3301,8 +3332,9 @@ async function openUnitActionMenu(player, tx, tz) {
     const action = await chooseAction(player, unit.label ?? tr("戦闘ユニット", "Combat unit"), body.join("\n"), buttons);
     if (action === undefined) return;
 
-    if (action === "move") await openCombatUnitMoveMenu(player, tx, tz);
-    else if (action === "attack") await openCombatUnitAttackMenu(player, tx, tz);
+    const backHere = () => openUnitActionMenu(player, tx, tz);
+    if (action === "move") await openCombatUnitMoveMenu(player, tx, tz, backHere);
+    else if (action === "attack") await openCombatUnitAttackMenu(player, tx, tz, backHere);
     else await openMyUnitsMenu(player);
 }
 
@@ -3493,7 +3525,7 @@ async function openAirStrikeMenuMonitor(player, baseTx, baseTz, unitIndex) {
     await openUnitPickerMonitor(player, title, baseTx, baseTz, resolveMarker, onSelect, [
         tr("§7矢印ボタンで表示範囲を移動できます。", "§7Use the arrow buttons to move the view."),
         tr("§7赤色のマスが出撃可能な対象(敵ユニット・敵都市)です。", "§7Red tiles are sortie targets (enemy units/cities)."),
-    ]);
+    ], () => openAirUnitActionMenu(player, baseTx, baseTz, unitIndex));
 }
 
 /**
@@ -3586,7 +3618,7 @@ async function openAirPillageMenuMonitor(player, baseTx, baseTz, unitIndex) {
         tr("§7矢印ボタンで表示範囲を移動できます。", "§7Use the arrow buttons to move the view."),
         tr("§7赤色のマスが略奪可能な対象(敵国の施設・完成済み区域)です。", "§7Red tiles are pillage targets (enemy facilities/completed districts)."),
         tr(`§7HP: ${Math.max(0, Math.round(unit.hp ?? 0))}/${unit.maxHp ?? 100}(略奪には最大値の${Math.round(PILLAGE_MIN_HP_RATIO * 100)}%以上が必要)`, `§7HP: ${Math.max(0, Math.round(unit.hp ?? 0))}/${unit.maxHp ?? 100} (pillaging requires at least ${Math.round(PILLAGE_MIN_HP_RATIO * 100)}% of max)`),
-    ]);
+    ], () => openAirUnitActionMenu(player, baseTx, baseTz, unitIndex));
 }
 
 /**
@@ -3668,7 +3700,7 @@ async function openAirRebaseMenuMonitor(player, baseTx, baseTz, unitIndex) {
     await openUnitPickerMonitor(player, title, baseTx, baseTz, resolveMarker, onSelect, [
         tr("§7矢印ボタンで表示範囲を移動できます。", "§7Use the arrow buttons to move the view."),
         tr("§7ミント色のマスが移設可能な自国の航空基地です。", "§7Mint-colored tiles are your airbases you can rebase to."),
-    ]);
+    ], () => openAirUnitActionMenu(player, baseTx, baseTz, unitIndex));
 }
 
 /**
@@ -3732,7 +3764,8 @@ async function openReligionMenu(player) {
     if (action === "rename") {
         const renameForm = new ModalFormData().title(tr("宗教の名前を変更", "Rename Religion")).textField(tr("新しい名前", "New name"), religionName, { defaultValue: religionName });
         const renameRes = await renameForm.show(realPlayer);
-        if (!renameRes.canceled) {
+        if (renameRes.canceled) await openReligionMenu(player);
+        else {
             const newName = renameRes.formValues[0];
             if (newName && newName.trim() !== "") (await import("./commands.js")).cmdRenameReligion(player, newName.trim());
         }
@@ -3890,7 +3923,7 @@ async function openReligiousUnitMoveMenuMonitor(player, fromTx, fromTz) {
     await openUnitPickerMonitor(player, title, fromTx, fromTz, resolveMarker, onSelect, [
         tr("§7矢印ボタンで表示範囲を移動できます。", "§7Use the arrow buttons to move the view."),
         tr("§7ミント色のマスが移動可能な範囲です。", "§7Mint-colored tiles are within movement range."),
-    ]);
+    ], () => openMainMenu(player));
 }
 
 /** 隣接する都市への布教先を一覧表示する。 */
@@ -4002,5 +4035,5 @@ async function openReligiousUnitAttackMenuMonitor(player, fromTx, fromTz) {
     if (!def?.canAttack) usageLore.push(tr("§7このユニットは敵の宗教ユニットを攻撃できません。", "§7This unit cannot attack enemy religious units."));
     else if (unit.hasAttackedThisTurn) usageLore.push(tr("§7この宗教ユニットは今ターン既に攻撃しました。(1ターン1回まで)", "§7This religious unit has already attacked this turn. (Once per turn)"));
 
-    await openUnitPickerMonitor(player, title, fromTx, fromTz, resolveMarker, onSelect, usageLore);
+    await openUnitPickerMonitor(player, title, fromTx, fromTz, resolveMarker, onSelect, usageLore, () => openMainMenu(player));
 }
