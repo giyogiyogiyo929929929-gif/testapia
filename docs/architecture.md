@@ -12,6 +12,7 @@ How the code is organized. Game rules live in `spec/`; rules for writing code li
 | `main.js` | Entry point: event registration, action-bar HUD (0.5s interval), a short-lived city-yield cache keyed off `getStateVersion()` |
 | `state.js` | All persistence: wraps `world` Dynamic Properties with an in-memory cache layer |
 | `mapGen.js` | Map generation (terrain/resource placement), chunked `tickingarea` management for maps larger than the assumed simulation range |
+| `tileShape.js` | Builds the blocks of one tile during map generation: ground, hills, trees, plants, beaches. Looks only (§2) |
 | `civs.js` | Identity resolution for real players vs. virtual test civs, and "which civ am I acting as" switching |
 | `turns.js` | Turn advancement, per-city yield calculation, victory condition checks, missile impact resolution |
 | `production.js` | Production-queue building/unit definitions (`PRODUCTION_DEFS`) and progress |
@@ -33,6 +34,7 @@ How the code is organized. Game rules live in `spec/`; rules for writing code li
 | `cityView.js` | City map screen: lights up tiles where a facility/district fits, previews the real yield gain, and builds there or claims land from afar (§18) |
 | `battleView.js` | Combat forecast screen: HP ranges, kill chance and counterattack before you commit to an attack (§18) |
 | `raceView.js` | Victory race screen: how close each civ is to each kind of win, one row per civ (§18) |
+| `unitBaton.js` | Unit baton item: hold on a unit to light up reachable tiles, release on a tile to move there (§18) |
 | `progressTree.js` | Tech/civic tree screen: tier layout, connector lines, item details |
 | `typeIds.js` | Data table: vanilla typeId → numeric ID for item icons (from Chest-UI, CC BY 4.0). Large; search it rather than reading it |
 | `unitModels.js` | Places and syncs the 3D unit model entities, including move animation and airbase orbiting |

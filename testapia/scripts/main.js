@@ -15,7 +15,8 @@ import { getActingPlayer, getActiveCivId, resolveCivName, getCivStorageHandle, g
 import { buildShortHud, getMenuStyle, HOME_MENU_STYLE } from "./homeMenu.js";
 import { syncUnitLabels } from "./unitLabels.js";
 import { syncUnitModels } from "./unitModels.js";
-import { tr, sendLocalized, setActionBarLocalized } from "./i18n.js";
+import { BATON_ITEM_ID, finishBaton, isUsingBaton, startBaton } from "./unitBaton.js";
+import { tr, localizeFor, sendLocalized, setActionBarLocalized } from "./i18n.js";
 
 const MENU_ITEM_ID = "minecraft:compass";
 
@@ -123,6 +124,14 @@ world.afterEvents.itemUse.subscribe((eventData) => {
     }
 });
 
+// 指揮棒: 押したままで動けるマスを見せ、放すと部隊を動かす(§18)
+world.afterEvents.itemStartUse.subscribe((eventData) => {
+    if (eventData.itemStack?.typeId === BATON_ITEM_ID) startBaton(eventData.source);
+});
+// 💡 放したときにどちらの通知が来ても動くようにする。両方来ても、先に来たほうだけが働く。
+world.afterEvents.itemReleaseUse.subscribe((eventData) => { finishBaton(eventData.source); });
+world.afterEvents.itemStopUse.subscribe((eventData) => { finishBaton(eventData.source); });
+
 // プレイヤー参加時にメニュー用アイテムを渡す
 world.afterEvents.playerSpawn.subscribe((eventData) => {
     if (!eventData.initialSpawn) return;
@@ -136,12 +145,18 @@ world.afterEvents.playerSpawn.subscribe((eventData) => {
             const inv = player.getComponent("minecraft:inventory")?.container;
             if (inv) {
                 // すでに持っているか確認（インベントリがコンパスで埋まるのを防ぐ）
-                const hasCompass = Array.from({ length: inv.size }).some((_, i) => inv.getItem(i)?.typeId === MENU_ITEM_ID);
+                const has = (typeId) => Array.from({ length: inv.size }).some((_, i) => inv.getItem(i)?.typeId === typeId);
                 
-                if (!hasCompass) {
+                if (!has(MENU_ITEM_ID)) {
                     const compass = new ItemStack(MENU_ITEM_ID, 1);
                     compass.nameTag = "§bCiv Menu";
                     inv.addItem(compass);
+                }
+                if (!has(BATON_ITEM_ID)) {
+                    const baton = new ItemStack(BATON_ITEM_ID, 1);
+                    baton.nameTag = localizeFor(player, tr("§b部隊の指揮棒", "§bUnit Baton"));
+                    baton.setLore([localizeFor(player, tr("§7部隊を見て押したまま、行き先で放す", "§7Hold on a unit, release on a tile"))]);
+                    inv.addItem(baton);
                 }
             }
         } catch (e) {
@@ -191,6 +206,7 @@ system.runInterval(() => {
     syncUnitModels();
 
     for (const player of world.getAllPlayers()) {
+        if (isUsingBaton(player)) continue; // 指揮棒の案内を上書きしない
         // ==========================================
         // 1. ゲーム開始前：参加者の名前を一覧表示
         // ==========================================

@@ -108,9 +108,11 @@ function drawMap(form, actions, player, unit, from, tiles, targets, selected, or
     }
 }
 
+const hpText = (name, hp, range) => tr(`${name} §f${shownHp(hp)} → ${rangeText(range)}`, `${name} §f${shownHp(hp)} -> ${rangeText(range)}`);
+
 /** HPの1行と棒。range は攻撃したあとの [最低, 最高]。 */
 function drawHp(form, line, name, hp, max, range) {
-    form.setSlot(SLOTS.label + line, tr(`${name} §f${shownHp(hp)} → ${rangeText(range)}`, `${name} §f${shownHp(hp)} -> ${rangeText(range)}`));
+    form.setSlot(SLOTS.label + line, hpText(name, hp, range));
     // 💡 少しでも残るなら、棒も1目盛りは残す。
     const steps = (value) => (value <= 0 ? 0 : Math.max(1, Math.min(BAR_STEPS, Math.round((value / max) * BAR_STEPS))));
     const layers = ["back", `lose_${steps(hp)}`, `maybe_${steps(range[1])}`, `keep_${steps(range[0])}`];
@@ -128,8 +130,8 @@ function drawForecast(form, unit, target) {
     if (target.city?.wall) drawHp(form, 2, tr("§7防壁", "§7Wall"), wallHp(target.city), WALL_MAX_HP, preview.wallHp);
 }
 
-/** 相手を選んだときの説明。大事な順に並べ、入らない分は出さない。 */
-function forecastLines(unit, target) {
+/** 倒せる見込みと、反撃の2行。 */
+function outcomeLines(unit, target) {
     const { preview, kind } = target;
     const lines = [];
     if (kind === "city") {
@@ -145,7 +147,24 @@ function forecastLines(unit, target) {
     else if (preview.attackerHp[0] < shownHp(unit.hp)) lines.push(tr("§f反撃を受ける", "§fIt will strike back"));
     else if (preview.counterSkippedReason === "outOfDefenderRange") lines.push(tr("§a反撃なし(相手の射程の外)", "§aNo counter (out of its range)"));
     else lines.push(tr("§a反撃なし", "§aNo counterattack"));
+    return lines;
+}
 
+/** 画面を開かずに見せる、短い予測(指揮棒の浮いた文字。unitBaton.js)。 */
+export function shortForecastLines(unit, target) {
+    const { preview, city } = target;
+    const lines = [
+        city ? hpText(`§c${city.name}`, cityHp(city), preview.targetHp) : hpText(`§c${target.unit.label ?? target.unit.id}`, target.unit.hp, preview.targetHp),
+        hpText(`§b${unit.label ?? unit.id}`, unit.hp, preview.attackerHp),
+    ];
+    if (city?.wall) lines.splice(1, 0, hpText(tr("§7防壁", "§7Wall"), wallHp(city), preview.wallHp));
+    return [...lines, ...outcomeLines(unit, target)];
+}
+
+/** 相手を選んだときの説明。大事な順に並べ、入らない分は出さない。 */
+function forecastLines(unit, target) {
+    const { preview } = target;
+    const lines = outcomeLines(unit, target);
     lines.push(tr(`§7戦闘力 自分${preview.attackerStrength} 対 相手${preview.targetStrength}`, `§7Strength ${preview.attackerStrength} vs ${preview.targetStrength}`));
     const bonuses = [];
     if (preview.flankingBonus) bonuses.push(tr(`包囲+${preview.flankingBonus}`, `flank +${preview.flankingBonus}`));

@@ -1,6 +1,7 @@
 // commands.js
 import { world, system, BlockPermutation, PlayerPermissionLevel, CustomCommandStatus, CustomCommandParamType, CommandPermissionLevel } from "@minecraft/server";
 import { generateMap, TERRAIN_TYPES, worldToTile, TILE_SIZE, ASSUMED_SIMULATION_RANGE_BLOCKS, isImpassableTerrain, isWaterTerrain } from "./mapGen.js";
+import { clearTrees } from "./tileShape.js";
 import { getMapConfig, setMapConfig, getTile, setTile, resetAll, setTiles, getTiles, broadcast, getMatchSettings, getMapGenSettings, claimWonder, releaseWonder } from "./state.js";
 import { CITY_PROJECTS, canUseCityProject, forgetTileBlocks, joinGame, turnInfoText, isPlayersTurn, endGame, getTurnState, setTurnState, getCityCurrentYields, resolveMissileImpact, getPlayerColor, checkAndAnnounceVictory, connectTradeRoutes, isAlliedOrSameCiv, findInterceptingAntiAirCity } from "./turns.js";
 import { PRODUCTION_DEFS, canStartProduction, startProduction, cancelProduction, tickProduction, addWorkers, consumeWorkerAction, hasAvailableWorkerAction, getProductionIds, RUSH_BUY_GOLD_PER_PRODUCTION, getUnitUpgrade, announceSpaceStart, loseSpaceProgram } from "./production.js";
@@ -892,6 +893,8 @@ export function cmdSettle(player) {
             }
         }
     }
+    // 💡 森の木は伐採(§7)まで残す。ほかの地形の木は飾りなので、都市を建てるときに消す。
+    if (tile.type !== "forest" && tile.type !== "rainforest") clearTrees(dimension, config, tx, tz);
     const blockId = isCapital ? "minecraft:redstone_block" : "minecraft:iron_block";
     dimension.getBlock({ x: cx, y: y + 1, z: cz })?.setPermutation(BlockPermutation.resolve(blockId));
 
@@ -944,20 +947,7 @@ export function cmdChop(player) {
     setTile(tx, tz, tile);
 
     // (演出ブロック消去処理)
-    const dimension = player.dimension;
-    const blockCx = config.originX + tx * TILE_SIZE + 2;
-    const blockCz = config.originZ + tz * TILE_SIZE + 2;
-    const y = config.ySurface;
-    const air = BlockPermutation.resolve("minecraft:air");
-
-    for (let dx = -2; dx <= 2; dx++) {
-        for (let dz = -2; dz <= 2; dz++) {
-            for (let dy = 1; dy <= 8; dy++) {
-                const block = dimension.getBlock({ x: blockCx + dx, y: y + dy, z: blockCz + dz });
-                if (block && (block.typeId.includes("log") || block.typeId.includes("leaves"))) { block.setPermutation(air); }
-            }
-        }
-    }
+    clearTrees(player.dimension, config, tx, tz);
 
     broadcastEffect(() => player.runCommand(`playsound dig.wood @a ${player.location.x} ${player.location.y} ${player.location.z}`));
     broadcast(tr(`§d[Chop] ${player.name} が (${tx}, ${tz}) の森を伐採！【${cityTile.city.name}】の労働者の行動回数を1消費し、同都市の住宅上限が +1！`, `§d[Chop] ${player.name} chopped the forest at (${tx}, ${tz})! Used 1 worker action of [${cityTile.city.name}], and that city's housing limit is +1!`));

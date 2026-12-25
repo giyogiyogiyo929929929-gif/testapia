@@ -1968,6 +1968,179 @@ const tests = {
             assert.equal(tl(2, 2).city.population, 3, `storage ${foodStorage}, ${turns} turns`);
         }
     },
+    async "V11 the baton lights up reachable tiles and moves the unit where it is released"() {
+        const baton = await g.L("unitBaton.js"), combat = await g.L("combat.js");
+        start([a, b]);
+        const unit = { ...P.PRODUCTION_DEFS.warrior, id: "warrior", ownerId: a.id, ownerName: "AA", hp: 100, maxHp: 100, movement: 2, movementRemaining: 2 };
+        const t = tl(5, 5);
+        t.combatUnit = unit;
+        state.setTile(5, 5, t);
+        const lit = new Set();
+        let look = [5, 5];
+        for (const p of [a, b]) Object.assign(p, {
+            selectedSlotIndex: 1,
+            getEntitiesFromViewDirection: () => [],
+            getBlockFromViewDirection: () => look && { block: { location: { x: look[0] * 5 + 1, y: 0, z: look[1] * 5 + 3 } } },
+            getHeadLocation: () => ({ x: 27, y: 21, z: 27 }),
+            getViewDirection: () => ({ x: 0.5, y: -1, z: 0 }),
+            spawnParticle: (id, l, v) => { if (v["variable.tint"].blue === 0.7) lit.add(`${Math.floor(l.x / 5)},${Math.floor(l.z / 5)}`); },
+        });
+        let tick;
+        mc.system.runInterval = (f) => { tick = f; return 7; };
+        const unitAt = (x, z) => tl(x, z).combatUnit?.id;
+
+        baton.startBaton(b); // 手番ではない
+        assert.ok(!baton.isUsingBaton(b));
+        look = [1, 1]; // 部隊のいないマス
+        baton.startBaton(a);
+        assert.ok(!baton.isUsingBaton(a));
+
+        look = [5, 5];
+        const expected = combat.getReachablePositions(unit, 5, 5, state.getTiles(), state.getMapConfig(), 2);
+        baton.startBaton(a);
+        tick();
+        assert.deepEqual([...lit].sort(), [...expected.keys()].sort(), "lit tiles are exactly the reachable ones");
+        look = [10, 10]; // 届かないマスで放すと、やめる
+        await baton.finishBaton(a);
+        assert.equal(unitAt(5, 5), "warrior");
+        assert.ok(!baton.isUsingBaton(a));
+
+        look = [5, 5];
+        baton.startBaton(a);
+        a.selectedSlotIndex = 2; // 持ち替えると、やめる
+        tick();
+        assert.ok(!baton.isUsingBaton(a));
+
+        baton.startBaton(a);
+        look = null; // ブロックを調べられないほど遠いときは、視線と地面が交わるマス(x=37 → 7)
+        await baton.finishBaton(a);
+        await baton.finishBaton(a); // 放した通知が2回来ても、1回だけ動く
+        assert.equal(unitAt(7, 5), "warrior");
+        assert.equal(unitAt(5, 5), undefined);
+        assert.equal(tl(7, 5).combatUnit.movementRemaining, 0);
+    },
+    async "V12 the baton shows the forecast only to its user, and attacks the enemy it is released on"() {
+        const baton = await g.L("unitBaton.js"), i18n = await g.L("i18n.js");
+        start([a, b]);
+        const put = (p, x, z) => {
+            const t = tl(x, z);
+            t.combatUnit = { ...P.PRODUCTION_DEFS.warrior, id: "warrior", label: "戦士", ownerId: p.id, ownerName: p.name, combatStrength: 20, attackRange: 1, hp: 100, maxHp: 100, movement: 1, movementRemaining: 1 };
+            state.setTile(x, z, t);
+        };
+        put(a, 5, 5);
+        put(b, 6, 5);
+        const shown = [];
+        mc.world.primitiveShapesManager.addText = (t) => shown.push(t);
+        let tick, look = [5, 5];
+        mc.system.runInterval = (f) => { tick = f; return 7; };
+        const enemyLit = new Set();
+        Object.assign(a, {
+            selectedSlotIndex: 0,
+            getEntitiesFromViewDirection: () => [],
+            getBlockFromViewDirection: () => ({ block: { location: { x: look[0] * 5 + 1, y: 0, z: look[1] * 5 + 3 } } }),
+            spawnParticle: (id, l, v) => { if (v["variable.tint"].green === 0.2) enemyLit.add(`${Math.floor(l.x / 5)},${Math.floor(l.z / 5)}`); },
+        });
+
+        baton.startBaton(a); // 戦争していない相手は、攻撃できる敵に入らない
+        tick();
+        assert.equal(enemyLit.size, 0);
+        look = [6, 5];
+        await baton.finishBaton(a);
+        assert.equal(tl(6, 5).combatUnit.hp, 100);
+
+        D.declareWar(a, b);
+        look = [5, 5];
+        baton.startBaton(a);
+        tick();
+        assert.deepEqual([...enemyLit], ["6,5"]);
+        look = [6, 5];
+        tick();
+        tick();
+        assert.equal(shown.length, 1, "the text is written once while the aim stays");
+        const [text] = shown;
+        assert.deepEqual([text.defaultVisibleToAll, text.visibleTo], [false, [a]]);
+        const words = String(text.text).replace(/§./g, "");
+        assert.match(words, /戦士 100 → \d+〜\d+\n戦士 100 → \d+〜\d+\n.*倒せ.*\n反撃を受ける\n放すと攻撃/);
+        let removed = 0;
+        text.remove = () => removed++;
+        await baton.finishBaton(a);
+        assert.equal(removed, 1, "the text goes away on release");
+        assert.ok(tl(6, 5).combatUnit.hp < 100, "attacked");
+        assert.equal(tl(5, 5).combatUnit.movementRemaining, 0);
+    },
+    async "M1 map decorations keep the spots the game uses free, and add no yields"() {
+        const mapGen = await g.L("mapGen.js"), shape = await g.L("tileShape.js");
+        const N = 16;
+        const config = { originX: 0, originZ: 0, ySurface: 0, width: N, height: N };
+        const seen = new Set();
+        for (const seed of [11, 22, 33]) {
+            E.blocks.clear();
+            const tiles = {};
+            const result = await mapGen.generateMap(mc.world.getDimension("overworld"), { ...config, seed, useTickingArea: false, genSettings: state.getMapGenSettings() }, (x, z, type, resource) => { tiles[`${x},${z}`] = { type, resource }; });
+            assert.equal(result.failedTiles.length, 0);
+            assert.equal(Object.keys(tiles).length, N * N);
+            for (const [key, id] of E.blocks) {
+                const [x, y, z] = key.split(",").map(Number);
+                const tile = tiles[`${Math.floor(x / 5)},${Math.floor(z / 5)}`];
+                if (!tile || y < 0) continue;
+                const [dx, dz] = [x % 5, z % 5];
+                const at = `${id} at ${dx},${y},${dz} on ${tile.type}`;
+                const resourceBlock = mapGen.RESOURCE_TYPES[tile.resource]?.block;
+                if (/wheat|hay_block|iron_ore|gold_ore|magma/.test(id)) assert.ok(id === resourceBlock && dx === 1 && dz === 2, "yield block that is not the resource: " + at);
+                if (y === 0) continue;
+                seen.add(id);
+                const hill = /stone|andesite|:snow$/.test(id) || id === resourceBlock;
+                assert.ok(y <= (hill ? 5 : 8), "too high: " + at);
+                if (hill) { assert.ok(tile.type.startsWith("mountain"), at); continue; }
+                assert.ok(!(dx % 4 === 0 && dz % 4 === 0), "corner: " + at);
+                if (!/_leaves/.test(id) || y <= 3) assert.ok(!(dx >= 3 && dz >= 3), "unit spot: " + at);
+                if (/_log/.test(id)) assert.ok(["forest", "rainforest", "cold"].includes(tile.type), at);
+            }
+            // 伐採や都市の建設で、マスの木が残らない
+            for (const key in tiles) shape.clearTrees(mc.world.getDimension("overworld"), config, ...key.split(",").map(Number));
+            assert.ok(![...E.blocks.values()].some((id) => /log|leaves/.test(id)));
+        }
+        for (const id of ["short_grass", "cactus", "spruce_log", "oak_leaves", "jungle_log", "waterlily"]) assert.ok(seen.has("minecraft:" + id), id);
+    },
+    async "M2 terrain gathers into regions, keeps its shares, and follows the settings"() {
+        const mapGen = await g.L("mapGen.js");
+        const N = 24;
+        const make = async (seed, biomes) => {
+            const rows = Array.from({ length: N }, () => []);
+            await mapGen.generateMap(mc.world.getDimension("overworld"), { originX: 0, originZ: 0, ySurface: 0, width: N, height: N, seed, useTickingArea: false, genSettings: { biomes, resourceChance: 25 } }, (x, z, type) => { rows[z][x] = type; });
+            return rows;
+        };
+        const count = {}, south = { cold: [], desert: [] };
+        let same = 0, pairs = 0;
+        for (let seed = 1; seed <= 12; seed++) {
+            const rows = await make(seed * 999);
+            rows.forEach((row, z) => row.forEach((type, x) => {
+                const name = type === "mountainRange" ? "mountain" : type;
+                count[name] = (count[name] ?? 0) + 1;
+                south[type]?.push(z);
+                const next = row[x + 1];
+                const plain = ["grassland", "forest", "rainforest", "desert", "cold"];
+                if (!plain.includes(type) || !plain.includes(next)) return;
+                pairs++;
+                if (type === next) same++;
+            }));
+        }
+        assert.ok(same / pairs > 0.5, `neighbours are alike: ${same / pairs}`); // バラバラに決めると約0.22
+        const land = ["grassland", "forest", "rainforest", "desert", "cold", "mountain"];
+        const total = land.reduce((sum, k) => sum + count[k], 0);
+        const weights = land.reduce((sum, k) => sum + mapGen.TERRAIN_TYPES[k].weight, 0);
+        for (const k of land) {
+            const [share, wanted] = [count[k] / total, mapGen.TERRAIN_TYPES[k].weight / weights];
+            assert.ok(Math.abs(share - wanted) < 0.06, `${k}: ${share.toFixed(2)} (wanted ${wanted.toFixed(2)})`);
+        }
+        const mean = (list) => list.reduce((sum, v) => sum + v, 0) / list.length;
+        assert.ok(mean(south.cold) < N * 0.42 && mean(south.desert) > N * 0.58, "cold in the north, desert in the south");
+
+        const off = Object.fromEntries([...land, "sea", "river"].map((k) => [k, { enabled: k === "cold" }]));
+        assert.ok((await make(5, off)).flat().every((t) => t === "cold"), "only the enabled terrain appears");
+        for (const k in off) off[k].enabled = false;
+        assert.ok((await make(5, off)).flat().every((t) => t === "grassland"), "falls back to grassland");
+    },
     async "W1 everyone leaves, then a later player returns: the game resumes with income"() {
         await g.L("main.js");
         start([a, b]);

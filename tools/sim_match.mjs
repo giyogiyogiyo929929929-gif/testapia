@@ -79,6 +79,7 @@ function record() {
         c.tiles++;
         if (!city) continue;
         c.cities++;
+        if (city.isCapital && !c.capital) c.capital = key; // 場所による有利・不利を調べるため
         c.population += city.population;
         c.housing += city.housing;
         if (!city.production && !city.districtConstruction) c.idleCities++;

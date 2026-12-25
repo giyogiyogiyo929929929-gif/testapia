@@ -32,8 +32,8 @@ const GROUND_SCAN_HEIGHT_ABOVE_SURFACE = 4;
 //    出さないように作ってある(gen_tank.js など)。水のマスと飛行船は中心のまま。
 export const LAND_UNIT_OFFSET = 4;
 const TILE_CENTER_OFFSET = 2.5;
-// 地面と見なさないブロック(木・旗・都市のブロック)。見なすと、その上に登ってしまう。
-const NON_GROUND_BLOCK = /(_log|_leaves|_fence|_wool|iron_block|redstone_block)$/;
+// 地面と見なさないブロック(木・草花・旗・都市のブロック)。見なすと、その上に登ってしまう。
+const NON_GROUND_BLOCK = /(_log|_leaves|_fence|_wool|iron_block|redstone_block|short_grass|fern|:bush|deadbush|cactus|snow_layer|waterlily|dandelion|poppy|cornflower|oxeye_daisy|azure_bluet)$/;
 // 足元として調べる範囲(中心からのずれ)。山の段差で、低い側に合わせて埋まるのを防ぐ。
 const FOOTPRINT_OFFSETS = [-0.5, 0.5];
 // 💡 人間プレイヤーが移動を指示したときだけ、瞬間移動ではなく目的地へ直進するアニメーションを

@@ -37,8 +37,9 @@ export class Player{constructor(id,name){this.id=id;this.name=name;this.typeId='
 export const PlayerPermissionLevel={Visitor:0,Member:1,Operator:2,Custom:3};
 export const world={...dp(),getAllPlayers:()=>E.players,getPlayers:()=>E.players,sendMessage:t=>E.chat.push(t),getDimension:()=>dim,afterEvents:sigs('after.'),beforeEvents:sigs('before.'),primitiveShapesManager:{addText(){},removeText(){}}};
 export const system={currentTick:1,run:f=>{E.queue.push(f);return 1;},runInterval:()=>1,runTimeout:(f,t)=>{E.timeouts.push(f);return 1;},clearRun(){},waitTicks:async()=>{},runJob(g){for(const _ of g);},afterEvents:sigs('sysafter.'),beforeEvents:sigs('sysbefore.')};
+export class MolangVariableMap{setColorRGB(n,c){this[n]=c;}setFloat(n,v){this[n]=v;}}
 export const BlockPermutation={resolve:n=>({n})}; export const CustomCommandStatus={Success:0,Failure:1}; export const CustomCommandParamType=new Proxy({}, {get:(t,k)=>k}); export const CommandPermissionLevel={Any:0};
-export class ItemStack{constructor(id){this.typeId=id;}} export class TextPrimitive{constructor(){} setText(){} remove(){}}
+export class ItemStack{constructor(id){this.typeId=id;}} export class TextPrimitive{constructor(location,text){this.location=location;this.text=text;} setText(t){this.text=t;} remove(){}}
 `;
 
 // @minecraft/server-ui の代わり。どの画面も、開くとすぐに閉じられた扱いになる。
