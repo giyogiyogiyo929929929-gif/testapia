@@ -10,7 +10,7 @@
 import { ActionFormData, MessageFormData, getPlayerLang, localize, tr } from "./i18n.js";
 import { GridFormData } from "./gridFormData.js";
 import { getTile, getTiles } from "./state.js";
-import { CITY_PROJECTS, canSeeCityDetails, canUseCityProject, getCityProject, getProjectAmount, getTurnState, getActiveTurnLimit, getCityCurrentYields, getCivScores, isPlayersTurn, STRATEGIC_RESOURCES } from "./turns.js";
+import { CITY_PROJECTS, canSeeCityDetails, canUseCityProject, getCityProject, getProjectAmount, getTurnState, getActiveTurnLimit, getCityCurrentYields, getGrowthForecast, getCivScores, isPlayersTurn, STRATEGIC_RESOURCES } from "./turns.js";
 import { TERRAIN_TYPES, RESOURCE_TYPES } from "./mapGen.js";
 import { PRODUCTION_DEFS, RUSH_BUY_GOLD_PER_PRODUCTION, canStartProduction } from "./production.js";
 import { getDistrictConstructionDef } from "./districts.js";
@@ -332,11 +332,43 @@ function unitLine(unit, viewerId) {
     return tr(`${owner}${name} §f${hp} 戦闘力${strengthText(unit)} 移動${move}`, `${owner}${name} §f${hp} Strength ${strengthText(unit)} Move ${move}`);
 }
 
+/** 産出の種類ごとの、色と短い名前。 */
+export const YIELDS = {
+    food: ["§a", tr("食料", "Food")], production: ["§6", tr("生産力", "Prod")], science: ["§b", tr("科学", "Science")],
+    faith: ["§d", tr("信仰", "Faith")], gold: ["§e", tr("金", "Gold")], iron: ["§f", tr("鉄", "Iron")], coal: ["§f", tr("石炭", "Coal")],
+    oil: ["§f", tr("石油", "Oil")], horse: ["§f", tr("馬", "Horses")], uranium: ["§f", tr("ウラン", "Uranium")],
+};
+
+export const formatNumber = (n) => `${Math.round(n * 10) / 10}`;
+export const signed = (n) => `${n >= 0 ? "+" : ""}${formatNumber(n)}`;
+
+/** 「食料+2 生産力+4」。無い種類は書かない。 */
+export function yieldsText(yields, format = signed) {
+    const parts = Object.keys(YIELDS).filter((key) => yields[key]).map((key) => [key, format(yields[key])]);
+    return tr(
+        parts.map(([key, n]) => `${YIELDS[key][0]}${YIELDS[key][1]}${n}`).join(" "),
+        parts.map(([key, n]) => `${YIELDS[key][0]}${YIELDS[key][1]} ${n}`).join(" "),
+    );
+}
+
+/** 人口の横に出す、成長の見込み(§18)。 */
+function growthText(cityKey, tiles) {
+    const { kind, turns } = getGrowthForecast(cityKey, tiles);
+    if (kind === "shortage") return tr("§c食料不足", "§cFood shortage");
+    if (kind === "housing") return tr("§e住宅が上限", "§eHousing full");
+    if (kind === "stalled") return tr("§7成長なし", "§7No growth");
+    return tr(`§7あと${turns}ターンで成長`, `§7Grows in ${turns}`);
+}
+
 function cityLines(cityKey, tiles, viewerId) {
     const { city, ownerId } = tiles[cityKey];
     if (!canSeeCityDetails(viewerId, ownerId)) return [`§6${city.name} §f${cityHpText(city)}`];
     const people = tr(`人口 ${city.population}/${city.housing}`, `Pop ${city.population}/${city.housing}`);
-    return [`§6${city.name} §f${people}  ${cityHpText(city)}`, `§f${workText(city, getCityProject(cityKey, tiles))}`];
+    return [
+        `§6${city.name} §f${people} ${growthText(cityKey, tiles)}  §f${cityHpText(city)}`,
+        yieldsText(getCityCurrentYields(cityKey, tiles)),
+        `§f${workText(city, getCityProject(cityKey, tiles))}`,
+    ];
 }
 
 /** 上の帯の2行目。持っていない資源は出さない。ゴールドは、0や赤字でも大事なので必ず先頭に出す。 */
@@ -706,7 +738,10 @@ export function buildShortHud({ viewerId, handle, tile, tx, tz, tiles, turn }) {
     if (cityTile?.city) {
         // 💡 都市の外のマスでは、どの都市の土地かが分かれば足りるので1行にする。
         if (tile.city) lines.push(...cityLines(`${tx},${tz}`, tiles, viewerId));
-        else lines.push(`§6${cityTile.city.name}`);
+        else {
+            const visible = canSeeCityDetails(viewerId, cityTile.ownerId, turn);
+            lines.push(`§6${cityTile.city.name}${visible ? ` ${yieldsText(getCityCurrentYields(tile.belongsToCityKey, tiles))}` : ""}`);
+        }
     }
     if (tile.combatUnit) lines.push(unitLine(tile.combatUnit, viewerId));
     if (tile.religiousUnit) lines.push(unitLine(tile.religiousUnit, viewerId));

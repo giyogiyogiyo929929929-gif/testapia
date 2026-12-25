@@ -4,7 +4,7 @@ import { ActionFormData, ModalFormData, MessageFormData } from "./i18n.js";
 import { ChestFormData } from "./chestForms.js";
 import { getMapConfig, getTile, getTiles, setTiles, getMatchSettings, setMatchSettings, getMapGenSettings, setMapGenSettings, resetMapGenSettings, broadcast } from "./state.js";
 import { worldToTile, TERRAIN_TYPES, RESOURCE_TYPES } from "./mapGen.js"
-import { CITY_PROJECTS, canSeeCityDetails, canUseCityProject, getCityProject, getProjectAmount, turnInfoText, isPlayersTurn, joinGame, endGame, getTurnState, setTurnState, calculateCityFoodIncomes, getCityCurrentYields, getCityGoldBreakdown, formatGoldBreakdownText, debugForceVictory, connectTradeRoutes, getPlayerColor, isLuxuryResource, GOLD_PER_LUXURY_RESOURCE, STRATEGIC_RESOURCES, getCivScores, getActiveTurnLimit, getMeltdownRisk } from "./turns.js";
+import { CITY_PROJECTS, canSeeCityDetails, canUseCityProject, getCityProject, getProjectAmount, turnInfoText, isPlayersTurn, joinGame, endGame, getTurnState, setTurnState, calculateCityFoodIncomes, getCityCurrentYields, getCityGoldBreakdown, formatGoldBreakdownText, debugForceVictory, connectTradeRoutes, getPlayerColor, isLuxuryResource, GOLD_PER_LUXURY_RESOURCE, STRATEGIC_RESOURCES, getCivScores, getActiveTurnLimit, getGrowthThreshold, getMeltdownRisk } from "./turns.js";
 import { PRODUCTION_DEFS, canStartProduction, getTotalWorkerActionsRemaining, WORKER_ACTIONS_PER_UNIT, getWorkerCount, RUSH_BUY_GOLD_PER_PRODUCTION, getUnitUpgrade, getSpaceStage, getSpaceTurnsLeft } from "./production.js";
 import { getFacilityIds, getFacilityDef, canInstallFacility } from "./facilities.js";
 import { getDistrictIds, getDistrictDef, getDistrictConstructionDef, canStartDistrict, getDistrictBuildingIds, getDistrictBuildingDef, canStartDistrictBuilding, isSacredSiteTile, hasCityDistrict, findPillageTarget } from "./districts.js";
@@ -448,7 +448,7 @@ export async function openMainMenu(player, submenu = undefined) {
                     body.push(`§f  - ${cityHpText}`);
                     if (spaceText) body.push(spaceText);
                 } else {
-                const threshold = 10 + (city.population - 1) * 2;
+                const threshold = getGrowthThreshold(city);
                 const totalIncome = incomes[`${tx},${tz}`] ?? 0;
 
                 const currentYields = getCityCurrentYields(`${tx},${tz}`, allTiles);

@@ -1926,6 +1926,48 @@ const tests = {
         assert.deepEqual(seen(), [true, true, true], "alliance");
         assert.equal(T.canSeeCityDetails("spectator", b.id), true, "spectator");
     },
+    async "V10 the short display shows city yields, and the growth forecast matches what happens"() {
+        const home = await g.L("homeMenu.js"), i18n = await g.L("i18n.js");
+        start([a, b]);
+        settle(a, 2, 2);
+        settle(b, 9, 9);
+        const land = tl(2, 3);
+        Object.assign(land, { ownerId: a.id, ownerName: "AA", belongsToCityKey: "2,2" });
+        state.setTile(2, 3, land);
+        const hud = (viewer, x, z) => {
+            const tiles = state.getTiles();
+            const text = home.buildShortHud({ viewerId: viewer.id, handle: civs.getCivStorageHandle(viewer.id), tile: tiles[`${x},${z}`], tx: x, tz: z, tiles, turn: state.getTurnState() });
+            return i18n.localize(text, "ja").replace(/§./g, "");
+        };
+        const { food, production } = T.getCityCurrentYields("2,2", state.getTiles());
+        for (const [x, z] of [[2, 2], [2, 3]]) assert.ok(hud(a, x, z).includes(`食料+${food} 生産力+${production}`), hud(a, x, z));
+        for (const [x, z] of [[2, 2], [2, 3]]) assert.ok(!/食料\+|ターンで成長/.test(hud(b, x, z)), "hidden from others: " + hud(b, x, z));
+
+        const set = (fields) => {
+            const t = tl(2, 2);
+            Object.assign(t.city, fields);
+            state.setTile(2, 2, t);
+            mc.system.currentTick += 100;
+        };
+        set({ population: 2, housing: 2 });
+        assert.match(hud(a, 2, 2), /住宅が上限/);
+        set({ population: 40, housing: 50 });
+        assert.match(hud(a, 2, 2), /食料不足/);
+
+        // 見込みどおりのターンに人口が増えるか、実際に手番を進めて確かめる
+        for (const foodStorage of [0, 3, 9]) {
+            set({ population: 2, housing: 10, foodStorage, starvationTurns: 0, production: null });
+            const { kind, turns } = T.getGrowthForecast("2,2", state.getTiles());
+            assert.equal(kind, "growing");
+            assert.ok(hud(a, 2, 2).includes(`あと${turns}ターンで成長`));
+            for (let i = 1; i <= turns; i++) {
+                assert.equal(tl(2, 2).city.population, 2, `too early at ${i}/${turns}`);
+                T.forceEndTurn();
+                T.forceEndTurn();
+            }
+            assert.equal(tl(2, 2).city.population, 3, `storage ${foodStorage}, ${turns} turns`);
+        }
+    },
     async "W1 everyone leaves, then a later player returns: the game resumes with income"() {
         await g.L("main.js");
         start([a, b]);

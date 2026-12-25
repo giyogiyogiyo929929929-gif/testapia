@@ -18,7 +18,7 @@ import { getDefinition, hasCompletedProgress } from "./progression.js";
 import { AIRBASE_SLOTS_AIRSTRIP } from "./airbase.js";
 import { RESOURCE_TYPES, TERRAIN_TYPES } from "./mapGen.js";
 import { getRealPlayer } from "./civs.js";
-import { fit, fitWords, LIST_ICONS, standInAt, textWidth } from "./homeMenu.js";
+import { fit, fitWords, formatNumber, LIST_ICONS, signed, standInAt, textWidth, YIELDS, yieldsText } from "./homeMenu.js";
 
 const MAP_SIZE = 7; // 縦横のマス数
 const TOOL_COLS = 4;
@@ -32,11 +32,6 @@ const TITLE_WIDTH = 316;
 const BLANK = "§r"; // 文字が空のボタンは描かれず、押せないので、文字を出さないマスにはこれを入れる
 const ART = "textures/ui/city/";
 
-const YIELDS = {
-    food: ["§a", tr("食料", "Food")], production: ["§6", tr("生産力", "Prod")], science: ["§b", tr("科学", "Science")],
-    faith: ["§d", tr("信仰", "Faith")], gold: ["§e", tr("金", "Gold")], iron: ["§f", tr("鉄", "Iron")], coal: ["§f", tr("石炭", "Coal")],
-    oil: ["§f", tr("石油", "Oil")], horse: ["§f", tr("馬", "Horses")], uranium: ["§f", tr("ウラン", "Uranium")],
-};
 // 💡 ボタンに入る幅が狭いので、短い名前にする。正式な名前は、選んだときに説明に出す。
 const TOOL_NAMES = {
     quarry: tr("採石場", "Quarry"), blacksmith: tr("鍛冶場", "Smithy"), meteorCraterMine: tr("隕石場", "Meteor"), harbor: tr("港", "Harbor"),
@@ -60,19 +55,8 @@ class CityFormData extends GridFormData {
 }
 
 const parseKey = (key) => key.split(",").map(Number);
-const formatNumber = (n) => `${Math.round(n * 10) / 10}`;
-const signed = (n) => `${n >= 0 ? "+" : ""}${formatNumber(n)}`;
 const sumYields = (yields) => Object.values(yields).reduce((sum, n) => sum + n, 0);
 const getMultiplier = () => getMatchSettings().yieldMultiplier ?? 2;
-
-/** 「食料+2 生産力+4」。無い種類は書かない。 */
-function yieldsText(yields, format = signed) {
-    const parts = Object.keys(YIELDS).filter((key) => yields[key]).map((key) => [key, format(yields[key])]);
-    return tr(
-        parts.map(([key, n]) => `${YIELDS[key][0]}${YIELDS[key][1]}${n}`).join(" "),
-        parts.map(([key, n]) => `${YIELDS[key][0]}${YIELDS[key][1]} ${n}`).join(" "),
-    );
-}
 
 /** いちばん多く増える種類の色。 */
 function yieldColor(yields) {
