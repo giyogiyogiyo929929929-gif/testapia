@@ -361,7 +361,7 @@ export const PRODUCTION_DEFS = {
             movement: 10, movementRemaining: 10, attackRange: 20, domain: "land", ownerId, ownerName,
         }),
         onComplete: (city, ctx) => placeProducedCombatUnit(ctx, PRODUCTION_DEFS.uoooo.createUnit),
-        completeMessage: (city) => tr(`§e[Warrior]【${city.name}】にうおｗを配置しました！ (HP: 100/100、戦闘力: 20)`, `§e[Warrior] Deployed an Uow in [${city.name}]! (HP: 100/100, Strength: 20)`),
+        completeMessage: (city) => tr(`§e[Warrior]【${city.name}】にうおｗを配置しました！ (HP: 100/100、戦闘力: 200)`, `§e[Warrior] Deployed an Uow in [${city.name}]! (HP: 100/100, Strength: 200)`),
     },
     // 💡 id/内部キーは"battleship"のままだが、表示名は「帆船」にしている(§8参照)。
     //    前提技術「航海術」は序盤の安い技術(帆走の時代)なので、駆逐艦・巡洋艦のような
