@@ -14,7 +14,7 @@ import { CITY_PROJECTS, canSeeCityDetails, canUseCityProject, getCityProject, ge
 import { TERRAIN_TYPES, RESOURCE_TYPES } from "./mapGen.js";
 import { PRODUCTION_DEFS, RUSH_BUY_GOLD_PER_PRODUCTION, canStartProduction } from "./production.js";
 import { getDistrictConstructionDef } from "./districts.js";
-import { getDefinitions, getProgressState, getGreatPersonPoints, GREAT_PERSON_THRESHOLD, hasCompletedAll } from "./progression.js";
+import { getProgressState, getGreatPersonPoints, GREAT_PERSON_THRESHOLD, hasCompletedAll } from "./progression.js";
 import { getRelation, getRelationTypeLabel, getRequestsFor } from "./diplomacy.js";
 import { getEffectiveCombatStrength, getEffectiveRangedStrength, isRangedUnit, CITY_MAX_HP, WALL_MAX_HP } from "./combat.js";
 import { getControllableCivs, getRealPlayer, resolveCivName } from "./civs.js";

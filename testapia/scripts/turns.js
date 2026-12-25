@@ -1,5 +1,5 @@
 // turns.js
-import { world, system, BlockPermutation } from "@minecraft/server";
+import { world, system, BlockPermutation, BlockVolume } from "@minecraft/server";
 import { getTurnState, setTurnState, resetAll, getTiles, setTiles, getMapConfig, getStateVersion, getMatchSettings, broadcast, releaseWonder } from "./state.js";
 import { PRODUCTION_DEFS, tickProduction, releaseCityCompletedWonders, loseSpaceProgram, getSpaceStage, getSpaceTurnsLeft, getHousingTips } from "./production.js";
 import { grantProgressPoints, resetProgress, hasCompletedProgress, addGreatPersonPoints, getProgressState } from "./progression.js";
@@ -414,7 +414,7 @@ function applyClimateDisasters(playerId, player, playerCities, summaryReport) {
     summaryReport.push(tr(`§6[Drought]【${city.name}】干ばつにより蓄積食料が${lost}失われました。`, `§6[Drought] [${city.name}] lost ${lost} stored food to the drought.`));
 }
 
-// 💡 マスごとのブロックの集計の控え。ブロックを読むのはMinecraft本体とのやり取りで重い(1マス75個)のに、
+// 💡 マスごとのブロックの集計の控え。ブロックを読むのはMinecraft本体とのやり取りで重いのに、
 //    Botの1手番や施設の予測では、同じマスを何十回も読み直していた。同じtickの中では1回読めば足りる。
 //    プレイヤーが置いたブロックは、次のtickで読み直すので効く。スクリプトがマスのブロックを置き換えるときは
 //    同じtickのうちに変わるので、forgetTileBlocks を呼ぶこと。
@@ -448,17 +448,29 @@ function countCheatingBlocks(dimension, tiles, tx, tz, config) {
     return { extraFood, extraProd };
 }
 
+// 置いてあると産出が増えるブロック(§6)。
+const YIELD_BLOCKS = {
+    "minecraft:wheat": { food: 1, production: 0 },
+    "minecraft:hay_block": { food: 1, production: 0 },
+    "minecraft:iron_ore": { food: 0, production: 1 },
+    "minecraft:gold_ore": { food: 0, production: 1 },
+    "minecraft:magma": { food: 0, production: 2 },
+};
+const YIELD_BLOCK_FILTER = { includeTypes: Object.keys(YIELD_BLOCKS) };
+
 function readCheatingBlocks(dimension, tx, tz, config) {
     let extraFood = 0, extraProd = 0;
-    const baseX = config.originX + tx * TILE_SIZE, baseZ = config.originZ + tz * TILE_SIZE;
-    for (let x=0;x<TILE_SIZE;x++) for (let z=0;z<TILE_SIZE;z++) for (let yOffset=0;yOffset<=2;yOffset++) {
-        // 💡 typeId も本体とのやり取りなので、1回だけ読む。
-        const typeId=dimension.getBlock({x:baseX+x,y:config.ySurface+yOffset,z:baseZ+z})?.typeId; if(!typeId) continue;
-        if(typeId.includes("wheat")||typeId==="minecraft:hay_block") extraFood++;
-        if(typeId==="minecraft:iron_ore"||typeId==="minecraft:gold_ore") extraProd++;
-        if(typeId==="minecraft:magma") extraProd+=2;
+    const from = { x: config.originX + tx * TILE_SIZE, y: config.ySurface, z: config.originZ + tz * TILE_SIZE };
+    const to = { x: from.x + TILE_SIZE - 1, y: from.y + 2, z: from.z + TILE_SIZE - 1 };
+    // 💡 75個を1個ずつ読まず、当てはまるブロックの場所だけを1回で受け取る。読み込まれていない場所は数えない。
+    const found = dimension.getBlocks(new BlockVolume(from, to), YIELD_BLOCK_FILTER, true);
+    for (const location of found.getBlockLocationIterator()) {
+        const added = YIELD_BLOCKS[dimension.getBlock(location)?.typeId];
+        if (!added) continue;
+        extraFood += added.food;
+        extraProd += added.production;
     }
-    return {extraFood,extraProd};
+    return { extraFood, extraProd };
 }
 
 /** 人口を割り当てる順番を決める、マス1つの価値(§6)。マスの食料+生産力と、そのマスの施設の産出の合計。 */

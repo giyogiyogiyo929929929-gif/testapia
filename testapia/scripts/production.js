@@ -1028,11 +1028,6 @@ export function getProductionIds() {
     return Object.keys(PRODUCTION_DEFS);
 }
 
-/** 生産物の定義を取得 */
-export function getProductionDef(id) {
-    return PRODUCTION_DEFS[id] ?? null;
-}
-
 /** この都市で住宅上限を増やす方法(まだ建てていない建造物と森の伐採)の一覧。成長が止まったときの報告に使う(§6)。 */
 export function getHousingTips(city) {
     const tips = Object.values(PRODUCTION_DEFS).filter((def) => def.raisesHousing && !def.hasBuilt(city)).map((def) => def.label);

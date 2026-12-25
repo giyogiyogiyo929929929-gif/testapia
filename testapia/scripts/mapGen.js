@@ -1,5 +1,5 @@
 // mapGen.js
-import { BlockPermutation, world, system } from "@minecraft/server";
+import { BlockPermutation, system } from "@minecraft/server";
 import { tr } from "./i18n.js";
 
 export const TILE_SIZE = 5;

@@ -200,11 +200,6 @@ export function isAirUnit(unit) {
     return unit?.domain === "air";
 }
 
-/** このユニットが陸軍ユニットかどうか(domainが未指定の場合も陸軍として扱う)。 */
-export function isLandUnit(unit) {
-    return !isNavalUnit(unit);
-}
-
 /**
  * 指定した戦闘ユニットが、地形の観点だけで指定したタイルへ進入できるかどうかを判定する
  * (所有者・外交関係は見ない。地形適性のみ)。

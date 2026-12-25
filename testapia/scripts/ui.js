@@ -1,4 +1,4 @@
-import { world, Player, PlayerPermissionLevel } from "@minecraft/server";
+import { Player, PlayerPermissionLevel } from "@minecraft/server";
 // 💡 表示言語対応のため、フォームは i18n.js のラッパー(show時にプレイヤーの言語へ解決する)を使う。
 import { ActionFormData, ModalFormData, MessageFormData } from "./i18n.js";
 import { ChestFormData } from "./chestForms.js";

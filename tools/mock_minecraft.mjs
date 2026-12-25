@@ -29,7 +29,9 @@ const sig=(name)=>({subscribe:f=>{(E.subs[name]??=[]).push(f);return f;},unsubsc
 const sigs=pfx=>new Proxy({}, {get:(t,k)=>sig(pfx+k)});
 const B=E.blocks=new Map(); const K=l=>Math.floor(l.x)+','+Math.floor(l.y)+','+Math.floor(l.z);
 const block=(l)=>{const k=K(l);return {location:l,get typeId(){return B.get(k)??'minecraft:air';},permutation:{},setPermutation(p){const n=p?.n??'minecraft:air'; n==='minecraft:air'?B.delete(k):B.set(k,n);},setType(n){B.set(k,typeof n==='string'?n:n.id);},getComponent(){},isValid:true,isAir:!B.has(k)};};
-const dim={id:'overworld',getBlock:l=>block(l),spawnParticle(){},playSound(){},runCommand(){deny('runCommand');return{successCount:1};},getEntities:()=>[],spawnEntity:()=>({id:'e',isValid:true,remove(){},setDynamicProperty(){},getDynamicProperty(){},addTag(){},teleport(){},setRotation(){},playAnimation(){},location:{x:0,y:0,z:0}}),heightRange:{min:-64,max:320}};
+export class BlockVolume{constructor(from,to){this.from=from;this.to=to;}}
+const getBlocks=(v,{includeTypes})=>{const hit=[];for(let x=v.from.x;x<=v.to.x;x++)for(let y=v.from.y;y<=v.to.y;y++)for(let z=v.from.z;z<=v.to.z;z++)if(includeTypes.includes(B.get(x+','+y+','+z)??'minecraft:air'))hit.push({x,y,z});return{getBlockLocationIterator:()=>hit};};
+const dim={id:'overworld',getBlock:l=>block(l),getBlocks,spawnParticle(){},playSound(){},runCommand(){deny('runCommand');return{successCount:1};},getEntities:()=>[],spawnEntity:()=>({id:'e',isValid:true,remove(){},setDynamicProperty(){},getDynamicProperty(){},addTag(){},teleport(){},setRotation(){},playAnimation(){},location:{x:0,y:0,z:0}}),heightRange:{min:-64,max:320}};
 export class Player{constructor(id,name){this.id=id;this.name=name;this.typeId='minecraft:player';this.location={x:0,y:0,z:0};this.dimension=dim;this.playerPermissionLevel=2;this.sent=[];this.isValid=true;this.onScreenDisplay={setActionBar(){},setTitle(){}};Object.assign(this,dp());}
  sendMessage(t){this.sent.push(t);} runCommand(){deny('runCommand');return{successCount:1};} getComponent(){}}
 export const PlayerPermissionLevel={Visitor:0,Member:1,Operator:2,Custom:3};

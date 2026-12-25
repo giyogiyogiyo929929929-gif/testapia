@@ -1,16 +1,16 @@
 // commands.js
 import { world, system, BlockPermutation, PlayerPermissionLevel, CustomCommandStatus, CustomCommandParamType, CommandPermissionLevel } from "@minecraft/server";
-import { generateMap, TERRAIN_TYPES, worldToTile, TILE_SIZE, RESOURCE_TYPES, ASSUMED_SIMULATION_RANGE_BLOCKS, isImpassableTerrain, isWaterTerrain } from "./mapGen.js";
+import { generateMap, TERRAIN_TYPES, worldToTile, TILE_SIZE, ASSUMED_SIMULATION_RANGE_BLOCKS, isImpassableTerrain, isWaterTerrain } from "./mapGen.js";
 import { getMapConfig, setMapConfig, getTile, setTile, resetAll, setTiles, getTiles, broadcast, getMatchSettings, getMapGenSettings, claimWonder, releaseWonder } from "./state.js";
-import { CITY_PROJECTS, canUseCityProject, getCityProject, forgetTileBlocks, joinGame, turnInfoText, isPlayersTurn, endGame, getTurnState, setTurnState, getCityCurrentYields, resolveMissileImpact, getPlayerColor, checkAndAnnounceVictory, connectTradeRoutes, isAlliedOrSameCiv, findInterceptingAntiAirCity } from "./turns.js";
+import { CITY_PROJECTS, canUseCityProject, forgetTileBlocks, joinGame, turnInfoText, isPlayersTurn, endGame, getTurnState, setTurnState, getCityCurrentYields, resolveMissileImpact, getPlayerColor, checkAndAnnounceVictory, connectTradeRoutes, isAlliedOrSameCiv, findInterceptingAntiAirCity } from "./turns.js";
 import { PRODUCTION_DEFS, canStartProduction, startProduction, cancelProduction, tickProduction, addWorkers, consumeWorkerAction, hasAvailableWorkerAction, getProductionIds, RUSH_BUY_GOLD_PER_PRODUCTION, getUnitUpgrade, announceSpaceStart, loseSpaceProgram } from "./production.js";
-import { getDefinition, getKindLabel, startProgress, getDefinitions, getGreatPersonPoints, recruitGreatPerson, grantProgressPoints, GREAT_PERSON_THRESHOLD } from "./progression.js";
-import { hasDiplomaticAgreement, signAgreement, isAtWar } from "./diplomacy.js";
+import { getDefinition, getKindLabel, startProgress, getDefinitions, recruitGreatPerson, grantProgressPoints, GREAT_PERSON_THRESHOLD } from "./progression.js";
+import { hasDiplomaticAgreement, isAtWar } from "./diplomacy.js";
 import {
     getAttackRange, resolveCombat, tileDistance, canUnitEnterTerrain, canUnitEnterOwnership,
     canUnitEnterCityTile, isFallenEnemyCityTile, countFlankingAllies, getFlankingBonus, getReachablePositions,
     getAttackableTargets, getAttackableCityTargets, getCityCombatStrength, getBestRangedCombatStrength,
-    resolveCityAttack, resolveCityRangedAttack, resolveAirPatrolInterception, isMeleeUnitClass,
+    resolveCityAttack, resolveCityRangedAttack, resolveAirPatrolInterception,
     CITY_MAX_HP, WALL_MAX_HP, CITY_RANGED_ATTACK_RANGE,
 } from "./combat.js";
 import {
@@ -1683,17 +1683,6 @@ export function cmdStartProgress(player, kind, id) {
     }
     const result = startProgress(player, kind, id);
     reply(player, result.message);
-    return result;
-}
-
-export function cmdSignAgreement(player, type, targetId) {
-    if (!isPlayersTurn(player)) {
-        reply(player, tr("§cあなたのターンではありません。", "§cIt's not your turn."));
-        return { ok: false };
-    }
-    const result = signAgreement(player, targetId, type);
-    if (result.ok) broadcast(result.message);
-    else reply(player, result.message);
     return result;
 }
 

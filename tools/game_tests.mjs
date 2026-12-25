@@ -2847,9 +2847,10 @@ Object.assign(tests, {
         start([a]);
         settle(a, 2, 2);
         const dim = mc.world.getDimension("overworld");
-        const getBlock = dim.getBlock;
+        const { getBlock, getBlocks } = dim;
         let reads = 0;
         dim.getBlock = (l) => (reads++, getBlock(l));
+        dim.getBlocks = (...args) => (reads++, getBlocks(...args));
         const food = () => {
             save(); // 状態が変わると、都市の産出は計算し直される
             tl(2, 2).city.foodStorage++;
@@ -2866,6 +2867,43 @@ Object.assign(tests, {
         mc.system.currentTick++;
         assert.equal(food(), before + 2); // 干し草の食料+1に、初期設定の産出倍率2が掛かる
         assert.ok(reads > 0);
+    },
+
+    async "O4 speed: blocks that raise yields are counted in bulk, only inside the tile"() {
+        start([a]);
+        settle(a, 2, 2);
+        state.setMatchSettings({ yieldMultiplier: 1 });
+        const dim = mc.world.getDimension("overworld");
+        const put = (x, y, z, id) => dim.getBlock({ x, y, z }).setType("minecraft:" + id);
+        const yields = () => {
+            mc.system.currentTick += 100;
+            tl(2, 2).city.foodStorage++;
+            state.setTile(2, 2, tl(2, 2));
+            const { food, production } = T.getCityCurrentYields("2,2", state.getTiles());
+            return [food, production];
+        };
+        // マス(2,2)は x・z が10〜14、地表から2段上まで。範囲の端と、種類ごとの増え方を確かめる
+        const [food, production] = yields();
+        const cases = [["wheat", 1, 0], ["hay_block", 1, 0], ["iron_ore", 0, 1], ["gold_ore", 0, 1], ["magma", 0, 2], ["dirt", 0, 0], ["wool", 0, 0]];
+        for (const [id, f, p] of cases)
+            for (const [x, y, z] of [[10, 0, 14], [14, 2, 10]]) {
+                put(x, y, z, "air");
+                const [f0, p0] = yields();
+                put(x, y, z, id);
+                assert.deepEqual(yields(), [f0 + f, p0 + p], id);
+                put(x, y, z, "air");
+            }
+        assert.deepEqual(yields(), [food, production]);
+        put(12, 3, 12, "hay_block"); // 3段上は数えない
+        assert.deepEqual(yields(), [food, production], "above the tile");
+        put(12, 3, 12, "air");
+        let reads = 0;
+        const { getBlock } = dim;
+        dim.getBlock = (l) => (reads++, getBlock(l));
+        yields();
+        dim.getBlock = getBlock;
+        const tiles = Object.values(state.getTiles()).filter((t) => t.ownerId === a.id).length;
+        assert.ok(reads < tiles * 10, `one by one: ${reads} reads for ${tiles} tiles`);
     },
 
     async "O2 speed: blocks replaced by founding a city are counted again in the same tick"() {
