@@ -671,6 +671,14 @@ function awardVictoryPoints(civIds){for(const id of civIds){const h=getCivStorag
 //    ctxを組み立てる際、通常のターン経過による完成(processPlayerTurnStart内)と全く同じ
 //    isAllied判定を再利用できるようexportしている。
 export function isAlliedOrSameCiv(a,b){if(!a||!b)return false;if(a===b)return true;const h=getCivStorageHandle(a);return!!h&&getRelation(h,b)==="alliance";}
+/**
+ * 都市の詳しい情報(人口・生産など)を見てよいか(§18)。見られるのは自国と同盟国の都市だけ。
+ * この試合に参加していない観戦者は、有利不利に関係しないので、どの都市でも見られる。
+ */
+export function canSeeCityDetails(viewerId, ownerId, turn = getTurnState()) {
+    if (!Array.isArray(turn?.playerOrder) || !turn.playerOrder.includes(viewerId)) return true;
+    return !ownerId || isAlliedOrSameCiv(viewerId, ownerId);
+}
 function areAllMutuallyAllied(ids){for(let i=0;i<ids.length;i++){const h=getCivStorageHandle(ids[i]);if(!h)return false;for(let j=0;j<ids.length;j++)if(i!==j&&getRelation(h,ids[j])!=="alliance")return false;}return true;}
 /** 都市を持つ国それぞれの、国家主流宗教(§11)。 */
 function getNationalReligions(aliveIds,tiles){const by={};for(const id of aliveIds)by[id]=[];for(const key in tiles){const t=tiles[key];if(t.city&&by[t.ownerId])by[t.ownerId].push({key,tile:t});}return Object.fromEntries(aliveIds.map(id=>[id,getNationalDominantReligion(by[id])]));}

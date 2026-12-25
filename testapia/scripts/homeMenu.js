@@ -10,12 +10,12 @@
 import { ActionFormData, MessageFormData, getPlayerLang, localize, tr } from "./i18n.js";
 import { GridFormData } from "./gridFormData.js";
 import { getTile, getTiles } from "./state.js";
-import { CITY_PROJECTS, canUseCityProject, getCityProject, getProjectAmount, getTurnState, getActiveTurnLimit, getCityCurrentYields, getCivScores, isPlayersTurn, STRATEGIC_RESOURCES } from "./turns.js";
+import { CITY_PROJECTS, canSeeCityDetails, canUseCityProject, getCityProject, getProjectAmount, getTurnState, getActiveTurnLimit, getCityCurrentYields, getCivScores, isPlayersTurn, STRATEGIC_RESOURCES } from "./turns.js";
 import { TERRAIN_TYPES, RESOURCE_TYPES } from "./mapGen.js";
 import { PRODUCTION_DEFS, RUSH_BUY_GOLD_PER_PRODUCTION, canStartProduction } from "./production.js";
 import { getDistrictConstructionDef } from "./districts.js";
 import { getDefinitions, getProgressState, getGreatPersonPoints, GREAT_PERSON_THRESHOLD, hasCompletedAll } from "./progression.js";
-import { getRelation, getRelationTypeLabel, getRequestsFor, hasDiplomaticAgreement } from "./diplomacy.js";
+import { getRelation, getRelationTypeLabel, getRequestsFor } from "./diplomacy.js";
 import { getEffectiveCombatStrength, getEffectiveRangedStrength, isRangedUnit, CITY_MAX_HP, WALL_MAX_HP } from "./combat.js";
 import { getControllableCivs, getRealPlayer, resolveCivName } from "./civs.js";
 
@@ -312,12 +312,6 @@ function workText(city, project) {
     return parts.length > 0 ? tr(`生産中: ${parts.join("、")}`, `Producing: ${parts.join(", ")}`) : project !== "gold" ? tr(`空いているので「${CITY_PROJECTS[project].label}」中`, `Idle: ${CITY_PROJECTS[project].label}`) : tr("§e何も作っていない", "§eNothing in production");
 }
 
-/** 都市の詳細を見てよいか(§18の「他国の都市の詳細情報は非表示」と同じ決まり)。 */
-function canSeeCity(viewerId, ownerId) {
-    if (!(getTurnState().playerOrder ?? []).includes(viewerId)) return true;
-    return !ownerId || ownerId === viewerId || hasDiplomaticAgreement(viewerId, ownerId);
-}
-
 function tileText(tile, tx, tz) {
     const terrain = TERRAIN_TYPES[tile.type]?.label ?? tile.type;
     const resource = tile.resource ? ` (${RESOURCE_TYPES[tile.resource]?.label ?? tile.resource})` : "";
@@ -340,7 +334,7 @@ function unitLine(unit, viewerId) {
 
 function cityLines(cityKey, tiles, viewerId) {
     const { city, ownerId } = tiles[cityKey];
-    if (!canSeeCity(viewerId, ownerId)) return [`§6${city.name} §f${cityHpText(city)}`];
+    if (!canSeeCityDetails(viewerId, ownerId)) return [`§6${city.name} §f${cityHpText(city)}`];
     const people = tr(`人口 ${city.population}/${city.housing}`, `Pop ${city.population}/${city.housing}`);
     return [`§6${city.name} §f${people}  ${cityHpText(city)}`, `§f${workText(city, getCityProject(cityKey, tiles))}`];
 }
@@ -364,7 +358,7 @@ function placeText(tile, tx, tz, player, showHint) {
     lines.push(`§7${tile.ownerName ?? tr("持ち主なし", "Unowned")}`);
     const city = tile.city;
     if (city) {
-        const visible = canSeeCity(player.id, tile.ownerId);
+        const visible = canSeeCityDetails(player.id, tile.ownerId);
         const hp = Math.max(0, Math.round(city.hp ?? CITY_MAX_HP));
         const wall = Math.max(0, Math.round(city.wallHp ?? WALL_MAX_HP));
         lines.push(`§6${city.name}`);

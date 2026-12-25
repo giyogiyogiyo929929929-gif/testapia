@@ -1907,6 +1907,25 @@ const tests = {
             assert.equal(tl(9, 9).city.project, want, "gold " + gold);
         }
     },
+    async "V9 only allies see each other's city details, not pact partners"() {
+        const dip = await g.L("diplomacy.js"), home = await g.L("homeMenu.js"), ui = await g.L("i18n.js");
+        start([a, b]);
+        settle(a, 2, 2);
+        settle(b, 9, 9);
+        const hud = () => {
+            const tiles = state.getTiles();
+            return ui.localize(home.buildShortHud({ viewerId: a.id, handle: civs.getCivStorageHandle(a.id), tile: tiles["9,9"], tx: 9, tz: 9, tiles, turn: state.getTurnState() }), "ja");
+        };
+        assert.equal(T.canSeeCityDetails(a.id, a.id), true, "own city");
+        const seen = () => [T.canSeeCityDetails(a.id, b.id), T.canSeeCityDetails(b.id, a.id), hud().includes("人口")];
+        assert.deepEqual(seen(), [false, false, false], "no relation");
+        dip.signAgreement(a, b, "pact");
+        assert.equal(dip.getRelation(civs.getCivStorageHandle(a.id), b.id), "pact");
+        assert.deepEqual(seen(), [false, false, false], "pact");
+        dip.signAgreement(a, b, "alliance");
+        assert.deepEqual(seen(), [true, true, true], "alliance");
+        assert.equal(T.canSeeCityDetails("spectator", b.id), true, "spectator");
+    },
     async "W1 everyone leaves, then a later player returns: the game resumes with income"() {
         await g.L("main.js");
         start([a, b]);

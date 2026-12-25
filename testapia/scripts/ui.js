@@ -4,7 +4,7 @@ import { ActionFormData, ModalFormData, MessageFormData } from "./i18n.js";
 import { ChestFormData } from "./chestForms.js";
 import { getMapConfig, getTile, getTiles, setTiles, getMatchSettings, setMatchSettings, getMapGenSettings, setMapGenSettings, resetMapGenSettings, broadcast } from "./state.js";
 import { worldToTile, TERRAIN_TYPES, RESOURCE_TYPES } from "./mapGen.js"
-import { CITY_PROJECTS, canUseCityProject, getCityProject, getProjectAmount, turnInfoText, isPlayersTurn, joinGame, endGame, getTurnState, setTurnState, calculateCityFoodIncomes, getCityCurrentYields, getCityGoldBreakdown, formatGoldBreakdownText, debugForceVictory, connectTradeRoutes, getPlayerColor, isLuxuryResource, GOLD_PER_LUXURY_RESOURCE, STRATEGIC_RESOURCES, getCivScores, getActiveTurnLimit, getMeltdownRisk } from "./turns.js";
+import { CITY_PROJECTS, canSeeCityDetails, canUseCityProject, getCityProject, getProjectAmount, turnInfoText, isPlayersTurn, joinGame, endGame, getTurnState, setTurnState, calculateCityFoodIncomes, getCityCurrentYields, getCityGoldBreakdown, formatGoldBreakdownText, debugForceVictory, connectTradeRoutes, getPlayerColor, isLuxuryResource, GOLD_PER_LUXURY_RESOURCE, STRATEGIC_RESOURCES, getCivScores, getActiveTurnLimit, getMeltdownRisk } from "./turns.js";
 import { PRODUCTION_DEFS, canStartProduction, getTotalWorkerActionsRemaining, WORKER_ACTIONS_PER_UNIT, getWorkerCount, RUSH_BUY_GOLD_PER_PRODUCTION, getUnitUpgrade, getSpaceStage, getSpaceTurnsLeft } from "./production.js";
 import { getFacilityIds, getFacilityDef, canInstallFacility } from "./facilities.js";
 import { getDistrictIds, getDistrictDef, getDistrictConstructionDef, canStartDistrict, getDistrictBuildingIds, getDistrictBuildingDef, canStartDistrictBuilding, isSacredSiteTile, hasCityDistrict, findPillageTarget } from "./districts.js";
@@ -14,7 +14,7 @@ import {
     getCityFollowers, getCityDominantReligion, getReligiousUnitCost, hasStartedInquisition,
 } from "./religion.js";
 import { getDefinitions, getKindLabel, getPointsLabel, getProgressState, saveProgressState, hasCompletedProgress, getDefinition, getGreatPersonPoints, GREAT_PERSON_THRESHOLD, hasCompletedAll, CULTURE_TO_SCIENCE_SHARE } from "./progression.js";
-import { getRelation, sendRequest, getRequestsFor, acceptRequest, rejectRequest, breakRelation, declareWar, isAtWar, hasDiplomaticAgreement, getRelationTypeLabel, getTruceRemaining, getActiveAllianceCount, getAllianceLimit } from "./diplomacy.js";
+import { getRelation, sendRequest, getRequestsFor, acceptRequest, rejectRequest, breakRelation, declareWar, isAtWar, getRelationTypeLabel, getTruceRemaining, getActiveAllianceCount, getAllianceLimit } from "./diplomacy.js";
 import {
     getAttackRange, getAttackableTargets, getAttackableCityTargets, getEffectiveCombatStrength,
     isRangedUnit, getEffectiveRangedStrength, getReachablePositions, getUnitClassLabel, tileDistance,
@@ -433,10 +433,7 @@ export async function openMainMenu(player, submenu = undefined) {
                 //    (存在・所有者・都市名までは他の箇所の表示で分かるが、それ以上は隠す)。
                 //    ただし、このゲームに参加していない(turn.playerOrderに含まれない)純粋な
                 //    観戦者には、偵察による有利不利が生じ得ないためこの制限を適用しない。
-                const viewerIsParticipant = Array.isArray(turn.playerOrder) && turn.playerOrder.includes(player.id);
-                const isFriendlyCity = !viewerIsParticipant
-                    || currentTile.ownerId === player.id
-                    || hasDiplomaticAgreement(player.id, currentTile.ownerId);
+                const isFriendlyCity = canSeeCityDetails(player.id, currentTile.ownerId, turn);
 
                 // 💡 都心のHP/防壁シールドは「攻め落とせるかどうか」の判断に直結する軍事情報のため、
                 //    人口・生産などとは違い、敵国の都市でも常に表示する(§13)。
@@ -955,6 +952,7 @@ const HELP_TOPICS = [
             tr("・同盟できる相手の数には上限があります(参加国が5つまでなら1国、6〜7なら2国)。脱落した国は数えません。", "- The number of alliances is limited (1 with up to 5 participants, 2 with 6-7). Eliminated civs don't count."),
             tr("・宣戦布告は相手の承諾なしに、選んだ瞬間に一方的に成立します。", "- A declaration of war takes effect unilaterally the moment you choose it, without the other side's consent."),
             tr("・不可侵条約・同盟を結んでいる相手には攻撃できません。", "- You cannot attack civs you have a pact or alliance with."),
+            tr("・同盟国の都市は、人口や生産などの詳しい情報も見られます。", "- You can also see details of your allies' cities, such as population and production."),
         ],
     },
     {
@@ -2909,11 +2907,11 @@ async function openCombatUnitMoveMenu(player, fromTx, fromTz, onBack = () => ope
     await dispatchByUnitActionStyle(player, fromTx, fromTz, openCombatUnitMoveMenuList, openCombatUnitMoveMenuMonitor, onBack);
 }
 
-/** 移動先の候補に添える都市の説明。人口と住宅上限は、都市の詳細を見られる国(自国・協定相手)の都市だけに出す(§18)。 */
+/** 移動先の候補に添える都市の説明。人口と住宅上限は、都市の詳細を見られる国(自国・同盟国)の都市だけに出す(§18)。 */
 function formatMoveDestinationCity(player, tile) {
     const city = tile.city;
     if (!city) return "";
-    if (tile.ownerId !== player.id && !hasDiplomaticAgreement(player.id, tile.ownerId)) return tr(` | 都市: ${city.name}`, ` | City: ${city.name}`);
+    if (!canSeeCityDetails(player.id, tile.ownerId)) return tr(` | 都市: ${city.name}`, ` | City: ${city.name}`);
     return tr(` | 都市: ${city.name} (人口:${city.population}/${city.housing})`, ` | City: ${city.name} (Pop:${city.population}/${city.housing})`);
 }
 

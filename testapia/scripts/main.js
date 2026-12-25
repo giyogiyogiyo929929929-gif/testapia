@@ -6,13 +6,12 @@ import { registerScriptCommands, registerCustomCommands } from "./commands.js";
 import { openMainMenu } from "./ui.js";
 import { getTurnState, getTiles, getMapConfig, getStateVersion, broadcast } from "./state.js";
 import { worldToTile, TERRAIN_TYPES, RESOURCE_TYPES } from "./mapGen.js";
-import { getCityCurrentYields, getCityGoldBreakdown, formatGoldBreakdownText } from "./turns.js";
+import { canSeeCityDetails, getCityCurrentYields, getCityGoldBreakdown, formatGoldBreakdownText } from "./turns.js";
 import { forceEndTurnAuto, resumeWaitingTurnAuto } from "./bots.js";
 import { PRODUCTION_DEFS, getWorkerCount } from "./production.js";
 import { getDistrictConstructionDef } from "./districts.js";
 import { getEffectiveCombatStrength, getEffectiveRangedStrength, isRangedUnit, getUnitClassLabel, getUnitDomainLabel, CITY_MAX_HP, WALL_MAX_HP } from "./combat.js";
 import { getActingPlayer, getActiveCivId, resolveCivName, getCivStorageHandle, getVirtualCivById } from "./civs.js";
-import { hasDiplomaticAgreement } from "./diplomacy.js";
 import { buildShortHud, getMenuStyle, HOME_MENU_STYLE } from "./homeMenu.js";
 import { syncUnitLabels } from "./unitLabels.js";
 import { syncUnitModels } from "./unitModels.js";
@@ -227,8 +226,7 @@ system.runInterval(() => {
             //    観戦者には、偵察による有利不利が生じ得ないため、この制限自体を適用しない
             //    (誰の都市でも詳細情報を見られる)。
             const viewerCivId = getActiveCivId(player);
-            const viewerIsParticipant = Array.isArray(turn.playerOrder) && turn.playerOrder.includes(viewerCivId);
-            const isFriendlyOwner = (ownerId) => !viewerIsParticipant || !ownerId || ownerId === viewerCivId || hasDiplomaticAgreement(viewerCivId, ownerId);
+            const isFriendlyOwner = (ownerId) => canSeeCityDetails(viewerCivId, ownerId, turn);
 
             // 💡 保有ゴールド(§23)。マスの所有者に関係なく、今操作している国家(ソロテストで
             //    仮想国家を操作中ならそちら)の残高を常に表示する。
